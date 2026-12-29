@@ -993,7 +993,7 @@ def nanmean(a: Any, axis: int | None = None, keepdims: bool = False) -> Any:
     return _along(x, axis, keepdims, "nanmean", whole, None, post)
 
 
-# The running sums and products (the scan family: documentation/dev/design/SCAN_FAMILY.md).
+# The running sums and products (the once-through loop: documentation/dev/design/STREAM_FAMILY.md).
 def _scan_dtype(name: str, src: str, dtype: Any) -> str | None:
     """`dtype=` of the scan `name` checked: a dtype the operand casts to safely (NumPy's
     can_cast(..., "safe")), not bool; None for NumPy's own."""

@@ -1,0 +1,3331 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5796",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868573184,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "45f00cdfa797351f030b32882223190b3167604b",
+  "time": "2026-12-29T10:32:29+00:00",
+  "author_time": "2026-12-29T10:32:29+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-cig9yb",
+  "subject": "Benchmarks: running sums on the once-through loop, final code"
+ },
+ "benchmarks": [
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061,dtype=float64,shape=4000,axis=1,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061,dtype=float64,shape=4000,axis=1,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061",
+    "dtype": "float64",
+    "shape": "4000",
+    "axis": "1",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061,float64,4000,1,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.11459300700062158,
+    "max": 0.11459300700062158,
+    "mean": 0.11459300700062158,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.11459300700062158,
+    "iqr": 0.0,
+    "q1": 0.11459300700062158,
+    "q3": 0.11459300700062158,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.11459300700062158,
+    "hd15iqr": 0.11459300700062158,
+    "ops": 8.726535991804244,
+    "total": 0.11459300700062158,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=numpy,dtype=float64,shape=4000,axis=1,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=numpy,dtype=float64,shape=4000,axis=1,where=file-explicit-reads]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "float64",
+    "shape": "4000",
+    "axis": "1",
+    "where": "file-explicit-reads"
+   },
+   "param": "numpy,float64,4000,1,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0638529859998016,
+    "max": 0.0638529859998016,
+    "mean": 0.0638529859998016,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0638529859998016,
+    "iqr": 0.0,
+    "q1": 0.0638529859998016,
+    "q3": 0.0638529859998016,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0638529859998016,
+    "hd15iqr": 0.0638529859998016,
+    "ops": 15.660974727213338,
+    "total": 0.0638529859998016,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=stream,dtype=float64,shape=4000,axis=1,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=stream,dtype=float64,shape=4000,axis=1,where=file-explicit-reads]",
+   "params": {
+    "impl": "stream",
+    "dtype": "float64",
+    "shape": "4000",
+    "axis": "1",
+    "where": "file-explicit-reads"
+   },
+   "param": "stream,float64,4000,1,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.11350824600049236,
+    "max": 0.11350824600049236,
+    "mean": 0.11350824600049236,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.11350824600049236,
+    "iqr": 0.0,
+    "q1": 0.11350824600049236,
+    "q3": 0.11350824600049236,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.11350824600049236,
+    "hd15iqr": 0.11350824600049236,
+    "ops": 8.809932628116396,
+    "total": 0.11350824600049236,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061-control,dtype=float64,shape=4000,axis=1,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061-control,dtype=float64,shape=4000,axis=1,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061-control",
+    "dtype": "float64",
+    "shape": "4000",
+    "axis": "1",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061-control,float64,4000,1,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.11284012499982055,
+    "max": 0.11284012499982055,
+    "mean": 0.11284012499982055,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.11284012499982055,
+    "iqr": 0.0,
+    "q1": 0.11284012499982055,
+    "q3": 0.11284012499982055,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.11284012499982055,
+    "hd15iqr": 0.11284012499982055,
+    "ops": 8.862095819209614,
+    "total": 0.11284012499982055,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061,dtype=float64,shape=4000,axis=0,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061,dtype=float64,shape=4000,axis=0,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061",
+    "dtype": "float64",
+    "shape": "4000",
+    "axis": "0",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061,float64,4000,0,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.12449542499962263,
+    "max": 0.12449542499962263,
+    "mean": 0.12449542499962263,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.12449542499962263,
+    "iqr": 0.0,
+    "q1": 0.12449542499962263,
+    "q3": 0.12449542499962263,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.12449542499962263,
+    "hd15iqr": 0.12449542499962263,
+    "ops": 8.032423681456818,
+    "total": 0.12449542499962263,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=numpy,dtype=float64,shape=4000,axis=0,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=numpy,dtype=float64,shape=4000,axis=0,where=file-explicit-reads]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "float64",
+    "shape": "4000",
+    "axis": "0",
+    "where": "file-explicit-reads"
+   },
+   "param": "numpy,float64,4000,0,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03097562599941739,
+    "max": 0.03097562599941739,
+    "mean": 0.03097562599941739,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.03097562599941739,
+    "iqr": 0.0,
+    "q1": 0.03097562599941739,
+    "q3": 0.03097562599941739,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.03097562599941739,
+    "hd15iqr": 0.03097562599941739,
+    "ops": 32.28344763779136,
+    "total": 0.03097562599941739,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=stream,dtype=float64,shape=4000,axis=0,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=stream,dtype=float64,shape=4000,axis=0,where=file-explicit-reads]",
+   "params": {
+    "impl": "stream",
+    "dtype": "float64",
+    "shape": "4000",
+    "axis": "0",
+    "where": "file-explicit-reads"
+   },
+   "param": "stream,float64,4000,0,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.1135146460001124,
+    "max": 0.1135146460001124,
+    "mean": 0.1135146460001124,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.1135146460001124,
+    "iqr": 0.0,
+    "q1": 0.1135146460001124,
+    "q3": 0.1135146460001124,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.1135146460001124,
+    "hd15iqr": 0.1135146460001124,
+    "ops": 8.809435920709383,
+    "total": 0.1135146460001124,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061-control,dtype=float64,shape=4000,axis=0,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061-control,dtype=float64,shape=4000,axis=0,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061-control",
+    "dtype": "float64",
+    "shape": "4000",
+    "axis": "0",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061-control,float64,4000,0,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.11259255799996026,
+    "max": 0.11259255799996026,
+    "mean": 0.11259255799996026,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.11259255799996026,
+    "iqr": 0.0,
+    "q1": 0.11259255799996026,
+    "q3": 0.11259255799996026,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.11259255799996026,
+    "hd15iqr": 0.11259255799996026,
+    "ops": 8.881581676120662,
+    "total": 0.11259255799996026,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061,dtype=float64,shape=4000,axis=None,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061,dtype=float64,shape=4000,axis=None,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061",
+    "dtype": "float64",
+    "shape": "4000",
+    "axis": "None",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061,float64,4000,None,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.12006338199989841,
+    "max": 0.12006338199989841,
+    "mean": 0.12006338199989841,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.12006338199989841,
+    "iqr": 0.0,
+    "q1": 0.12006338199989841,
+    "q3": 0.12006338199989841,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.12006338199989841,
+    "hd15iqr": 0.12006338199989841,
+    "ops": 8.328934129148937,
+    "total": 0.12006338199989841,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=numpy,dtype=float64,shape=4000,axis=None,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=numpy,dtype=float64,shape=4000,axis=None,where=file-explicit-reads]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "float64",
+    "shape": "4000",
+    "axis": "None",
+    "where": "file-explicit-reads"
+   },
+   "param": "numpy,float64,4000,None,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.06369869799982553,
+    "max": 0.06369869799982553,
+    "mean": 0.06369869799982553,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.06369869799982553,
+    "iqr": 0.0,
+    "q1": 0.06369869799982553,
+    "q3": 0.06369869799982553,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.06369869799982553,
+    "hd15iqr": 0.06369869799982553,
+    "ops": 15.698908005980579,
+    "total": 0.06369869799982553,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=stream,dtype=float64,shape=4000,axis=None,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=stream,dtype=float64,shape=4000,axis=None,where=file-explicit-reads]",
+   "params": {
+    "impl": "stream",
+    "dtype": "float64",
+    "shape": "4000",
+    "axis": "None",
+    "where": "file-explicit-reads"
+   },
+   "param": "stream,float64,4000,None,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.11675028299941914,
+    "max": 0.11675028299941914,
+    "mean": 0.11675028299941914,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.11675028299941914,
+    "iqr": 0.0,
+    "q1": 0.11675028299941914,
+    "q3": 0.11675028299941914,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.11675028299941914,
+    "hd15iqr": 0.11675028299941914,
+    "ops": 8.56528973043239,
+    "total": 0.11675028299941914,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061-control,dtype=float64,shape=4000,axis=None,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061-control,dtype=float64,shape=4000,axis=None,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061-control",
+    "dtype": "float64",
+    "shape": "4000",
+    "axis": "None",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061-control,float64,4000,None,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.11814747500011435,
+    "max": 0.11814747500011435,
+    "mean": 0.11814747500011435,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.11814747500011435,
+    "iqr": 0.0,
+    "q1": 0.11814747500011435,
+    "q3": 0.11814747500011435,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.11814747500011435,
+    "hd15iqr": 0.11814747500011435,
+    "ops": 8.46399806681465,
+    "total": 0.11814747500011435,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061,dtype=float64,shape=8Mx1,axis=1,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061,dtype=float64,shape=8Mx1,axis=1,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061",
+    "dtype": "float64",
+    "shape": "8Mx1",
+    "axis": "1",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061,float64,8Mx1,1,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.3681053199998132,
+    "max": 1.3681053199998132,
+    "mean": 1.3681053199998132,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.3681053199998132,
+    "iqr": 0.0,
+    "q1": 1.3681053199998132,
+    "q3": 1.3681053199998132,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.3681053199998132,
+    "hd15iqr": 1.3681053199998132,
+    "ops": 0.7309378783792293,
+    "total": 1.3681053199998132,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=numpy,dtype=float64,shape=8Mx1,axis=1,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=numpy,dtype=float64,shape=8Mx1,axis=1,where=file-explicit-reads]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "float64",
+    "shape": "8Mx1",
+    "axis": "1",
+    "where": "file-explicit-reads"
+   },
+   "param": "numpy,float64,8Mx1,1,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.016783846000180347,
+    "max": 0.016783846000180347,
+    "mean": 0.016783846000180347,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.016783846000180347,
+    "iqr": 0.0,
+    "q1": 0.016783846000180347,
+    "q3": 0.016783846000180347,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.016783846000180347,
+    "hd15iqr": 0.016783846000180347,
+    "ops": 59.58109958761864,
+    "total": 0.016783846000180347,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=stream,dtype=float64,shape=8Mx1,axis=1,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=stream,dtype=float64,shape=8Mx1,axis=1,where=file-explicit-reads]",
+   "params": {
+    "impl": "stream",
+    "dtype": "float64",
+    "shape": "8Mx1",
+    "axis": "1",
+    "where": "file-explicit-reads"
+   },
+   "param": "stream,float64,8Mx1,1,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03220947099998739,
+    "max": 0.03220947099998739,
+    "mean": 0.03220947099998739,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.03220947099998739,
+    "iqr": 0.0,
+    "q1": 0.03220947099998739,
+    "q3": 0.03220947099998739,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.03220947099998739,
+    "hd15iqr": 0.03220947099998739,
+    "ops": 31.046768821518103,
+    "total": 0.03220947099998739,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061-control,dtype=float64,shape=8Mx1,axis=1,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061-control,dtype=float64,shape=8Mx1,axis=1,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061-control",
+    "dtype": "float64",
+    "shape": "8Mx1",
+    "axis": "1",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061-control,float64,8Mx1,1,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.2435697559994878,
+    "max": 1.2435697559994878,
+    "mean": 1.2435697559994878,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.2435697559994878,
+    "iqr": 0.0,
+    "q1": 1.2435697559994878,
+    "q3": 1.2435697559994878,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.2435697559994878,
+    "hd15iqr": 1.2435697559994878,
+    "ops": 0.8041366358224716,
+    "total": 1.2435697559994878,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061,dtype=float64,shape=8Mx1,axis=0,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061,dtype=float64,shape=8Mx1,axis=0,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061",
+    "dtype": "float64",
+    "shape": "8Mx1",
+    "axis": "0",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061,float64,8Mx1,0,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.2676442080000925,
+    "max": 0.2676442080000925,
+    "mean": 0.2676442080000925,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.2676442080000925,
+    "iqr": 0.0,
+    "q1": 0.2676442080000925,
+    "q3": 0.2676442080000925,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.2676442080000925,
+    "hd15iqr": 0.2676442080000925,
+    "ops": 3.736303533232651,
+    "total": 0.2676442080000925,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=numpy,dtype=float64,shape=8Mx1,axis=0,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=numpy,dtype=float64,shape=8Mx1,axis=0,where=file-explicit-reads]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "float64",
+    "shape": "8Mx1",
+    "axis": "0",
+    "where": "file-explicit-reads"
+   },
+   "param": "numpy,float64,8Mx1,0,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0323850949998814,
+    "max": 0.0323850949998814,
+    "mean": 0.0323850949998814,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0323850949998814,
+    "iqr": 0.0,
+    "q1": 0.0323850949998814,
+    "q3": 0.0323850949998814,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0323850949998814,
+    "hd15iqr": 0.0323850949998814,
+    "ops": 30.878402549186966,
+    "total": 0.0323850949998814,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=stream,dtype=float64,shape=8Mx1,axis=0,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=stream,dtype=float64,shape=8Mx1,axis=0,where=file-explicit-reads]",
+   "params": {
+    "impl": "stream",
+    "dtype": "float64",
+    "shape": "8Mx1",
+    "axis": "0",
+    "where": "file-explicit-reads"
+   },
+   "param": "stream,float64,8Mx1,0,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.031212536000566615,
+    "max": 0.031212536000566615,
+    "mean": 0.031212536000566615,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.031212536000566615,
+    "iqr": 0.0,
+    "q1": 0.031212536000566615,
+    "q3": 0.031212536000566615,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.031212536000566615,
+    "hd15iqr": 0.031212536000566615,
+    "ops": 32.03840918219034,
+    "total": 0.031212536000566615,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061-control,dtype=float64,shape=8Mx1,axis=0,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061-control,dtype=float64,shape=8Mx1,axis=0,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061-control",
+    "dtype": "float64",
+    "shape": "8Mx1",
+    "axis": "0",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061-control,float64,8Mx1,0,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.2650071439993553,
+    "max": 0.2650071439993553,
+    "mean": 0.2650071439993553,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.2650071439993553,
+    "iqr": 0.0,
+    "q1": 0.2650071439993553,
+    "q3": 0.2650071439993553,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.2650071439993553,
+    "hd15iqr": 0.2650071439993553,
+    "ops": 3.773483178258895,
+    "total": 0.2650071439993553,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061,dtype=float64,shape=8Mx1,axis=None,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061,dtype=float64,shape=8Mx1,axis=None,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061",
+    "dtype": "float64",
+    "shape": "8Mx1",
+    "axis": "None",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061,float64,8Mx1,None,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.27027025200004573,
+    "max": 0.27027025200004573,
+    "mean": 0.27027025200004573,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.27027025200004573,
+    "iqr": 0.0,
+    "q1": 0.27027025200004573,
+    "q3": 0.27027025200004573,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.27027025200004573,
+    "hd15iqr": 0.27027025200004573,
+    "ops": 3.7000002501193907,
+    "total": 0.27027025200004573,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=numpy,dtype=float64,shape=8Mx1,axis=None,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=numpy,dtype=float64,shape=8Mx1,axis=None,where=file-explicit-reads]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "float64",
+    "shape": "8Mx1",
+    "axis": "None",
+    "where": "file-explicit-reads"
+   },
+   "param": "numpy,float64,8Mx1,None,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03182486500008963,
+    "max": 0.03182486500008963,
+    "mean": 0.03182486500008963,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.03182486500008963,
+    "iqr": 0.0,
+    "q1": 0.03182486500008963,
+    "q3": 0.03182486500008963,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.03182486500008963,
+    "hd15iqr": 0.03182486500008963,
+    "ops": 31.421971467818754,
+    "total": 0.03182486500008963,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=stream,dtype=float64,shape=8Mx1,axis=None,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=stream,dtype=float64,shape=8Mx1,axis=None,where=file-explicit-reads]",
+   "params": {
+    "impl": "stream",
+    "dtype": "float64",
+    "shape": "8Mx1",
+    "axis": "None",
+    "where": "file-explicit-reads"
+   },
+   "param": "stream,float64,8Mx1,None,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.029450974000610586,
+    "max": 0.029450974000610586,
+    "mean": 0.029450974000610586,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.029450974000610586,
+    "iqr": 0.0,
+    "q1": 0.029450974000610586,
+    "q3": 0.029450974000610586,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.029450974000610586,
+    "hd15iqr": 0.029450974000610586,
+    "ops": 33.95473439959126,
+    "total": 0.029450974000610586,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061-control,dtype=float64,shape=8Mx1,axis=None,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061-control,dtype=float64,shape=8Mx1,axis=None,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061-control",
+    "dtype": "float64",
+    "shape": "8Mx1",
+    "axis": "None",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061-control,float64,8Mx1,None,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.26912800100035383,
+    "max": 0.26912800100035383,
+    "mean": 0.26912800100035383,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.26912800100035383,
+    "iqr": 0.0,
+    "q1": 0.26912800100035383,
+    "q3": 0.26912800100035383,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.26912800100035383,
+    "hd15iqr": 0.26912800100035383,
+    "ops": 3.715704037792356,
+    "total": 0.26912800100035383,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061,dtype=float64,shape=1x8M,axis=1,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061,dtype=float64,shape=1x8M,axis=1,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061",
+    "dtype": "float64",
+    "shape": "1x8M",
+    "axis": "1",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061,float64,1x8M,1,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.028629053000258864,
+    "max": 0.028629053000258864,
+    "mean": 0.028629053000258864,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.028629053000258864,
+    "iqr": 0.0,
+    "q1": 0.028629053000258864,
+    "q3": 0.028629053000258864,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.028629053000258864,
+    "hd15iqr": 0.028629053000258864,
+    "ops": 34.92955215776638,
+    "total": 0.028629053000258864,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=numpy,dtype=float64,shape=1x8M,axis=1,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=numpy,dtype=float64,shape=1x8M,axis=1,where=file-explicit-reads]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "float64",
+    "shape": "1x8M",
+    "axis": "1",
+    "where": "file-explicit-reads"
+   },
+   "param": "numpy,float64,1x8M,1,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03758036099952733,
+    "max": 0.03758036099952733,
+    "mean": 0.03758036099952733,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.03758036099952733,
+    "iqr": 0.0,
+    "q1": 0.03758036099952733,
+    "q3": 0.03758036099952733,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.03758036099952733,
+    "hd15iqr": 0.03758036099952733,
+    "ops": 26.609643265869042,
+    "total": 0.03758036099952733,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=stream,dtype=float64,shape=1x8M,axis=1,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=stream,dtype=float64,shape=1x8M,axis=1,where=file-explicit-reads]",
+   "params": {
+    "impl": "stream",
+    "dtype": "float64",
+    "shape": "1x8M",
+    "axis": "1",
+    "where": "file-explicit-reads"
+   },
+   "param": "stream,float64,1x8M,1,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.026638190999619837,
+    "max": 0.026638190999619837,
+    "mean": 0.026638190999619837,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.026638190999619837,
+    "iqr": 0.0,
+    "q1": 0.026638190999619837,
+    "q3": 0.026638190999619837,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.026638190999619837,
+    "hd15iqr": 0.026638190999619837,
+    "ops": 37.54008671288044,
+    "total": 0.026638190999619837,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061-control,dtype=float64,shape=1x8M,axis=1,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061-control,dtype=float64,shape=1x8M,axis=1,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061-control",
+    "dtype": "float64",
+    "shape": "1x8M",
+    "axis": "1",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061-control,float64,1x8M,1,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.026498385000195412,
+    "max": 0.026498385000195412,
+    "mean": 0.026498385000195412,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.026498385000195412,
+    "iqr": 0.0,
+    "q1": 0.026498385000195412,
+    "q3": 0.026498385000195412,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.026498385000195412,
+    "hd15iqr": 0.026498385000195412,
+    "ops": 37.73814894728964,
+    "total": 0.026498385000195412,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061,dtype=float64,shape=1x8M,axis=0,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061,dtype=float64,shape=1x8M,axis=0,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061",
+    "dtype": "float64",
+    "shape": "1x8M",
+    "axis": "0",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061,float64,1x8M,0,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03895411900066392,
+    "max": 0.03895411900066392,
+    "mean": 0.03895411900066392,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.03895411900066392,
+    "iqr": 0.0,
+    "q1": 0.03895411900066392,
+    "q3": 0.03895411900066392,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.03895411900066392,
+    "hd15iqr": 0.03895411900066392,
+    "ops": 25.67122619261281,
+    "total": 0.03895411900066392,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=numpy,dtype=float64,shape=1x8M,axis=0,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=numpy,dtype=float64,shape=1x8M,axis=0,where=file-explicit-reads]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "float64",
+    "shape": "1x8M",
+    "axis": "0",
+    "where": "file-explicit-reads"
+   },
+   "param": "numpy,float64,1x8M,0,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.032846100999449845,
+    "max": 0.032846100999449845,
+    "mean": 0.032846100999449845,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.032846100999449845,
+    "iqr": 0.0,
+    "q1": 0.032846100999449845,
+    "q3": 0.032846100999449845,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.032846100999449845,
+    "hd15iqr": 0.032846100999449845,
+    "ops": 30.445013854665717,
+    "total": 0.032846100999449845,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=stream,dtype=float64,shape=1x8M,axis=0,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=stream,dtype=float64,shape=1x8M,axis=0,where=file-explicit-reads]",
+   "params": {
+    "impl": "stream",
+    "dtype": "float64",
+    "shape": "1x8M",
+    "axis": "0",
+    "where": "file-explicit-reads"
+   },
+   "param": "stream,float64,1x8M,0,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0259957949992895,
+    "max": 0.0259957949992895,
+    "mean": 0.0259957949992895,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0259957949992895,
+    "iqr": 0.0,
+    "q1": 0.0259957949992895,
+    "q3": 0.0259957949992895,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0259957949992895,
+    "hd15iqr": 0.0259957949992895,
+    "ops": 38.46775988298612,
+    "total": 0.0259957949992895,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061-control,dtype=float64,shape=1x8M,axis=0,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061-control,dtype=float64,shape=1x8M,axis=0,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061-control",
+    "dtype": "float64",
+    "shape": "1x8M",
+    "axis": "0",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061-control,float64,1x8M,0,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.039226595000400266,
+    "max": 0.039226595000400266,
+    "mean": 0.039226595000400266,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.039226595000400266,
+    "iqr": 0.0,
+    "q1": 0.039226595000400266,
+    "q3": 0.039226595000400266,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.039226595000400266,
+    "hd15iqr": 0.039226595000400266,
+    "ops": 25.492908573629602,
+    "total": 0.039226595000400266,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061,dtype=float64,shape=1x8M,axis=None,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061,dtype=float64,shape=1x8M,axis=None,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061",
+    "dtype": "float64",
+    "shape": "1x8M",
+    "axis": "None",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061,float64,1x8M,None,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03800589000002219,
+    "max": 0.03800589000002219,
+    "mean": 0.03800589000002219,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.03800589000002219,
+    "iqr": 0.0,
+    "q1": 0.03800589000002219,
+    "q3": 0.03800589000002219,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.03800589000002219,
+    "hd15iqr": 0.03800589000002219,
+    "ops": 26.311711158439287,
+    "total": 0.03800589000002219,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=numpy,dtype=float64,shape=1x8M,axis=None,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=numpy,dtype=float64,shape=1x8M,axis=None,where=file-explicit-reads]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "float64",
+    "shape": "1x8M",
+    "axis": "None",
+    "where": "file-explicit-reads"
+   },
+   "param": "numpy,float64,1x8M,None,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.02824428900021303,
+    "max": 0.02824428900021303,
+    "mean": 0.02824428900021303,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.02824428900021303,
+    "iqr": 0.0,
+    "q1": 0.02824428900021303,
+    "q3": 0.02824428900021303,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.02824428900021303,
+    "hd15iqr": 0.02824428900021303,
+    "ops": 35.405387616323345,
+    "total": 0.02824428900021303,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=stream,dtype=float64,shape=1x8M,axis=None,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=stream,dtype=float64,shape=1x8M,axis=None,where=file-explicit-reads]",
+   "params": {
+    "impl": "stream",
+    "dtype": "float64",
+    "shape": "1x8M",
+    "axis": "None",
+    "where": "file-explicit-reads"
+   },
+   "param": "stream,float64,1x8M,None,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.027245066000432416,
+    "max": 0.027245066000432416,
+    "mean": 0.027245066000432416,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.027245066000432416,
+    "iqr": 0.0,
+    "q1": 0.027245066000432416,
+    "q3": 0.027245066000432416,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.027245066000432416,
+    "hd15iqr": 0.027245066000432416,
+    "ops": 36.703893467688005,
+    "total": 0.027245066000432416,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061-control,dtype=float64,shape=1x8M,axis=None,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061-control,dtype=float64,shape=1x8M,axis=None,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061-control",
+    "dtype": "float64",
+    "shape": "1x8M",
+    "axis": "None",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061-control,float64,1x8M,None,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.040466499000103795,
+    "max": 0.040466499000103795,
+    "mean": 0.040466499000103795,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.040466499000103795,
+    "iqr": 0.0,
+    "q1": 0.040466499000103795,
+    "q3": 0.040466499000103795,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.040466499000103795,
+    "hd15iqr": 0.040466499000103795,
+    "ops": 24.711799258874237,
+    "total": 0.040466499000103795,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061,dtype=int32,shape=4000,axis=1,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061,dtype=int32,shape=4000,axis=1,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061",
+    "dtype": "int32",
+    "shape": "4000",
+    "axis": "1",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061,int32,4000,1,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.08345018399995752,
+    "max": 0.08345018399995752,
+    "mean": 0.08345018399995752,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.08345018399995752,
+    "iqr": 0.0,
+    "q1": 0.08345018399995752,
+    "q3": 0.08345018399995752,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.08345018399995752,
+    "hd15iqr": 0.08345018399995752,
+    "ops": 11.983197065215688,
+    "total": 0.08345018399995752,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=numpy,dtype=int32,shape=4000,axis=1,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=numpy,dtype=int32,shape=4000,axis=1,where=file-explicit-reads]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "int32",
+    "shape": "4000",
+    "axis": "1",
+    "where": "file-explicit-reads"
+   },
+   "param": "numpy,int32,4000,1,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.07938914799979102,
+    "max": 0.07938914799979102,
+    "mean": 0.07938914799979102,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.07938914799979102,
+    "iqr": 0.0,
+    "q1": 0.07938914799979102,
+    "q3": 0.07938914799979102,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.07938914799979102,
+    "hd15iqr": 0.07938914799979102,
+    "ops": 12.596180022018027,
+    "total": 0.07938914799979102,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=stream,dtype=int32,shape=4000,axis=1,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=stream,dtype=int32,shape=4000,axis=1,where=file-explicit-reads]",
+   "params": {
+    "impl": "stream",
+    "dtype": "int32",
+    "shape": "4000",
+    "axis": "1",
+    "where": "file-explicit-reads"
+   },
+   "param": "stream,int32,4000,1,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.08242951200008974,
+    "max": 0.08242951200008974,
+    "mean": 0.08242951200008974,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.08242951200008974,
+    "iqr": 0.0,
+    "q1": 0.08242951200008974,
+    "q3": 0.08242951200008974,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.08242951200008974,
+    "hd15iqr": 0.08242951200008974,
+    "ops": 12.131577340878971,
+    "total": 0.08242951200008974,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061-control,dtype=int32,shape=4000,axis=1,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061-control,dtype=int32,shape=4000,axis=1,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061-control",
+    "dtype": "int32",
+    "shape": "4000",
+    "axis": "1",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061-control,int32,4000,1,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.08840705600050569,
+    "max": 0.08840705600050569,
+    "mean": 0.08840705600050569,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.08840705600050569,
+    "iqr": 0.0,
+    "q1": 0.08840705600050569,
+    "q3": 0.08840705600050569,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.08840705600050569,
+    "hd15iqr": 0.08840705600050569,
+    "ops": 11.31131433665521,
+    "total": 0.08840705600050569,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061,dtype=int32,shape=4000,axis=0,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061,dtype=int32,shape=4000,axis=0,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061",
+    "dtype": "int32",
+    "shape": "4000",
+    "axis": "0",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061,int32,4000,0,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.08836090699969645,
+    "max": 0.08836090699969645,
+    "mean": 0.08836090699969645,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.08836090699969645,
+    "iqr": 0.0,
+    "q1": 0.08836090699969645,
+    "q3": 0.08836090699969645,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.08836090699969645,
+    "hd15iqr": 0.08836090699969645,
+    "ops": 11.31722199279185,
+    "total": 0.08836090699969645,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=numpy,dtype=int32,shape=4000,axis=0,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=numpy,dtype=int32,shape=4000,axis=0,where=file-explicit-reads]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "int32",
+    "shape": "4000",
+    "axis": "0",
+    "where": "file-explicit-reads"
+   },
+   "param": "numpy,int32,4000,0,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.06231104100061202,
+    "max": 0.06231104100061202,
+    "mean": 0.06231104100061202,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.06231104100061202,
+    "iqr": 0.0,
+    "q1": 0.06231104100061202,
+    "q3": 0.06231104100061202,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.06231104100061202,
+    "hd15iqr": 0.06231104100061202,
+    "ops": 16.048520197089598,
+    "total": 0.06231104100061202,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=stream,dtype=int32,shape=4000,axis=0,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=stream,dtype=int32,shape=4000,axis=0,where=file-explicit-reads]",
+   "params": {
+    "impl": "stream",
+    "dtype": "int32",
+    "shape": "4000",
+    "axis": "0",
+    "where": "file-explicit-reads"
+   },
+   "param": "stream,int32,4000,0,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.09226718599984451,
+    "max": 0.09226718599984451,
+    "mean": 0.09226718599984451,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.09226718599984451,
+    "iqr": 0.0,
+    "q1": 0.09226718599984451,
+    "q3": 0.09226718599984451,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.09226718599984451,
+    "hd15iqr": 0.09226718599984451,
+    "ops": 10.838089285628426,
+    "total": 0.09226718599984451,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061-control,dtype=int32,shape=4000,axis=0,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061-control,dtype=int32,shape=4000,axis=0,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061-control",
+    "dtype": "int32",
+    "shape": "4000",
+    "axis": "0",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061-control,int32,4000,0,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.09424714699980541,
+    "max": 0.09424714699980541,
+    "mean": 0.09424714699980541,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.09424714699980541,
+    "iqr": 0.0,
+    "q1": 0.09424714699980541,
+    "q3": 0.09424714699980541,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.09424714699980541,
+    "hd15iqr": 0.09424714699980541,
+    "ops": 10.610400758359981,
+    "total": 0.09424714699980541,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061,dtype=int32,shape=4000,axis=None,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061,dtype=int32,shape=4000,axis=None,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061",
+    "dtype": "int32",
+    "shape": "4000",
+    "axis": "None",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061,int32,4000,None,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.08574168599989207,
+    "max": 0.08574168599989207,
+    "mean": 0.08574168599989207,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.08574168599989207,
+    "iqr": 0.0,
+    "q1": 0.08574168599989207,
+    "q3": 0.08574168599989207,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.08574168599989207,
+    "hd15iqr": 0.08574168599989207,
+    "ops": 11.662938375170961,
+    "total": 0.08574168599989207,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=numpy,dtype=int32,shape=4000,axis=None,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=numpy,dtype=int32,shape=4000,axis=None,where=file-explicit-reads]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "int32",
+    "shape": "4000",
+    "axis": "None",
+    "where": "file-explicit-reads"
+   },
+   "param": "numpy,int32,4000,None,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.07807693199993082,
+    "max": 0.07807693199993082,
+    "mean": 0.07807693199993082,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.07807693199993082,
+    "iqr": 0.0,
+    "q1": 0.07807693199993082,
+    "q3": 0.07807693199993082,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.07807693199993082,
+    "hd15iqr": 0.07807693199993082,
+    "ops": 12.807880309652614,
+    "total": 0.07807693199993082,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=stream,dtype=int32,shape=4000,axis=None,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=stream,dtype=int32,shape=4000,axis=None,where=file-explicit-reads]",
+   "params": {
+    "impl": "stream",
+    "dtype": "int32",
+    "shape": "4000",
+    "axis": "None",
+    "where": "file-explicit-reads"
+   },
+   "param": "stream,int32,4000,None,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.08858303100078047,
+    "max": 0.08858303100078047,
+    "mean": 0.08858303100078047,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.08858303100078047,
+    "iqr": 0.0,
+    "q1": 0.08858303100078047,
+    "q3": 0.08858303100078047,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.08858303100078047,
+    "hd15iqr": 0.08858303100078047,
+    "ops": 11.288843796631767,
+    "total": 0.08858303100078047,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061-control,dtype=int32,shape=4000,axis=None,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061-control,dtype=int32,shape=4000,axis=None,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061-control",
+    "dtype": "int32",
+    "shape": "4000",
+    "axis": "None",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061-control,int32,4000,None,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.08972758300023997,
+    "max": 0.08972758300023997,
+    "mean": 0.08972758300023997,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.08972758300023997,
+    "iqr": 0.0,
+    "q1": 0.08972758300023997,
+    "q3": 0.08972758300023997,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.08972758300023997,
+    "hd15iqr": 0.08972758300023997,
+    "ops": 11.144844946924799,
+    "total": 0.08972758300023997,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061,dtype=int32,shape=8Mx1,axis=1,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061,dtype=int32,shape=8Mx1,axis=1,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061",
+    "dtype": "int32",
+    "shape": "8Mx1",
+    "axis": "1",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061,int32,8Mx1,1,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.1592302429999108,
+    "max": 1.1592302429999108,
+    "mean": 1.1592302429999108,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.1592302429999108,
+    "iqr": 0.0,
+    "q1": 1.1592302429999108,
+    "q3": 1.1592302429999108,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.1592302429999108,
+    "hd15iqr": 1.1592302429999108,
+    "ops": 0.8626414002210231,
+    "total": 1.1592302429999108,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=numpy,dtype=int32,shape=8Mx1,axis=1,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=numpy,dtype=int32,shape=8Mx1,axis=1,where=file-explicit-reads]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "int32",
+    "shape": "8Mx1",
+    "axis": "1",
+    "where": "file-explicit-reads"
+   },
+   "param": "numpy,int32,8Mx1,1,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.031171886999800336,
+    "max": 0.031171886999800336,
+    "mean": 0.031171886999800336,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.031171886999800336,
+    "iqr": 0.0,
+    "q1": 0.031171886999800336,
+    "q3": 0.031171886999800336,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.031171886999800336,
+    "hd15iqr": 0.031171886999800336,
+    "ops": 32.0801881517922,
+    "total": 0.031171886999800336,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=stream,dtype=int32,shape=8Mx1,axis=1,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=stream,dtype=int32,shape=8Mx1,axis=1,where=file-explicit-reads]",
+   "params": {
+    "impl": "stream",
+    "dtype": "int32",
+    "shape": "8Mx1",
+    "axis": "1",
+    "where": "file-explicit-reads"
+   },
+   "param": "stream,int32,8Mx1,1,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.030662402000416478,
+    "max": 0.030662402000416478,
+    "mean": 0.030662402000416478,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.030662402000416478,
+    "iqr": 0.0,
+    "q1": 0.030662402000416478,
+    "q3": 0.030662402000416478,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.030662402000416478,
+    "hd15iqr": 0.030662402000416478,
+    "ops": 32.61323101779232,
+    "total": 0.030662402000416478,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061-control,dtype=int32,shape=8Mx1,axis=1,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061-control,dtype=int32,shape=8Mx1,axis=1,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061-control",
+    "dtype": "int32",
+    "shape": "8Mx1",
+    "axis": "1",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061-control,int32,8Mx1,1,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.394502728999214,
+    "max": 1.394502728999214,
+    "mean": 1.394502728999214,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.394502728999214,
+    "iqr": 0.0,
+    "q1": 1.394502728999214,
+    "q3": 1.394502728999214,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.394502728999214,
+    "hd15iqr": 1.394502728999214,
+    "ops": 0.7171015009182987,
+    "total": 1.394502728999214,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061,dtype=int32,shape=8Mx1,axis=0,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061,dtype=int32,shape=8Mx1,axis=0,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061",
+    "dtype": "int32",
+    "shape": "8Mx1",
+    "axis": "0",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061,int32,8Mx1,0,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.27311500099949626,
+    "max": 0.27311500099949626,
+    "mean": 0.27311500099949626,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.27311500099949626,
+    "iqr": 0.0,
+    "q1": 0.27311500099949626,
+    "q3": 0.27311500099949626,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.27311500099949626,
+    "hd15iqr": 0.27311500099949626,
+    "ops": 3.6614612758009746,
+    "total": 0.27311500099949626,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=numpy,dtype=int32,shape=8Mx1,axis=0,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=numpy,dtype=int32,shape=8Mx1,axis=0,where=file-explicit-reads]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "int32",
+    "shape": "8Mx1",
+    "axis": "0",
+    "where": "file-explicit-reads"
+   },
+   "param": "numpy,int32,8Mx1,0,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03840997400038759,
+    "max": 0.03840997400038759,
+    "mean": 0.03840997400038759,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.03840997400038759,
+    "iqr": 0.0,
+    "q1": 0.03840997400038759,
+    "q3": 0.03840997400038759,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.03840997400038759,
+    "hd15iqr": 0.03840997400038759,
+    "ops": 26.034904371190386,
+    "total": 0.03840997400038759,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=stream,dtype=int32,shape=8Mx1,axis=0,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=stream,dtype=int32,shape=8Mx1,axis=0,where=file-explicit-reads]",
+   "params": {
+    "impl": "stream",
+    "dtype": "int32",
+    "shape": "8Mx1",
+    "axis": "0",
+    "where": "file-explicit-reads"
+   },
+   "param": "stream,int32,8Mx1,0,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.029807264999362815,
+    "max": 0.029807264999362815,
+    "mean": 0.029807264999362815,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.029807264999362815,
+    "iqr": 0.0,
+    "q1": 0.029807264999362815,
+    "q3": 0.029807264999362815,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.029807264999362815,
+    "hd15iqr": 0.029807264999362815,
+    "ops": 33.54886803674798,
+    "total": 0.029807264999362815,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061-control,dtype=int32,shape=8Mx1,axis=0,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061-control,dtype=int32,shape=8Mx1,axis=0,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061-control",
+    "dtype": "int32",
+    "shape": "8Mx1",
+    "axis": "0",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061-control,int32,8Mx1,0,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.27189691700004914,
+    "max": 0.27189691700004914,
+    "mean": 0.27189691700004914,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.27189691700004914,
+    "iqr": 0.0,
+    "q1": 0.27189691700004914,
+    "q3": 0.27189691700004914,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.27189691700004914,
+    "hd15iqr": 0.27189691700004914,
+    "ops": 3.67786443124627,
+    "total": 0.27189691700004914,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061,dtype=int32,shape=8Mx1,axis=None,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061,dtype=int32,shape=8Mx1,axis=None,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061",
+    "dtype": "int32",
+    "shape": "8Mx1",
+    "axis": "None",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061,int32,8Mx1,None,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.2867251820007368,
+    "max": 0.2867251820007368,
+    "mean": 0.2867251820007368,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.2867251820007368,
+    "iqr": 0.0,
+    "q1": 0.2867251820007368,
+    "q3": 0.2867251820007368,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.2867251820007368,
+    "hd15iqr": 0.2867251820007368,
+    "ops": 3.4876601804630827,
+    "total": 0.2867251820007368,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=numpy,dtype=int32,shape=8Mx1,axis=None,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=numpy,dtype=int32,shape=8Mx1,axis=None,where=file-explicit-reads]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "int32",
+    "shape": "8Mx1",
+    "axis": "None",
+    "where": "file-explicit-reads"
+   },
+   "param": "numpy,int32,8Mx1,None,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.044637915999373945,
+    "max": 0.044637915999373945,
+    "mean": 0.044637915999373945,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.044637915999373945,
+    "iqr": 0.0,
+    "q1": 0.044637915999373945,
+    "q3": 0.044637915999373945,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.044637915999373945,
+    "hd15iqr": 0.044637915999373945,
+    "ops": 22.402479542593905,
+    "total": 0.044637915999373945,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=stream,dtype=int32,shape=8Mx1,axis=None,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=stream,dtype=int32,shape=8Mx1,axis=None,where=file-explicit-reads]",
+   "params": {
+    "impl": "stream",
+    "dtype": "int32",
+    "shape": "8Mx1",
+    "axis": "None",
+    "where": "file-explicit-reads"
+   },
+   "param": "stream,int32,8Mx1,None,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.028973808999580797,
+    "max": 0.028973808999580797,
+    "mean": 0.028973808999580797,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.028973808999580797,
+    "iqr": 0.0,
+    "q1": 0.028973808999580797,
+    "q3": 0.028973808999580797,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.028973808999580797,
+    "hd15iqr": 0.028973808999580797,
+    "ops": 34.51392946003297,
+    "total": 0.028973808999580797,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061-control,dtype=int32,shape=8Mx1,axis=None,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061-control,dtype=int32,shape=8Mx1,axis=None,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061-control",
+    "dtype": "int32",
+    "shape": "8Mx1",
+    "axis": "None",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061-control,int32,8Mx1,None,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.2702047829998264,
+    "max": 0.2702047829998264,
+    "mean": 0.2702047829998264,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.2702047829998264,
+    "iqr": 0.0,
+    "q1": 0.2702047829998264,
+    "q3": 0.2702047829998264,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.2702047829998264,
+    "hd15iqr": 0.2702047829998264,
+    "ops": 3.7008967380145985,
+    "total": 0.2702047829998264,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061,dtype=bool,shape=4000,axis=1,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061,dtype=bool,shape=4000,axis=1,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061",
+    "dtype": "bool",
+    "shape": "4000",
+    "axis": "1",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061,bool,4000,1,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.07305729599920596,
+    "max": 0.07305729599920596,
+    "mean": 0.07305729599920596,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.07305729599920596,
+    "iqr": 0.0,
+    "q1": 0.07305729599920596,
+    "q3": 0.07305729599920596,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.07305729599920596,
+    "hd15iqr": 0.07305729599920596,
+    "ops": 13.687886833518567,
+    "total": 0.07305729599920596,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=numpy,dtype=bool,shape=4000,axis=1,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=numpy,dtype=bool,shape=4000,axis=1,where=file-explicit-reads]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "bool",
+    "shape": "4000",
+    "axis": "1",
+    "where": "file-explicit-reads"
+   },
+   "param": "numpy,bool,4000,1,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.09030260700001236,
+    "max": 0.09030260700001236,
+    "mean": 0.09030260700001236,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.09030260700001236,
+    "iqr": 0.0,
+    "q1": 0.09030260700001236,
+    "q3": 0.09030260700001236,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.09030260700001236,
+    "hd15iqr": 0.09030260700001236,
+    "ops": 11.07387741308358,
+    "total": 0.09030260700001236,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=stream,dtype=bool,shape=4000,axis=1,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=stream,dtype=bool,shape=4000,axis=1,where=file-explicit-reads]",
+   "params": {
+    "impl": "stream",
+    "dtype": "bool",
+    "shape": "4000",
+    "axis": "1",
+    "where": "file-explicit-reads"
+   },
+   "param": "stream,bool,4000,1,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.06669462799982284,
+    "max": 0.06669462799982284,
+    "mean": 0.06669462799982284,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.06669462799982284,
+    "iqr": 0.0,
+    "q1": 0.06669462799982284,
+    "q3": 0.06669462799982284,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.06669462799982284,
+    "hd15iqr": 0.06669462799982284,
+    "ops": 14.993711337630614,
+    "total": 0.06669462799982284,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061-control,dtype=bool,shape=4000,axis=1,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061-control,dtype=bool,shape=4000,axis=1,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061-control",
+    "dtype": "bool",
+    "shape": "4000",
+    "axis": "1",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061-control,bool,4000,1,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.07421395500023209,
+    "max": 0.07421395500023209,
+    "mean": 0.07421395500023209,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.07421395500023209,
+    "iqr": 0.0,
+    "q1": 0.07421395500023209,
+    "q3": 0.07421395500023209,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.07421395500023209,
+    "hd15iqr": 0.07421395500023209,
+    "ops": 13.474554751823598,
+    "total": 0.07421395500023209,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061,dtype=bool,shape=4000,axis=0,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061,dtype=bool,shape=4000,axis=0,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061",
+    "dtype": "bool",
+    "shape": "4000",
+    "axis": "0",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061,bool,4000,0,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.07443879600032233,
+    "max": 0.07443879600032233,
+    "mean": 0.07443879600032233,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.07443879600032233,
+    "iqr": 0.0,
+    "q1": 0.07443879600032233,
+    "q3": 0.07443879600032233,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.07443879600032233,
+    "hd15iqr": 0.07443879600032233,
+    "ops": 13.433855109581163,
+    "total": 0.07443879600032233,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=numpy,dtype=bool,shape=4000,axis=0,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=numpy,dtype=bool,shape=4000,axis=0,where=file-explicit-reads]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "bool",
+    "shape": "4000",
+    "axis": "0",
+    "where": "file-explicit-reads"
+   },
+   "param": "numpy,bool,4000,0,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.05732818100022996,
+    "max": 0.05732818100022996,
+    "mean": 0.05732818100022996,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.05732818100022996,
+    "iqr": 0.0,
+    "q1": 0.05732818100022996,
+    "q3": 0.05732818100022996,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.05732818100022996,
+    "hd15iqr": 0.05732818100022996,
+    "ops": 17.44342804101858,
+    "total": 0.05732818100022996,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=stream,dtype=bool,shape=4000,axis=0,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=stream,dtype=bool,shape=4000,axis=0,where=file-explicit-reads]",
+   "params": {
+    "impl": "stream",
+    "dtype": "bool",
+    "shape": "4000",
+    "axis": "0",
+    "where": "file-explicit-reads"
+   },
+   "param": "stream,bool,4000,0,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.07582311700025457,
+    "max": 0.07582311700025457,
+    "mean": 0.07582311700025457,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.07582311700025457,
+    "iqr": 0.0,
+    "q1": 0.07582311700025457,
+    "q3": 0.07582311700025457,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.07582311700025457,
+    "hd15iqr": 0.07582311700025457,
+    "ops": 13.18858996520339,
+    "total": 0.07582311700025457,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061-control,dtype=bool,shape=4000,axis=0,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061-control,dtype=bool,shape=4000,axis=0,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061-control",
+    "dtype": "bool",
+    "shape": "4000",
+    "axis": "0",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061-control,bool,4000,0,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.07096671300041635,
+    "max": 0.07096671300041635,
+    "mean": 0.07096671300041635,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.07096671300041635,
+    "iqr": 0.0,
+    "q1": 0.07096671300041635,
+    "q3": 0.07096671300041635,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.07096671300041635,
+    "hd15iqr": 0.07096671300041635,
+    "ops": 14.091113392755462,
+    "total": 0.07096671300041635,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061,dtype=bool,shape=4000,axis=None,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061,dtype=bool,shape=4000,axis=None,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061",
+    "dtype": "bool",
+    "shape": "4000",
+    "axis": "None",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061,bool,4000,None,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.07423898200067924,
+    "max": 0.07423898200067924,
+    "mean": 0.07423898200067924,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.07423898200067924,
+    "iqr": 0.0,
+    "q1": 0.07423898200067924,
+    "q3": 0.07423898200067924,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.07423898200067924,
+    "hd15iqr": 0.07423898200067924,
+    "ops": 13.470012290724172,
+    "total": 0.07423898200067924,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=numpy,dtype=bool,shape=4000,axis=None,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=numpy,dtype=bool,shape=4000,axis=None,where=file-explicit-reads]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "bool",
+    "shape": "4000",
+    "axis": "None",
+    "where": "file-explicit-reads"
+   },
+   "param": "numpy,bool,4000,None,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.095394739000767,
+    "max": 0.095394739000767,
+    "mean": 0.095394739000767,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.095394739000767,
+    "iqr": 0.0,
+    "q1": 0.095394739000767,
+    "q3": 0.095394739000767,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.095394739000767,
+    "hd15iqr": 0.095394739000767,
+    "ops": 10.482758383478146,
+    "total": 0.095394739000767,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=stream,dtype=bool,shape=4000,axis=None,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=stream,dtype=bool,shape=4000,axis=None,where=file-explicit-reads]",
+   "params": {
+    "impl": "stream",
+    "dtype": "bool",
+    "shape": "4000",
+    "axis": "None",
+    "where": "file-explicit-reads"
+   },
+   "param": "stream,bool,4000,None,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.06537091100017278,
+    "max": 0.06537091100017278,
+    "mean": 0.06537091100017278,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.06537091100017278,
+    "iqr": 0.0,
+    "q1": 0.06537091100017278,
+    "q3": 0.06537091100017278,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.06537091100017278,
+    "hd15iqr": 0.06537091100017278,
+    "ops": 15.297323912119825,
+    "total": 0.06537091100017278,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061-control,dtype=bool,shape=4000,axis=None,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061-control,dtype=bool,shape=4000,axis=None,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061-control",
+    "dtype": "bool",
+    "shape": "4000",
+    "axis": "None",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061-control,bool,4000,None,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.07301150100011,
+    "max": 0.07301150100011,
+    "mean": 0.07301150100011,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.07301150100011,
+    "iqr": 0.0,
+    "q1": 0.07301150100011,
+    "q3": 0.07301150100011,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.07301150100011,
+    "hd15iqr": 0.07301150100011,
+    "ops": 13.696472285900455,
+    "total": 0.07301150100011,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061,dtype=tri,shape=4000,axis=1,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061,dtype=tri,shape=4000,axis=1,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061",
+    "dtype": "tri",
+    "shape": "4000",
+    "axis": "1",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061,tri,4000,1,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.04471828599980654,
+    "max": 0.04471828599980654,
+    "mean": 0.04471828599980654,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.04471828599980654,
+    "iqr": 0.0,
+    "q1": 0.04471828599980654,
+    "q3": 0.04471828599980654,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.04471828599980654,
+    "hd15iqr": 0.04471828599980654,
+    "ops": 22.36221665571722,
+    "total": 0.04471828599980654,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=numpy,dtype=tri,shape=4000,axis=1,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=numpy,dtype=tri,shape=4000,axis=1,where=file-explicit-reads]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "tri",
+    "shape": "4000",
+    "axis": "1",
+    "where": "file-explicit-reads"
+   },
+   "param": "numpy,tri,4000,1,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0752234089995909,
+    "max": 0.0752234089995909,
+    "mean": 0.0752234089995909,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0752234089995909,
+    "iqr": 0.0,
+    "q1": 0.0752234089995909,
+    "q3": 0.0752234089995909,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0752234089995909,
+    "hd15iqr": 0.0752234089995909,
+    "ops": 13.293734135413066,
+    "total": 0.0752234089995909,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=stream,dtype=tri,shape=4000,axis=1,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=stream,dtype=tri,shape=4000,axis=1,where=file-explicit-reads]",
+   "params": {
+    "impl": "stream",
+    "dtype": "tri",
+    "shape": "4000",
+    "axis": "1",
+    "where": "file-explicit-reads"
+   },
+   "param": "stream,tri,4000,1,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.04556335300003411,
+    "max": 0.04556335300003411,
+    "mean": 0.04556335300003411,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.04556335300003411,
+    "iqr": 0.0,
+    "q1": 0.04556335300003411,
+    "q3": 0.04556335300003411,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.04556335300003411,
+    "hd15iqr": 0.04556335300003411,
+    "ops": 21.947462909484543,
+    "total": 0.04556335300003411,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061-control,dtype=tri,shape=4000,axis=1,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061-control,dtype=tri,shape=4000,axis=1,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061-control",
+    "dtype": "tri",
+    "shape": "4000",
+    "axis": "1",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061-control,tri,4000,1,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.04354743600015354,
+    "max": 0.04354743600015354,
+    "mean": 0.04354743600015354,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.04354743600015354,
+    "iqr": 0.0,
+    "q1": 0.04354743600015354,
+    "q3": 0.04354743600015354,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.04354743600015354,
+    "hd15iqr": 0.04354743600015354,
+    "ops": 22.963464484946353,
+    "total": 0.04354743600015354,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061,dtype=tri,shape=4000,axis=0,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061,dtype=tri,shape=4000,axis=0,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061",
+    "dtype": "tri",
+    "shape": "4000",
+    "axis": "0",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061,tri,4000,0,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.08432078100031504,
+    "max": 0.08432078100031504,
+    "mean": 0.08432078100031504,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.08432078100031504,
+    "iqr": 0.0,
+    "q1": 0.08432078100031504,
+    "q3": 0.08432078100031504,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.08432078100031504,
+    "hd15iqr": 0.08432078100031504,
+    "ops": 11.859472696253416,
+    "total": 0.08432078100031504,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=numpy,dtype=tri,shape=4000,axis=0,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=numpy,dtype=tri,shape=4000,axis=0,where=file-explicit-reads]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "tri",
+    "shape": "4000",
+    "axis": "0",
+    "where": "file-explicit-reads"
+   },
+   "param": "numpy,tri,4000,0,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03210311600014393,
+    "max": 0.03210311600014393,
+    "mean": 0.03210311600014393,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.03210311600014393,
+    "iqr": 0.0,
+    "q1": 0.03210311600014393,
+    "q3": 0.03210311600014393,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.03210311600014393,
+    "hd15iqr": 0.03210311600014393,
+    "ops": 31.149624229483415,
+    "total": 0.03210311600014393,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=stream,dtype=tri,shape=4000,axis=0,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=stream,dtype=tri,shape=4000,axis=0,where=file-explicit-reads]",
+   "params": {
+    "impl": "stream",
+    "dtype": "tri",
+    "shape": "4000",
+    "axis": "0",
+    "where": "file-explicit-reads"
+   },
+   "param": "stream,tri,4000,0,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.08606784600033279,
+    "max": 0.08606784600033279,
+    "mean": 0.08606784600033279,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.08606784600033279,
+    "iqr": 0.0,
+    "q1": 0.08606784600033279,
+    "q3": 0.08606784600033279,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.08606784600033279,
+    "hd15iqr": 0.08606784600033279,
+    "ops": 11.618740870965137,
+    "total": 0.08606784600033279,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061-control,dtype=tri,shape=4000,axis=0,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061-control,dtype=tri,shape=4000,axis=0,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061-control",
+    "dtype": "tri",
+    "shape": "4000",
+    "axis": "0",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061-control,tri,4000,0,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.091130382999836,
+    "max": 0.091130382999836,
+    "mean": 0.091130382999836,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.091130382999836,
+    "iqr": 0.0,
+    "q1": 0.091130382999836,
+    "q3": 0.091130382999836,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.091130382999836,
+    "hd15iqr": 0.091130382999836,
+    "ops": 10.973288678066892,
+    "total": 0.091130382999836,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061,dtype=tri,shape=4000,axis=None,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061,dtype=tri,shape=4000,axis=None,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061",
+    "dtype": "tri",
+    "shape": "4000",
+    "axis": "None",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061,tri,4000,None,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.09019884500048647,
+    "max": 0.09019884500048647,
+    "mean": 0.09019884500048647,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.09019884500048647,
+    "iqr": 0.0,
+    "q1": 0.09019884500048647,
+    "q3": 0.09019884500048647,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.09019884500048647,
+    "hd15iqr": 0.09019884500048647,
+    "ops": 11.086616463820647,
+    "total": 0.09019884500048647,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=numpy,dtype=tri,shape=4000,axis=None,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=numpy,dtype=tri,shape=4000,axis=None,where=file-explicit-reads]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "tri",
+    "shape": "4000",
+    "axis": "None",
+    "where": "file-explicit-reads"
+   },
+   "param": "numpy,tri,4000,None,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.057844871999805036,
+    "max": 0.057844871999805036,
+    "mean": 0.057844871999805036,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.057844871999805036,
+    "iqr": 0.0,
+    "q1": 0.057844871999805036,
+    "q3": 0.057844871999805036,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.057844871999805036,
+    "hd15iqr": 0.057844871999805036,
+    "ops": 17.2876171288506,
+    "total": 0.057844871999805036,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=stream,dtype=tri,shape=4000,axis=None,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=stream,dtype=tri,shape=4000,axis=None,where=file-explicit-reads]",
+   "params": {
+    "impl": "stream",
+    "dtype": "tri",
+    "shape": "4000",
+    "axis": "None",
+    "where": "file-explicit-reads"
+   },
+   "param": "stream,tri,4000,None,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.08650252299958083,
+    "max": 0.08650252299958083,
+    "mean": 0.08650252299958083,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.08650252299958083,
+    "iqr": 0.0,
+    "q1": 0.08650252299958083,
+    "q3": 0.08650252299958083,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.08650252299958083,
+    "hd15iqr": 0.08650252299958083,
+    "ops": 11.560356453474146,
+    "total": 0.08650252299958083,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "running-sums",
+   "name": "cumsum[impl=pr1061-control,dtype=tri,shape=4000,axis=None,where=file-explicit-reads]",
+   "fullname": "stream_family_scan_explicit::running-sums::cumsum[impl=pr1061-control,dtype=tri,shape=4000,axis=None,where=file-explicit-reads]",
+   "params": {
+    "impl": "pr1061-control",
+    "dtype": "tri",
+    "shape": "4000",
+    "axis": "None",
+    "where": "file-explicit-reads"
+   },
+   "param": "pr1061-control,tri,4000,None,file-explicit-reads",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.08811949800019647,
+    "max": 0.08811949800019647,
+    "mean": 0.08811949800019647,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.08811949800019647,
+    "iqr": 0.0,
+    "q1": 0.08811949800019647,
+    "q3": 0.08811949800019647,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.08811949800019647,
+    "hd15iqr": 0.08811949800019647,
+    "ops": 11.348226246111507,
+    "total": 0.08811949800019647,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-29T10:35:39.970679+00:00",
+ "version": "5.1.0",
+ "suite": "stream_family_scan_explicit",
+ "argv": [],
+ "profile": {
+  "name": "cloud-4c",
+  "timer": "time.perf_counter",
+  "env": {
+   "PYCAUSET_GUARD_PID": "19607"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 0.265
+}

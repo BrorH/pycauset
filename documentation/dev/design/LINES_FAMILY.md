@@ -39,7 +39,7 @@ window's pages are the first's, already in memory). It is a Python composition o
   fixed by the shape). A selection or an order needs the whole line at once, and its result is a
   line, not a value.
 - **zip** is two operands, element by element.
-- **scan** (`ScanFamily.hpp`, PR 332) carries one running value from front to back and writes
+- **the once-through loop** (`StreamFamily.hpp`) carries one running value from front to back and writes
   each prefix; an order is not a prefix.
 
 ## The functor contract
