@@ -55,7 +55,6 @@
     "src/compute/ooc/TiledGemm.hpp": 4,
     "src/math/Elementwise.cpp": 1,
     "src/math/Gather.cpp": 5,
-    "src/math/MapFamily.hpp": 2,
     "src/math/MatVec.cpp": 2,
     "src/math/ReduceAccumulators.hpp": 5,
     "src/math/StructureChecks.cpp": 1,

@@ -374,9 +374,9 @@ public:
         return a_.is_transposed();
     }
     bool blocks() const { return block_fn_ != nullptr; }
-    // Where blocks(): whether its storage stays in memory for the call (core::Plan::of; the read
-    // gate's storage is streamed: read_gate::covers), so a routine may walk it in any order.
-    bool resident() const { return resident_; }
+    // Whether its mirror pieces are taken as wide as the result: bits that stay in memory for the call (core::Plan::of;
+    // the read gate's storage is streamed: read_gate::covers), whose pieces need a word of scratch a stored row.
+    bool wide_pieces() const { return resident_ && layout_.elem == 0; }
     void block(uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, C* dst) const {
         const access::Region g{i0, i1, j0, j1};
         const uint64_t w = j1 - j0;
@@ -429,12 +429,15 @@ public:
     // row's stored columns maps the rest (T + T.T read T's storage down its columns: catalog 771).
     bool zeros_known() const { return pattern_ != Structure::DENSE || lower_zeros_; }
 
+    // An upper triangle that stores every column of row i a triangle with (`diagonal`) or without its diagonal has.
+    bool stores_upper(bool diagonal) const { return pattern_ == Structure::TRIANGULAR && (has_diagonal_ || !diagonal); }
+
     // A diagonal or an identity (no window, not transposed): every element off the diagonal is
     // zero(), so a kernel writes the diagonal's values and that one value.
     bool diagonal_pattern() const { return pattern_ == Structure::DIAGONAL; }
 
     // A diagonal's stored values [i0, i1) through the view (a diagonal storage only): one span
-    // for the whole diagonal instead of a row segment per element.
+    // for the whole diagonal instead of a row segment per element. Without a buffer: the storage's own values, or null.
     bool reads_diagonal() const { return diag_fn_ != nullptr; }
     const C* diagonal(uint64_t i0, uint64_t i1, C* buf) const { return diag_fn_(*this, i0, i1, buf); }
 
@@ -613,6 +616,7 @@ private:
             // (Read as a diagonal's: a map to a diagonal result reads n values, not n^2.)
             if (!a_.is_subview() && a_.rows() == a_.cols())
                 diag_fn_ = [](const Reader& r, uint64_t i0, uint64_t i1, C* buf) -> const C* {
+                    if (!buf) return nullptr;
                     std::fill(buf, buf + (i1 - i0), r.diag_const_);
                     return buf;
                 };
@@ -628,6 +632,7 @@ private:
                     const In* p = static_cast<const Src*>(r.typed_)->data(PYCAUSET_READ) + i0;
                     if constexpr (std::is_same_v<In, C>)
                         if (r.s_ == std::complex<double>(1.0, 0.0) && !r.conj_) return p;
+                    if (!buf) return nullptr;
                     logical_span<C>(p, 1, buf, i1 - i0, r.s_, r.conj_);
                     return buf;
                 };

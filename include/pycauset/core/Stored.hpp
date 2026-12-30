@@ -112,6 +112,12 @@ private:
     std::unordered_map<char*, uint64_t> buffers_;
 };
 
+// Where a piece of a stored row lies: its first byte, the byte after its values, and the byte after what is put with
+// them (the row's padding, where the piece ends the row's values).
+struct Place {
+    uint64_t first, values, end;
+};
+
 // Stored row i's columns as T* (the result's value type: a bool storage of bytes, never bits).
 template <typename T>
 class Rows {
@@ -119,15 +125,22 @@ public:
     explicit Rows(Stored& s) : s_(s), L_(s.L_), st_(s.m_.get_structure()) {}
     // Row i's stored columns [j0, j1) (inside its stored part, c0 its first stored column):
     // p[j] is (i, j). A piece that ends a packed row's values takes the row's padding with it.
-    T* get(uint64_t i, uint64_t j0, uint64_t j1, uint64_t c0) {
-        const uint64_t a = at(i, j0, c0);
-        return reinterpret_cast<T*>(s_.sink_.get(a, end(i, j1, c0) - a)) - j0;
+    T* get(uint64_t i, uint64_t j0, uint64_t j1, uint64_t c0) { return get(place(i, j0, j1, c0), j0); }
+    void put(T* p, uint64_t i, uint64_t j0, uint64_t j1, uint64_t c0) { put(p, place(i, j0, j1, c0), i, j0, j1); }
+    // The same with the piece's place found once (a loop of short rows): what place() gave, to get and to put.
+    T* get(const Place& at, uint64_t j0) { return reinterpret_cast<T*>(s_.sink_.get(at.first, at.end - at.first)) - j0; }
+    void put(T* p, const Place& at, uint64_t i, uint64_t j0, uint64_t j1) {
+        if (st_ != Structure::DENSE && j0 <= i && i < j1) structural_diagonal(p[i]);
+        if (at.end > at.values) std::memset(reinterpret_cast<char*>(p + j1), 0, static_cast<size_t>(at.end - at.values));  // the padding's zeros
+        s_.sink_.put(reinterpret_cast<char*>(p + j0), at.first, at.end - at.first);
     }
-    void put(T* p, uint64_t i, uint64_t j0, uint64_t j1, uint64_t c0) {
-        if (j0 <= i && i < j1) structural_diagonal(p[i]);
-        const uint64_t a = at(i, j0, c0), e = at(i, j1, c0), pe = end(i, j1, c0);
-        if (pe > e) std::memset(reinterpret_cast<char*>(p + j1), 0, static_cast<size_t>(pe - e));  // the padding's zeros
-        s_.sink_.put(reinterpret_cast<char*>(p + j0), a, pe - a);
+    // The byte after a piece of row i ending at column j1 is the row's padding's where the piece ends a packed
+    // row's values (rows are padded to 8 bytes: TriangularMatrix.cpp's layout).
+    // Left out, the padding kept every stripe open: `T + T` of a 4.2 GB float32 triangle held the
+    // whole result in memory until finish() (an OOM kill past the memory; catalog 595).
+    PYCAUSET_SCALAR_INLINE Place place(uint64_t i, uint64_t j0, uint64_t j1, uint64_t c0) const {
+        const uint64_t a = L_.offset(i) + (j0 - c0) * sizeof(T), e = a + (j1 - j0) * sizeof(T);
+        return {a, e, L_.packed() && j1 == L_.cols ? L_.offset(i + 1) : e};  // (the next row's start, or the storage's end)
     }
     // `len` values from stored row i's first one, the storage being contiguous from there (whole
     // rows of a dense or packed result, a diagonal's values).
@@ -148,17 +161,6 @@ private:
         if (st_ == Structure::ANTISYMMETRIC) d = T(0);
         else if (st_ == Structure::HERMITIAN || st_ == Structure::SKEW_HERMITIAN)
             d = rules::Rules<T>::hermitian_diagonal(d, st_ == Structure::SKEW_HERMITIAN);
-    }
-    // Byte offset of (i, j) in stored row i, whose first stored column is c0.
-    uint64_t at(uint64_t i, uint64_t j, uint64_t c0) const { return L_.offset(i) + (j - c0) * sizeof(T); }
-    // The byte after a piece of row i ending at column j1, the row's padding included where the
-    // piece ends a packed row's values (rows are padded to 8 bytes: TriangularMatrix.cpp's layout).
-    // Left out, the padding kept every stripe open: `T + T` of a 4.2 GB float32 triangle held the
-    // whole result in memory until finish() (an OOM kill past the memory; catalog 595).
-    uint64_t end(uint64_t i, uint64_t j1, uint64_t c0) const {
-        const uint64_t e = at(i, j1, c0);
-        if (!L_.packed() || e != at(i, L_.cols, L_.first(i))) return e;
-        return L_.offset(i + 1);  // (the next row's start, or the storage's end)
     }
     Stored& s_;
     const access::Layout& L_;  // (bytes of T: a bool storage of bytes, never bits)
@@ -297,18 +299,24 @@ public:
     explicit Bits(Stored& s) : s_(s), L_(s.L_) {}
     // Words [w0, w1) of stored row i (inside its values' words): p[w] is word w. The piece's last
     // word is cleared (a row's partial last word is written bit by bit); its other bytes are not.
-    uint64_t* get(uint64_t i, uint64_t w0, uint64_t w1) {
-        const uint64_t a = L_.offset(i) + w0 * 8;
-        uint64_t* p = reinterpret_cast<uint64_t*>(s_.sink_.get(a, end(i, w1) - a)) - w0;
-        if (w1 > w0) p[w1 - 1] = 0;
-        return p;
-    }
+    uint64_t* get(uint64_t i, uint64_t w0, uint64_t w1) { return get(place(i, w0, w1), w0); }
     // The piece get() returned is written; a piece that ends the row's values takes the row's
     // padding words with it, zeroed here.
-    void put(uint64_t* p, uint64_t i, uint64_t w0, uint64_t w1) {
-        const uint64_t a = L_.offset(i) + w0 * 8, e = L_.offset(i) + w1 * 8, pe = end(i, w1);
-        if (pe > e) std::memset(reinterpret_cast<char*>(p + w1), 0, static_cast<size_t>(pe - e));
-        s_.sink_.put(reinterpret_cast<char*>(p + w0), a, pe - a);
+    void put(uint64_t* p, uint64_t i, uint64_t w0, uint64_t w1) { put(p, place(i, w0, w1), w0); }
+    // The same with the piece's place found once, as Rows'.
+    uint64_t* get(const Place& at, uint64_t w0) {
+        char* p = s_.sink_.get(at.first, at.end - at.first);
+        if (at.values > at.first) std::memset(p + (at.values - at.first) - 8, 0, 8);
+        return reinterpret_cast<uint64_t*>(p) - w0;
+    }
+    void put(uint64_t* p, const Place& at, uint64_t w0) {
+        char* first = reinterpret_cast<char*>(p + w0);
+        if (at.end > at.values) std::memset(first + (at.values - at.first), 0, static_cast<size_t>(at.end - at.values));
+        s_.sink_.put(first, at.first, at.end - at.first);
+    }
+    PYCAUSET_SCALAR_INLINE Place place(uint64_t i, uint64_t w0, uint64_t w1) const {
+        const uint64_t row = L_.offset(i), e = row + w1 * 8;
+        return {row + w0 * 8, e, w1 == words(i) ? L_.offset(i + 1) : e};
     }
     // `len` words of the storage from its word q (a span of whole rows in the storage's own layout).
     uint64_t* flat(uint64_t q, uint64_t len) { return reinterpret_cast<uint64_t*>(s_.sink_.get(q * 8, len * 8)); }
@@ -324,8 +332,6 @@ public:
     }
 
 private:
-    // The byte after words [.., w1) of row i: the next row's start where they end its values.
-    uint64_t end(uint64_t i, uint64_t w1) const { return w1 == words(i) ? L_.offset(i + 1) : L_.offset(i) + w1 * 8; }
     Stored& s_;
     const access::Layout& L_;
 };

@@ -3,7 +3,7 @@
 **Status:** approved by Bror, 29 December 2026. File: `src/math/StreamFamily.hpp`. Built with the running
 sums and products (`cumsum`, `cumprod`, `nancumsum`, `nancumprod`), whose own loops it replaced; the reduce family
 (every reduction of a matrix or of its lines) moved onto it next, then the zip family (element-wise maths of two or
-three operands): 3 of 4 families. Map is left.
+three operands), then the map family (one operand): 4 of 4 families.
 
 ## The shape
 
@@ -12,8 +12,8 @@ result. A line has a running value. Lines run along the rows, down the columns, 
 all the rows in turn (`axis=None`).
 
 map, zip and reduce are the same shape with parts switched off: map has no running value, zip has two
-operands, reduce keeps the running value and writes no result. The families move here one a pull request, each
-deleting its own loops, so there is one place that knows how to walk a matrix. Map still has its own.
+operands, reduce keeps the running value and writes no result. The families moved here one a pull request, each
+deleting its own loops, so there is one place that knows how to walk a matrix.
 
 ## Its users
 
@@ -22,8 +22,8 @@ deleting its own loops, so there is one place that knows how to walk a matrix. M
 | `cumsum`, `cumprod`, `nancumsum`, `nancumprod` | `r + x`, `r * x`, a nan taken as 0 or 1 | built |
 | `np.maximum.accumulate` / `minimum.accumulate`, `logaddexp.accumulate` | one step each | when wanted |
 | `sum`, `max`, norms, `mean`, `any`, per line or whole | the accumulators of the reduce family | built |
-| `A + B`, `A < B`, `where`, `clip`, exact 64-bit `+ - *` | the functors of the zip family (`zip::Each`) | built |
-| `sqrt`, `abs`, `astype` | the functors of the map family | next |
+| `A + B`, `A < B`, `where`, `clip`, exact 64-bit `+ - *` | the functors of the zip family (`stream::Each`) | built |
+| `sqrt`, `isnan`, `A + 3`, `A ** 2`, `astype` | the functors of the map family (`stream::Each` of one operand) | built |
 | `vdot`, `divmod` | two operands into one value; one read into two results | last |
 
 No existing family can carry the first two rows: map sees one element at a time, zip has no running value,
@@ -67,6 +67,11 @@ A step without a running value (`stream::elements`) gives one result for one val
 | `bits(x, len, w, b)` | a bool result's, into bits b on of the words w |
 | `kMeasured` | a dense integer result's extremes are kept (the next integer operation needs no scan) |
 | `kOnlyRead` | it may be asked only of values that occur together: it reports what it sees (an overflow) |
+| `kSame` | one operand, and the result is the value read (a conversion): it is read into the result itself |
+| `kScaled` | its span takes an operand under its real factor (`Args::scaled`), without a buffer |
+
+`stream::Each` makes such a step of a functor, for one operand as for three. A functor's result may be of another type than
+the one it computes in (`|z|`), and a double one is rounded to half precision once (`to_halves`).
 
 The step raises its own errors, so the operation's name is a field of the step. The call's plan and the trace
 name are made by the operation's entry (`Scans.cpp`).
@@ -119,15 +124,24 @@ For a step that merges:
 
 For a step without a running value, in this order:
 
-- **An identity or a diagonal result** is its n values.
+- **An identity or a diagonal result** is its n values. So is **a dense result of diagonals and constants**, over what f gives
+  off the diagonal; where that is +0 and there is one operand, the storage is made as zeros (`zeros_beside_diagonal`) and only n values are written.
 - **Rows of at most 64 values** (`kShortRow`) are gathered many at a time, a broadcast row or column spread beside them, and
   stepped as one span. A row at a time cost more than its values: a million bools in a column plus one value took 358 ms.
 - **A bool result of bits or constants alone** is a function of 64 bits a time, over the whole matrix where every operand's words
   lie side by side, else over each row.
-- **Values side by side in every operand and the result** are one span (`map::flat_walk`).
+- **Values side by side in every operand and the result** are one span (`stream::flat_walk`).
 - **A bool result of symmetric operands** is stepped above its diagonal and mirrored in 64 x 64 blocks of bits.
-- **An operand read by mirror tiles** (a transposed one, the symmetric family) is walked in the planner's pieces of a band of rows.
-- **Any other row** is cut where the nearest operand's piece ends (`element_row`), and each stretch stepped by what the pieces
+- **An operand read by mirror tiles** (a transposed one, the symmetric family) is walked in the planner's pieces of a band of rows:
+  two operands meet in a block of each; one alone is stepped as the reader hands its runs over (`mirror_pieces`), and bits in
+  memory by whole rows (`Reader::wide_pieces`).
+- **A `kSame` step** gives the reader the result as its buffer: a row, a tile of whole rows, or a mirror piece of a dense result in
+  memory. Values already of the result's dtype are copied as their stored bytes (float16 without a trip through single).
+  A result of under 2 MB is made on one thread.
+- **Rows that are one stored run each** (dense rows, a packed class's) are stepped at once: how they lie is asked once a call
+  (`Lie`), and one operand's known zeros and constant diagonal beside the run are filled with f of them, asked once a task
+  (`stored_row`). Asking piece by piece cost a 32 x 32 triangle's row 110 to 230 instructions.
+- **Any other row** is cut where the nearest operand's piece ends (`cut_elements`), and each stretch stepped by what the pieces
   are: values, one value, or bits. Where no operand is values the step runs once for each combination of the bits.
 
 **Sizes that fix the grouping of a float sum.** They are constants, not the plan's grant, because a float's digits depend on
@@ -169,6 +183,9 @@ walk of bands alone) as the plan's work.
 
 ## The exact 64-bit integers
 
+Of one operand (`checked_int64_scalar`: an integer plus or times a scalar past int64) the exact range is known before the call, so a result
+that does not fit raises before any work, and the map runs modulo 2^64 in the result's type and class. Of two:
+
 `+ - *` of integers whose bounds pass int64 run as one of two steps (`ZipArithmetic.cpp`): modulo 2^64 without a check where the
 bounds fit the result's type, else in 128 bits, reporting a result that does not fit. Bounds that need a sign and pass
 int64 fit neither type, so int64 is tried, then uint64, and only then `OverflowError` is raised. A result that may still raise is not
@@ -180,7 +197,7 @@ written into `out=`. The operands are read where they lie; no copy of them is ma
 |---|---|---|
 | `kron` (`Kron.cpp`) | not once-through: b is read again for every row of a. It keeps its own walk | step 6, tiles and products |
 | `make_rows` (`RawRows.hpp`, `Elementwise.cpp`) | it makes the rows of a pending `A + B` for a reader; it writes no result | the row source |
-| an integer plus or times a scalar past int64 (`checked_int64_scalar`, `ScalarOps.cpp`) | one operand: a map | the map family |
+| a view over causal bits under `*` or `/` (`map::two_valued`) | it reads no value: the same bits with two other values, O(1) | stays |
 
 `kron` against NumPy at about ten million results (milliseconds, float64 / int32 / bool; 4 threads): 60 x 60 with 50 x 50 takes 3.0 / 1.5 /
 0.2 against 19 / 9.3 / 2.0. Its slow cases are bool columns, which it writes a bit at a time: 10,000 x 1 with 1,000 x 1 takes 46 against
@@ -196,5 +213,5 @@ Each is an option that a step declares. A step that does not declare it compiles
 | bits as a result | `Result = bool` | the sink is `io::Bits` (built) |
 | several results | a tuple as `Result` | one sink each |
 
-Map is `elements` with N = 1 and its own functors. When it has moved, `MapFamily.hpp` keeps only its steps, as `ZipFamily.hpp` and
-`ReduceFamily.hpp` do now.
+Map is `elements` with N = 1. `MapFamily.hpp`, `ZipFamily.hpp` and `ReduceFamily.hpp` keep their entries and steps; none walks a
+matrix.

@@ -1,7 +1,7 @@
 #pragma once
 // The storage a call writes its result into (documentation/dev/design/MEMORY_PLAN.md §3.6): the
 // operand of an in-place operator (`A += x`) or an `out=`. One rule for every operation, at the
-// two points where the element-wise families create their result (zip::run, map::run): an
+// two points where the element-wise families create their result (zip::run, map::made): an
 // operation does not know whether it has a destination.
 //
 // A fresh destination (save's payload section, save_npy's: storage nothing holds values in yet,

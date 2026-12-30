@@ -1,5 +1,5 @@
 // The plan every family entry makes (E4 site 31; MEMORY_PLAN.md §3.2), one
-// line at each: the element-wise families (zip::run, map::run), scan, reduce, gather, save. Built from
+// line at each: the element-wise families (zip::run, map::made), scan, reduce, gather, save. Built from
 // what the entry already has: its operands' storages and the result's class. The operands become
 // the plan's records (core::Plan::of: Resident or Streamed, once a call), the result is claimed
 // beside them while it fits (placed in RAM by the claim; past it the room places it), and nothing
@@ -32,7 +32,7 @@ uint64_t result_bytes_of(uint64_t rows, uint64_t cols, Structure structure) {
 // A call's working memory: refused where the room does not hold it, or claimed as far as it goes.
 enum class Work { needed, wanted };
 
-// The most a walk that takes `a` once, in bands (values::walk_bands, map::flat_walk), holds of its file: two bands of a
+// The most a walk that takes `a` once, in bands (values::walk_bands, stream::flat_walk), holds of its file: two bands of a
 // 32nd of it, at most 64 MB each; nothing of one in memory. An entry's `work`.
 uint64_t band_walk_bytes(const MatrixBase& a);
 

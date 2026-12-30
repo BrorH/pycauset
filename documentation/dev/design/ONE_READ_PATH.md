@@ -27,7 +27,7 @@ source that has the fast route (explicit reads: ~3.45 GB/s on the maintainer's N
 | dense, second operand | 46 | the zip family's other paths (broadcasts, mixed dtypes) |
 
 Only one shape reads on the explicit route: a dense operand stored as one flat span (the flat
-walk, `map::flat_walk`, and the reductions' flat span). Everything else asks `values::Reader` for
+walk, `stream::flat_walk`, and the reductions' flat span). Everything else asks `values::Reader` for
 a pointer and gets one into the mapping.
 
 This is why tonight's 7.8 TB was possible and why nothing saw it: a mapped read is invisible to

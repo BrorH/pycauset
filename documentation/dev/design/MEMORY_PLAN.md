@@ -146,7 +146,7 @@ Plan plan(const Cost&, Destination dest = {});  // the route, its claim, the res
   not a forecast, and are not checked against the disk.
 - **Every family's entry makes one.** The linear algebra entries declare their own cost; the
   element-wise, scan and reduce families make theirs at their one entry each
-  (`entry_plan`, include/pycauset/math/EntryPlan.hpp: `zip::run` in ZipEntry.hpp, `map::run`,
+  (`entry_plan`, include/pycauset/math/EntryPlan.hpp: `zip::run` in ZipEntry.hpp, `map::made`,
   `stream::run`, `reduce::run`, the gather entries' one front (`gathered`, Gather.cpp), and save's and `save_npy`'s write into their payload,
   bind_persistence.cpp: E4 site 6), from the operands' storages (a pending operand by the storages it is made
   from) and the result's class: no line per operation (E4 site 31). The result's bytes are its
@@ -596,7 +596,7 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    0.74.
 9. **In place and `out=`.** `__iadd__` and the rest, `out=` on the ufunc entries. (526.)
    *As built:* a destination (core/Destination.hpp) is the one rule, read where the two
-   element-wise families create their result (zip::run, map::run): the first result of exactly
+   element-wise families create their result (zip::run, map::made): the first result of exactly
    the destination's class, dtype, shape and diagonal, written whole, is an object over the
    destination's storage, which must hold its storage alone, not be a loaded snapshot, a window,
    a transpose or a view over bits, and have no operand reading it at other positions (`A += A.T`

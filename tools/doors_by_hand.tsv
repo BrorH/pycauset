@@ -93,7 +93,6 @@ src/math/LinearAlgebra.cpp	product_now	plan.entry	mm_make_triangular	1	waits: Pa
 src/math/LinearAlgebra.cpp	product_now	plan.entry	triangle result of diagonal x triangle, no plan	1	waits: Part B, make_matrix is not on the text list; the operation (matrix product) is on the known list of unplanned calls
 src/math/LinearAlgebraShared.hpp	nonfinite_entries	values	hand arithmetic	2	waits: Part B, is every value finite
 src/math/LinearAlgebraShared.hpp	pending_result	op.structure	structure compared	1	unsorted: picks a kernel or a read order for a class already decided; about 45 of these 66 wait for Part B (the audit of 28 December)
-src/math/MapFamily.hpp	run	values	row walk	1	waits: Part B, short rows not taken together (first item of Part B)
 src/math/MatVec.cpp	carried_result_suspect	values	hand arithmetic	1	waits: Part B, plain results checked by a loop of its own
 src/math/MatVec.cpp	matrix_block_multiply	plan.entry	DenseVector	1	waits: Part B, make_matrix is one more way to write ObjectFactory::create_matrix; the same "result maker that takes the call's plan" these 113 known places wait for
 src/math/MatVec.cpp	matrix_vector_multiply	op.structure	structure compared	6	unsorted: picks a kernel or a read order for a class already decided; about 45 of these 66 wait for Part B (the audit of 28 December)

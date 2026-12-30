@@ -174,7 +174,7 @@ sequenceDiagram
 | io::Stored | `core/Stored.hpp`, `src/core/Stored.cpp` | the one writer object per storage per call: pieces, padding, structural diagonal, rectangles, held rows | `Stored`, `write`, `done`, `finish`, `rows<T>`, `bits`, `held_rows`, `write_rows`, `write_whole`, `write_elements`, `fill_whole` | families, gathers, LAPACK outputs, integer panels, order writers, save payload, bit fills | RangeWriter, access::layout_of, Plan::step | `EXPLICIT_IO.md`, Out of Core "Explicit writes" |
 | RangeWriter | `core/RangeWriter.hpp/.cpp` | the write route per call; stripes, bound, spill, read-back, 4 writer threads; whole copies | `choose_write_route`, `RangeWriter::get/put/read/finish/widen`, `least_held`, `copy_into`, `set_explicit_writes` | io::Stored, copy_into callers, the plan (`least_held`) | MemoryMapper handles, budget::Claim, WriteBehind, BufferPool | Out of Core "Explicit writes" |
 | WriteBehind | `core/WriteBehind.hpp/.cpp` | dirty-page budget of mapped writes, passes that write and release pages, throttling writers, resident parts, flush for direct reads, read-ahead and random-access hints | `write_behind_register`, `write_behind_account`, `write_behind_tracks`, `write_behind_throttled/wait`, `flush_view_for_reads`, `read_ahead`, `random_access`, `write_behind_give_back` | MemoryMapper, RangeWriter, private writers (TiledGemm, CpuMatmul, SlabLu), ParallelUtils, LongRun, ReadRoute | governor, `budget::hold`, room_for_files / room_for_held | Out of Core "write-behind", `MEMORY_SAFETY.md` |
-| Destination | `core/Destination.hpp/.cpp` | `out=` and in place: whether a family's result is the destination's own storage; `assign` | `Destination`, `take`, `open`, `Aside`, `assign` | inplace.py through bindings, zip::run, map::run, scan, matmul, BlockOps, save | ClassQuestions, BlockMatrix | `MEMORY_PLAN.md` §3.6 |
+| Destination | `core/Destination.hpp/.cpp` | `out=` and in place: whether a family's result is the destination's own storage; `assign` | `Destination`, `take`, `open`, `Aside`, `assign` | inplace.py through bindings, zip::run, map::made, scan, matmul, BlockOps, save | ClassQuestions, BlockMatrix | `MEMORY_PLAN.md` §3.6 |
 | ProcessState | `src/core/ProcessState.cpp` | one copy per binary of process-wide switches: lazy on, derived-cache counters and switches, access counter | `lazy_enabled`, `derived_cache::hits/stores/enabled/ranges_kept` | bindings, DerivedCache, LazyRecipe users | | Build System (Windows rule) |
 
 ### Every core::Cost
@@ -474,7 +474,7 @@ sequenceDiagram
 ### Destination
 
 - **Destination is thread-local** (`Destination.cpp:14-16`) and taken on the calling thread
-  (`zip::run`, `map::run`, scan, matmul's `Aside::take`, grid sums, save sections). A taken
+  (`zip::run`, `map::made`, scan, matmul's `Aside::take`, grid sums, save sections). A taken
   destination that an operand reads ends its freshness (`Destination.cpp:91`), so it is written
   through the mapping; one no operand reads stays fresh and can take the explicit route.
 - **`Destination.cpp` includes `matrix/BlockMatrix.hpp`** (`:6`) for `assign`'s grid case (`:149`):
