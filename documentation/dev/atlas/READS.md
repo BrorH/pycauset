@@ -117,6 +117,6 @@ Cells over 1.5 reads within a documented budget (`RULES`, `KNOWN`):
 
 | cells | worst reads | reason |
 |---|---|---|
-| 744 | 16.0 | symmetric family, a line reduction below n = 6,144 (ReduceFamily.hpp kMirroredRows; counts from 3,000, sums at every size): whole logical rows, 1.2-2.7x faster in RAM than the stored rows' pass, and at most 302 MB stored. From 6,144: tests/engine/test_reduce_mirrored_reads.py |
+| 744 | 16.0 | symmetric family, a line reduction below n = 6,144 (StreamFamily.hpp kMirroredRows; sums and counts read the stored rows at every size): whole logical rows, 1.2-2.7x faster in RAM than the stored rows' pass, and at most 302 MB stored. From 6,144: tests/engine/test_reduce_mirrored_reads.py |
 
 513 cells read 1.5-2.5 times (`twice`: tiled routes at these sizes, see the module's note); every cell's reads are in `reads.json.gz`.

@@ -235,7 +235,7 @@ binding, `out=` and NumPy ufunc hook are shared.
   `promotion::resolve`, then takes ZipEntry.hpp's steps: `runs_transposed` (the orientation
   rule), `result_class` (the class from the algebra) and `run` (the result created, the family
   run). `Bitwise.cpp` is the shortest pattern.
-- **Reduce:** an accumulator (the contract is in ReduceFamily.hpp's header: `values`,
+- **Reduce:** an accumulator (the contract is in StreamFamily.hpp's header: `values`,
   `repeat`, `merge`, ...). The family hands it spans of values, counts of a repeated value
   (bits, structural zeros: an O(n²/64) sum of a causal matrix) and mirrored halves: a span
   passed with a `Mirror` stands for its mirror too (Same, Negated, Conjugated, NegConjugated), so

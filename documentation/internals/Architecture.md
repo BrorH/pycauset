@@ -270,7 +270,7 @@ class picks the style, in one shared place, so a shortcut for a class reaches ev
 | Style | What the step does | Today |
 |---|---|---|
 | No read | the answer comes from the class, a recipe or a kept value | in pieces (`zero_result`, the derived cache, the order layer's charts); not a declared style |
-| Once through | each operand front to back, one time | exists as four separate loops (map, zip, reduce, scan); the target is one general loop |
+| Once through | each operand front to back, one time | one general loop (`StreamFamily.hpp`) runs scan and reduce; map and zip still have their own and move onto it |
 | Tiles | blocks of two operands make a block of the result | exists for dense products (`TiledGemm`, `PanelProduct`); bit products read whole operands |
 | Slabs that rewrite | thick chunks that read back and change what was written | the algorithms exist (`SlabLu`) with writers of their own; the sink can read back (`read_back`) but not rewrite |
 | Sweeps | the whole operand many times, small state in memory | exists (the Krylov solvers); the number of sweeps is not known before the call |
@@ -362,7 +362,7 @@ progress ticks), **Lazy** (deferred or cached).
 | comparisons, bitwise, binary functions, `where`, `clip` (EW) | part: the binary functions' rule table; `where`, `clip`: yes (`promotion::common`) | part | zip | yes (band walk) | yes | own | yes | yes | no |
 | element-wise math, scalar ops, powers, `astype` (EW) | yes (+ bounds) | part: local `algebra_of`, `imag` of real dense | map | yes (band walk; tiles path still the mapping) | yes (`"map"`); none for bool casts, `pack_as` to bits | own | yes (bool casts, `pack_as` bits raw) | yes | `abs`, casts pending; factor views |
 | whole reductions (EW) | yes | n/a | reduce | yes (flat route through StoredRows) | yes (`"reduce"`) | own | n/a | yes | `sum`, `trace` cached; others not |
-| axis reductions (EW) | yes | n/a | reduce (`each_row`, `each_column`) | yes (band walk on the row parts) | **no** | own | raw (`vector_of`) | yes | pending product: Python `ones @ A` |
+| axis reductions (EW) | yes | n/a | reduce (`each_row`, `each_column`: the once-through loop's `line_totals`) | yes (band walk on the row parts) | **no** | own | raw (`vector_of`) | yes | pending product: Python `ones @ A` |
 | scans (EW) | part: `dtype=` by NumPy in Python | yes | scan | yes (band walk) | yes | own (4 MB bands) | yes (`Destination::take`) | yes | no |
 | gathers, shapes, `triu` / `tril` (EW) | a's dtype | no: dense; `triu` / `tril` triangular by a Python rule | own loops | own row reader, Layout, StoredRows | gathers yes, scatters and `index_positions` no | part: private `Plan::step` copy | part: `reshape` by `make_unique`, band zeroing and scatters raw | yes | selections pending |
 | structure checks, `kron`, `outer`, `dot`, `cross`, `diagonal` (EW) | part: `kron_dtype`, local mixed rules | no: dense | own | `read_rows` | structure checks, `kron`, `outer` yes; `dot` **no** | own | raw (`kron`, `outer`), `make_unique` (`dot`) | part | no cache |
@@ -545,7 +545,7 @@ flowchart LR
     rel --> fams["families: Products, Counts, Ranks, Reduction, Intervals, Restriction, Closure, Materialise, Sweeps"]
     rm["RelationMatrix: TriangularMatrix bool over pending storage; relation_of picks the route"] --> rel
     fams --> res["bits (sink), Edges, counts, caller's buffer"]
-    callers["engine callers: CpuSolverMatvec, CpuBlockKrylov, MatVec, Reductions, ReduceFamily, ReductionsAxis, CausalMatrix, Decompositions, MatrixFunctions, TriangularBitMatrix, matrix_indexing, bind_persistence"] --> rm
+    callers["engine callers: CpuSolverMatvec, CpuBlockKrylov, MatVec, Reductions, StreamFamily, ReductionsAxis, CausalMatrix, Decompositions, MatrixFunctions, TriangularBitMatrix, matrix_indexing, bind_persistence"] --> rm
 ```
 
 The planner picks a representation by cost only because every route gives the same answer (exact
@@ -882,8 +882,8 @@ chapter); the chapters name each file again where it plugs in.
 | `ZipFamily.hpp`, `ZipEntry.hpp` | the zip family and the steps every two-operand entry shares |
 | `ZipArithmetic.hpp` / `ZipArithmetic.cpp`, `ZipBitwise.cpp`, `ZipCompare.cpp`, `ZipDivision.cpp`, `ZipExtremum.cpp`, `ZipFloatFunctions.cpp`, `ZipShiftPower.cpp` | the zip family's operators by group |
 | `Extremum.hpp`, `PowerValues.hpp` | per-element max / min and power, shared by families |
-| `ReduceFamily.hpp`, `ReduceAccumulators.hpp` | the reduce family and its accumulators |
-| `StreamFamily.hpp` | the once-through loop (running sums and products; map, zip and reduce move onto it) |
+| `ReduceFamily.hpp`, `ReduceAccumulators.hpp` | the reduce family's accumulators and their entry |
+| `StreamFamily.hpp` | the once-through loop (running sums and products, and the reduce family's walks; map and zip move onto it) |
 | `Scans.hpp` / `Scans.cpp` | cumsum, cumprod and their nan forms |
 | `ExactSum.hpp` | exact sums (the order layer's domains) |
 | `DerivedCache.hpp`, `DerivedAlgebra.hpp` | the derived-value cache and deriving one view's value from another's |
@@ -1091,12 +1091,12 @@ date.
 - `src/math/MapFamily.hpp`
 - `src/math/MatVec.cpp`
 - `src/math/ReduceAccumulators.hpp`
-- `src/math/ReduceFamily.hpp`
 - `src/math/Reductions.cpp`
 - `src/math/ReductionsAxis.cpp`
 - `src/math/ReductionsAxisOrder.cpp`
 - `src/math/ScalarOps.cpp`
 - `src/math/Scans.cpp`
+- `src/math/StreamFamily.hpp`
 - `src/math/StructureChecks.cpp`
 - `src/math/Values.hpp`
 - `src/math/VectorOps.cpp`
@@ -1120,7 +1120,7 @@ date.
 - `src/math/StructureChecks.cpp`
 - `src/math/VectorProducts.cpp`
 
-**`bits.words`**: bits as 64-bit words: packed, unpacked, counted (math/RawRows, compute/cpu/Popcount); 17 files outside its own.
+**`bits.words`**: bits as 64-bit words: packed, unpacked, counted (math/RawRows, compute/cpu/Popcount); 16 files outside its own.
 
 - `include/pycauset/core/BitWords.hpp`
 - `src/bindings/bind_matrix.cpp`
@@ -1129,7 +1129,6 @@ date.
 - `src/math/Conversions.cpp`
 - `src/math/Gather.cpp`
 - `src/math/MapFamily.hpp`
-- `src/math/ReduceFamily.hpp`
 - `src/math/StreamFamily.hpp`
 - `src/math/Values.hpp`
 - `src/math/VectorProducts.cpp`
@@ -1211,7 +1210,7 @@ date.
 - `src/math/StructureChecks.cpp`
 - `src/matrix/BlockMatrix.cpp`
 
-**`read.values`**: the value reader and typed row readers (math/Values, math/ViewRead); 21 files outside its own.
+**`read.values`**: the value reader and typed row readers (math/Values, math/ViewRead); 20 files outside its own.
 
 - `src/compute/cpu/CpuIterative.cpp`
 - `src/compute/cpu/CpuMatvecHalf.cpp`
@@ -1228,7 +1227,6 @@ date.
 - `src/math/LinearAlgebraShared.hpp`
 - `src/math/MapFamily.hpp`
 - `src/math/MatVec.cpp`
-- `src/math/ReduceFamily.hpp`
 - `src/math/Reductions.cpp`
 - `src/math/StreamFamily.hpp`
 - `src/math/StructureChecks.cpp`
@@ -1259,14 +1257,14 @@ date.
 - `src/math/Gather.cpp`
 - `src/math/MapFamily.hpp`
 - `src/math/MatVec.cpp`
-- `src/math/ReduceFamily.hpp`
 - `src/math/Reductions.cpp`
+- `src/math/StreamFamily.hpp`
 - `src/math/Values.hpp`
 - `src/math/ViewReadKernels.hpp`
 - `src/math/ZipFamily.hpp`
 - `src/order/StoredBits.cpp`
 
-**`read.stored_rows`**: the one source of the next stored rows (core/StoredRows); 18 files outside its own.
+**`read.stored_rows`**: the one source of the next stored rows (core/StoredRows); 19 files outside its own.
 
 - `include/pycauset/core/RangeWriter.hpp`
 - `include/pycauset/core/ReadRoute.hpp`
@@ -1284,6 +1282,7 @@ date.
 - `src/math/Gather.cpp`
 - `src/math/MapFamily.hpp`
 - `src/math/ReduceFamily.hpp`
+- `src/math/StreamFamily.hpp`
 - `src/math/Values.hpp`
 - `src/order/StoredBits.cpp`
 
@@ -1425,7 +1424,7 @@ date.
 - `src/math/Reductions.cpp`
 - `src/math/ZipFamily.hpp`
 
-**`run.scratch`**: per-tile scratch from the buffer pool (core/BufferPool); 33 files outside its own.
+**`run.scratch`**: per-tile scratch from the buffer pool (core/BufferPool); 32 files outside its own.
 
 - `include/pycauset/core/StoredRows.hpp`
 - `include/pycauset/math/RawRows.hpp`
@@ -1448,7 +1447,6 @@ date.
 - `src/math/LinearAlgebra.cpp`
 - `src/math/MapFamily.hpp`
 - `src/math/MatVec.cpp`
-- `src/math/ReduceFamily.hpp`
 - `src/math/StreamFamily.hpp`
 - `src/math/StructureChecks.cpp`
 - `src/math/Values.hpp`
@@ -1488,7 +1486,7 @@ date.
 - `src/order/families/Paths.cpp`
 - `src/order/families/Sweeps.cpp`
 
-**`run.threads`**: the thread pool and its loop helpers (core/ParallelUtils); 44 files outside its own.
+**`run.threads`**: the thread pool and its loop helpers (core/ParallelUtils); 43 files outside its own.
 
 - `include/pycauset/core/Stored.hpp`
 - `src/bindings/bind_matrix.cpp`
@@ -1516,7 +1514,6 @@ date.
 - `src/math/LinearAlgebra.cpp`
 - `src/math/MapFamily.hpp`
 - `src/math/MatVec.cpp`
-- `src/math/ReduceFamily.hpp`
 - `src/math/Reductions.cpp`
 - `src/math/StreamFamily.hpp`
 - `src/math/StructureChecks.cpp`
@@ -1570,10 +1567,10 @@ date.
 - `src/math/MapFamily.hpp`
 - `src/math/MatVec.cpp`
 - `src/math/MatrixFunctions.cpp`
-- `src/math/ReduceFamily.hpp`
 - `src/math/Reductions.cpp`
 - `src/math/ReductionsAxis.cpp`
 - `src/math/Scans.cpp`
+- `src/math/StreamFamily.hpp`
 - `src/math/StructureChecks.cpp`
 - `src/math/VectorOps.cpp`
 - `src/math/VectorProducts.cpp`
@@ -1594,9 +1591,9 @@ date.
 - `src/math/Decompositions.cpp`
 - `src/math/MatVec.cpp`
 - `src/math/MatrixFunctions.cpp`
-- `src/math/ReduceFamily.hpp`
 - `src/math/Reductions.cpp`
 - `src/math/ReductionsAxis.cpp`
+- `src/math/StreamFamily.hpp`
 - `src/matrix/TriangularBitMatrix.cpp`
 
 **`py.import_operand`**: the operand rule for array-likes (ops._import_operand); 8 files outside its own.
@@ -1743,7 +1740,7 @@ its line (and the matching cell of its chapter's adoption table).
   (`Bitwise.cpp:65-78`); `bitwise_nand / nor / xnor` and `divmod` are two engine passes from
   Python (`ops.py:148-163`, `binary.py:73`).
 - **Refusals named by the family, not the operation.** `map::run` always names its plan "map"
-  (`MapFamily.hpp:144`) and `reduce::run` "reduce" (`ReduceFamily.hpp:491`).
+  (`MapFamily.hpp:144`) and `reduce::run` "reduce" (`ReduceFamily.hpp`).
 - **Structure checks.** No cache, and up to 128 element probes by
   `get_element_as_double` before the scan (`StructureChecks.cpp:280-291`).
 
@@ -1751,8 +1748,7 @@ its line (and the matching cell of its chapter's adoption table).
 
 - **`entry_plan` claims no working memory** (`EntryPlan.cpp:48-51`), so no family reads a size
   back; the families' bands are separate `Plan::step` claims.
-- **Axis reductions make no plan** (`ReduceFamily.hpp:895`, `:1031`, `ReductionsAxis.cpp:165-219`),
-  and `vector_of` makes its result by `std::make_unique` with a virtual `set` per line
+- **Axis reductions** plan in their entries (`ReductionsAxis.cpp`), but `vector_of` makes its result by `std::make_unique` with a virtual `set` per line
   (`ReduceAccumulators.hpp:1383-1387`).
 - **Two plans are handed no operand** by their entry: the matrix-vector product's (`matvec_cost`
   holds the file's pages as working memory, `Route::pages`) and the order layer's row pass (its
@@ -1777,7 +1773,7 @@ its line (and the matching cell of its chapter's adoption table).
   (`Decompositions.cpp:94`, `:198`, `:228`, `MatrixFunctions.cpp:131`).
 - **Routes chosen beside the plan.** `ooc::slabbed()`, the thin-product test and
   `is_file_backed()` (`PersistentObject.cpp:45-48`: true for a file whole in the page cache;
-  `ReduceFamily.hpp:917`, `CpuMatvecHalf.cpp:205-206`) choose routes the Cost does not name;
+  `StreamFamily.hpp`, `CpuMatvecHalf.cpp:205-206`) choose routes the Cost does not name;
   Arnoldi or block Krylov is picked by `Plan::of` with no governing plan
   (`CpuIterative.cpp:384-391`).
 - **No plan at all.** `dot`, the diagonal product rules
@@ -1805,7 +1801,7 @@ its line (and the matching cell of its chapter's adoption table).
 
 ### Reads
 
-- **The read route asked beside the source.** `choose_read_route` in `ReduceFamily.hpp:674-679`,
+- **The read route asked beside the source.** `choose_read_route` in `ReduceFamily.hpp`,
   `Elementwise.cpp:711`, `StoredBits.cpp:87` and `bind_persistence.cpp`; the slab `Loader`; tiled
   GEMM strips on the mapped route.
 - **File-backed storage read by pointer.** The order layer's `cursor()` and `resident()` (raw

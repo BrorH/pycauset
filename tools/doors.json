@@ -269,7 +269,7 @@
   "src/compute/cpu/CpuMatvecPacked.cpp | packed_t | stored_row | held: was in the text count layout_bytes": 2,
   "src/compute/cpu/CpuSolver.cpp | cpu::compute_k_matrix | layout_of | held: was in the text count layout_bytes": 2,
   "src/compute/cpu/CpuSolver.cpp | cpu::compute_k_matrix | stored_row | held: was in the text count layout_bytes": 2,
-  "src/compute/cpu/CpuSolverMatvec.cpp | cpu::matrix_vector_multiply | base | held: was in the text count layout_bytes": 2,
+  "src/compute/cpu/CpuSolverMatvec.cpp | cpu::matrix_vector_multiply | base | held: was in the text count layout_bytes": 1,
   "src/compute/ooc/SlabLu.cpp | factor_route | base | held: was in the text count layout_bytes": 1,
   "src/compute/ooc/SlabLu.cpp | factor_rows | base | held: was in the text count layout_bytes": 1,
   "src/compute/ooc/SlabLu.cpp | slab_cholesky | base | held: was in the text count layout_bytes": 1,
@@ -285,7 +285,6 @@
   "src/math/Gather.cpp | symmetric_bit_words | layout_of | held: was in the text count layout_bytes": 1,
   "src/math/MatVec.cpp | bool_symmetric_counts | layout_of | held: was in the text count layout_bytes": 1,
   "src/math/MatVec.cpp | bool_symmetric_counts | stored_row | held: was in the text count layout_bytes": 2,
-  "src/math/ReduceFamily.hpp | FileRows | base | held: was in the text count layout_bytes": 1,
   "src/order/StoredBits.cpp | rows_of | base | held: was in the text count layout_bytes": 1
  },
  "reader": {
@@ -533,7 +532,6 @@
   "src/math/LinearAlgebra.cpp | pending_sum_view | pending_recipe | held: was in the text count lazy_questions": 1,
   "src/math/MatVec.cpp | matrix_block_width | is_pending | held: was in the text count lazy_questions": 1,
   "src/math/MatVec.cpp | matvec_cost | is_pending | held: was in the text count lazy_questions": 1,
-  "src/math/ReduceFamily.hpp | run | is_pending | held: was in the text count lazy_questions": 1,
   "src/math/ZipEntry.hpp | operand | materialized_copy | held: was in the text count lazy_questions": 1,
   "src/matrix/TriangularBitMatrix.cpp | TriangularMatrix::get | is_pending | held: was in the text count lazy_questions": 1,
   "src/order/RelationMatrix.cpp | build_planned | is_pending | held: was in the text count lazy_questions": 1,
@@ -611,9 +609,7 @@
   "src/math/Gather.cpp | typed_bit_words | is_file_backed | held: was in the text count placement_questions": 1,
   "src/math/Gather.cpp | walk_pieces | is_file_backed | held: was in the text count placement_questions": 1,
   "src/math/LinearAlgebra.cpp | matmul_cost | is_file_backed | held: was in the text count placement_questions": 1,
-  "src/math/MatVec.cpp | matvec_cost | is_file_backed | held: was in the text count placement_questions": 1,
-  "src/math/ReduceFamily.hpp | each_column | is_file_backed | held: was in the text count placement_questions": 1,
-  "src/math/ReduceFamily.hpp | each_row | is_file_backed | held: was in the text count placement_questions": 1
+  "src/math/MatVec.cpp | matvec_cost | is_file_backed | held: was in the text count placement_questions": 1
  },
  "budget": {},
  "plan": {},

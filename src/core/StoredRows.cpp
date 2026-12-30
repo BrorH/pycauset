@@ -186,6 +186,7 @@ std::optional<Walk> walk_of(const MatrixBase& m, const void* first, uint64_t at,
     if (r.explicit_route() || read_by_pieces(m.is_file_backed(), static_cast<const char*>(first) + at, bytes)) return Walk{r};
     return std::nullopt;
 }
+std::optional<Walk> walk_of(const MatrixBase& m, const access::Layout& L) { return walk_of(m, L.base, 0, L.bytes); }
 
 void StoredRows::reached(size_t p, uint64_t b0, uint64_t b1) const {
     const size_t np = pieces_.starts.size() - 1;

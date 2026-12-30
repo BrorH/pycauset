@@ -421,7 +421,7 @@ struct IntSum {
         return int_sums_vector(v, dt == DataType::BIT || !is_unsigned_int_dtype(dt), name, axis);
     }
     // Column sums: 32-bit values in int64 lanes (exact for the family's 2^16 rows a lane), else int128.
-    static constexpr uint64_t kLanesFrom = 0;  // (each_row: ReduceFamily.hpp)
+    static constexpr bool kLightLanes = true;
     using Lane = std::conditional_t<sizeof(C) <= 4, int64_t, int128>;
     static void lanes(Lane* __restrict z, const C* __restrict x, uint64_t len) {
         for (uint64_t q = 0; q < len; ++q) z[q] += static_cast<Lane>(x[q]);
@@ -459,7 +459,7 @@ struct RealSum {
     }
     void add(double v, Mirror m) { s += m == Mirror::None ? v : m == Mirror::Same ? 2 * v : v - v; }
     // Column sums: each column's values added in row order (NumPy's order along axis 0).
-    static constexpr uint64_t kLanesFrom = 0;  // (each_row: ReduceFamily.hpp)
+    static constexpr bool kLightLanes = true;
     using Lane = double;
     static void lanes(double* __restrict z, const C* __restrict x, uint64_t len) {
         for (uint64_t q = 0; q < len; ++q) {
@@ -548,7 +548,7 @@ struct ComplexSum {
         s += mirrored(v, m);
     }
     // Column sums: the parts of each column's values added in row order.
-    static constexpr uint64_t kLanesFrom = 0;  // (each_row: ReduceFamily.hpp)
+    static constexpr bool kLightLanes = true;
     using Lane = std::complex<double>;
     static void lanes(std::complex<double>* z, const C* x, uint64_t len) {
         double* __restrict zp = reinterpret_cast<double*>(z);
@@ -655,8 +655,8 @@ struct SquareSum {
         add((a0 + a1) + (a2 + a3), m);
     }
     void repeat(C v, uint64_t count, Mirror m) { add(static_cast<double>(count) * R::abs2(v), m); }
-    // Column sums of |x|^2, a row at a time (each_column: the stored order, NumPy's along axis 0).
-    static constexpr uint64_t kLanesFrom = 0;  // (each_row: ReduceFamily.hpp)
+    // Column sums of |x|^2, a row at a time (down the columns: the stored order, NumPy's along axis 0).
+    static constexpr bool kLightLanes = true;
     using Lane = double;
     static void lanes(double* __restrict z, const C* __restrict x, uint64_t len) {
         for (uint64_t q = 0; q < len; ++q) z[q] += R::abs2(x[q]);
@@ -672,7 +672,7 @@ struct SquareSum {
 // instead (a nan makes it nan, as NumPy's max). |-x| = |conj x| = |x|: a mirrored span counts
 // twice in a sum, once in an extreme. (p = 2 is SquareSum's, p = 0 Count's.)
 // kOrd, picked once a call: 1 (p = 1), kInf (p = inf), -kInf (p = -inf) or 0 (any other p). The
-// first three give each_column its lanes (|x| summed, or the largest / least |x|, a row at a
+// first three give the columns their lanes (|x| summed, or the largest / least |x|, a row at a
 // time down the columns: the stored order); any other p's |x|^p needs the runtime p, which the
 // family's static lanes() cannot see, so its columns take the family's other routes.
 inline constexpr int kInfOrd = 1 << 20;
@@ -680,9 +680,7 @@ template <typename C, int kOrd = 0>
 struct AbsPower {
     static constexpr bool kCounts = true, kNegates = true, kConjugates = true;
     static constexpr bool kMirrorBlind = true;  // (|-x| = |conj x| = |x|)
-    // Lanes from every order (they read the symmetric family's stored rows: each_row); without
-    // lanes the family's kMirroredRows (6,144).
-    static constexpr uint64_t kLanesFrom = kOrd == 0 ? 6144 : 0;
+    static constexpr bool kLightLanes = kOrd != 0;  // (a general p has none)
     using R = rules::Rules<C>;
     struct ExtLane {  // the largest / least |x| of a column part (seen: any row; a nan stays)
         double v = 0.0;
@@ -969,13 +967,13 @@ struct Seen {
     bool covers(C v) const { return hit || !wanted(v); }
     void merge(const Seen& o) { hit = hit || o.hit; }
     // Each column's lane: bit 0 a non-zero seen, bit 1 a zero (a byte a column: it vectorizes).
-    static constexpr uint64_t kLanesFrom = 0;  // (each_row: ReduceFamily.hpp)
+    static constexpr bool kLightLanes = true;
     using Lane = uint8_t;
     static void lanes(uint8_t* __restrict z, const C* __restrict x, uint64_t len) {
         for (uint64_t q = 0; q < len; ++q) z[q] |= x[q] == C(0) ? 2 : 1;
     }
     void absorb(uint8_t z) { hit = hit || (z & (zero ? 2 : 1)) != 0; }
-    static void join(uint8_t& z, uint8_t y) { z |= y; }  // (bits, not counts: ReduceFamily.hpp join_lane)
+    static void join(uint8_t& z, uint8_t y) { z |= y; }  // (bits, not counts: StreamFamily.hpp join_lane)
     bool done() const { return hit; }
 };
 
@@ -1019,14 +1017,14 @@ struct IntProd {
         return int_sums_vector(v, dt == DataType::BIT || !is_unsigned_int_dtype(dt), name, axis);
     }
     void values(const C* x, uint64_t len, Mirror m) {
-        for (uint64_t q = 0; q < len && !zero; ++q) {
-            if (big) {  // only a zero can change it now
-                for (uint64_t k = q; k < len && !zero; ++k) zero = x[k] == C(0);
-                return;
-            }
-            mul(static_cast<int128>(x[q]));
-            if (m != Mirror::None) mul(static_cast<int128>(x[q]));
+        IntProd s = *this;  // (a local: its value stays in registers, 1.5x faster than through this)
+        uint64_t q = 0;
+        for (; q < len && !s.zero && !s.big; ++q) {
+            s.mul(static_cast<int128>(x[q]));
+            if (m != Mirror::None) s.mul(static_cast<int128>(x[q]));
         }
+        for (; q < len && !s.zero; ++q) s.zero = x[q] == C(0);  // (past the range only a zero can change it)
+        *this = s;
     }
     void repeat(C v, uint64_t count, Mirror m) {
         if (m != Mirror::None) count *= 2;
@@ -1154,12 +1152,9 @@ struct Count {
     }
     bool covers(C) const { return false; }
     void merge(const Count& o) { c += o.c; }
-    // Each column's lane: its count (absorbed every kLaneRows rows). From n = 3,000 they beat the
-    // reader's whole rows of a packed kind (count_nonzero(S, axis=1) float64 n = 4,000 12.0 ->
-    // 6.1 ms, float32 n = 5,500 11.6 -> 6.7; 1.2x slower at n = 2,048) and the transposed tiles
-    // (n = 6,200 19.2 -> 14.4).
+    // Each column's lane: its count (absorbed every kLaneRows rows).
     using Lane = uint64_t;
-    static constexpr uint64_t kLanesFrom = 3000;  // (each_row: ReduceFamily.hpp)
+    static constexpr bool kLightLanes = true;
     static void lanes(uint64_t* __restrict z, const C* __restrict x, uint64_t len) {
         for (uint64_t q = 0; q < len; ++q) z[q] += hit(x[q]) ? 1 : 0;
     }
@@ -1169,7 +1164,7 @@ struct Count {
 
 // Two reductions in one pass (nanmean: the sum and the count of what is not nan): every span, run
 // and repeat goes to both, so the operand is read once for the two. At most one of them may depend
-// on the grouping of its spans (the other kExact), and that one's lane order (kLanesFrom) is the
+// on the grouping of its spans (the other kExact), and what that one says of its lanes (kLightLanes) is the
 // pair's, so its values are those it has alone. No positions.
 template <typename A, typename B>
 struct Both {
@@ -1197,7 +1192,7 @@ struct Both {
         typename reduce::LaneOf<B, int>::type b{};
     };
     using Lane = std::conditional_t<reduce::lanes_v<A> && reduce::lanes_v<B>, Pair, void>;
-    static constexpr uint64_t kLanesFrom = reduce::exact_v<A> ? reduce::mirrored_from<B>() : reduce::mirrored_from<A>();
+    static constexpr bool kLightLanes = reduce::exact_v<A> ? stream::light_lanes_v<B> : stream::light_lanes_v<A>;
     template <typename C>
     static void lanes(Pair* __restrict z, const C* __restrict x, uint64_t len) {
         for (uint64_t q = 0; q < len; ++q) A::lanes(&z[q].a, x + q, 1), B::lanes(&z[q].b, x + q, 1);
@@ -1356,7 +1351,7 @@ struct ArgOf {
     }
     bool done() const { return nan; }
     // Each column's lane (real and integer C): its best value and row so far, a row at a time
-    // (each_column's whole rows, as the extremes' lanes: without them argmax(A, axis=0) of a file
+    // (whole rows, as the extremes' lanes: without them argmax(A, axis=0) of a file
     // read each row in 8-32 KB parts and transposed tiles, 1.7x max's time on Windows). A row
     // replaces the lane's value where it is better or the first nan; a nan stays (no comparison
     // with it holds). Lane{}: none seen (pos kNone).
@@ -1398,10 +1393,7 @@ inline std::complex<double> mean_of(const ReductionValue& s, uint64_t n) {
 
 // Along an axis (ReductionsAxis*.cpp): one accumulator a line, from init(line).
 template <typename Acc>
-struct Fixed {  // every line's accumulator the same
-    Acc v;
-    Acc operator()(uint64_t) const { return v; }
-};
+using Fixed = reduce::Start<Acc>;  // every line's accumulator the same
 
 template <typename C, typename Acc, typename Init = Fixed<Acc>>
 std::vector<Acc> lines_of(const MatrixBase& m, bool by_rows, const Init& init = Init{Acc{}}) {

@@ -1,0 +1,935 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5796",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868569088,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "9f77e1162a2548595b5dd12468a8a63950b41e23",
+  "time": "2026-12-29T17:29:21+00:00",
+  "author_time": "2026-12-29T17:29:21+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "Merge the running sums (a band of bulk rows never shrinks) into the reductions"
+ },
+ "benchmarks": [
+  {
+   "group": "reductions-columns",
+   "name": "count[impl=pr1075,inner=inlined,dtype=bool,shape=1Mx1,axis=None,where=memory]",
+   "fullname": "stream_family_reduce_columns::reductions-columns::count[impl=pr1075,inner=inlined,dtype=bool,shape=1Mx1,axis=None,where=memory]",
+   "params": {
+    "impl": "pr1075",
+    "inner": "inlined",
+    "dtype": "bool",
+    "shape": "1Mx1",
+    "axis": "None",
+    "where": "memory"
+   },
+   "param": "pr1075,inlined,bool,1Mx1,None,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.005309011999997892,
+    "max": 0.005309011999997892,
+    "mean": 0.005309011999997892,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.005309011999997892,
+    "iqr": 0.0,
+    "q1": 0.005309011999997892,
+    "q3": 0.005309011999997892,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.005309011999997892,
+    "hd15iqr": 0.005309011999997892,
+    "ops": 188.3589639654981,
+    "total": 0.005309011999997892,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reductions-columns",
+   "name": "var[impl=pr1075,inner=inlined,dtype=bool,shape=1Mx1,axis=None,where=memory]",
+   "fullname": "stream_family_reduce_columns::reductions-columns::var[impl=pr1075,inner=inlined,dtype=bool,shape=1Mx1,axis=None,where=memory]",
+   "params": {
+    "impl": "pr1075",
+    "inner": "inlined",
+    "dtype": "bool",
+    "shape": "1Mx1",
+    "axis": "None",
+    "where": "memory"
+   },
+   "param": "pr1075,inlined,bool,1Mx1,None,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00549031999980798,
+    "max": 0.00549031999980798,
+    "mean": 0.00549031999980798,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00549031999980798,
+    "iqr": 0.0,
+    "q1": 0.00549031999980798,
+    "q3": 0.00549031999980798,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00549031999980798,
+    "hd15iqr": 0.00549031999980798,
+    "ops": 182.13874601753164,
+    "total": 0.00549031999980798,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reductions-columns",
+   "name": "count[impl=pr1075,inner=inlined,dtype=float64,shape=1x1M,axis=1,where=memory]",
+   "fullname": "stream_family_reduce_columns::reductions-columns::count[impl=pr1075,inner=inlined,dtype=float64,shape=1x1M,axis=1,where=memory]",
+   "params": {
+    "impl": "pr1075",
+    "inner": "inlined",
+    "dtype": "float64",
+    "shape": "1x1M",
+    "axis": "1",
+    "where": "memory"
+   },
+   "param": "pr1075,inlined,float64,1x1M,1,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0002756349999799568,
+    "max": 0.0002756349999799568,
+    "mean": 0.0002756349999799568,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0002756349999799568,
+    "iqr": 0.0,
+    "q1": 0.0002756349999799568,
+    "q3": 0.0002756349999799568,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0002756349999799568,
+    "hd15iqr": 0.0002756349999799568,
+    "ops": 3627.986286475653,
+    "total": 0.0002756349999799568,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reductions-columns",
+   "name": "sum[impl=pr1075,inner=inlined,dtype=int32,shape=1x1M,axis=1,where=memory]",
+   "fullname": "stream_family_reduce_columns::reductions-columns::sum[impl=pr1075,inner=inlined,dtype=int32,shape=1x1M,axis=1,where=memory]",
+   "params": {
+    "impl": "pr1075",
+    "inner": "inlined",
+    "dtype": "int32",
+    "shape": "1x1M",
+    "axis": "1",
+    "where": "memory"
+   },
+   "param": "pr1075,inlined,int32,1x1M,1,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00014850100023977575,
+    "max": 0.00014850100023977575,
+    "mean": 0.00014850100023977575,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00014850100023977575,
+    "iqr": 0.0,
+    "q1": 0.00014850100023977575,
+    "q3": 0.00014850100023977575,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00014850100023977575,
+    "hd15iqr": 0.00014850100023977575,
+    "ops": 6733.961376592477,
+    "total": 0.00014850100023977575,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reductions-columns",
+   "name": "max[impl=pr1075,inner=inlined,dtype=bool,shape=1x1M,axis=0,where=memory]",
+   "fullname": "stream_family_reduce_columns::reductions-columns::max[impl=pr1075,inner=inlined,dtype=bool,shape=1x1M,axis=0,where=memory]",
+   "params": {
+    "impl": "pr1075",
+    "inner": "inlined",
+    "dtype": "bool",
+    "shape": "1x1M",
+    "axis": "0",
+    "where": "memory"
+   },
+   "param": "pr1075,inlined,bool,1x1M,0,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.01798923600017588,
+    "max": 0.01798923600017588,
+    "mean": 0.01798923600017588,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.01798923600017588,
+    "iqr": 0.0,
+    "q1": 0.01798923600017588,
+    "q3": 0.01798923600017588,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.01798923600017588,
+    "hd15iqr": 0.01798923600017588,
+    "ops": 55.58879765601069,
+    "total": 0.01798923600017588,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reductions-columns",
+   "name": "count[impl=pr1075,inner=inlined,dtype=bool,shape=1x1M,axis=0,where=memory]",
+   "fullname": "stream_family_reduce_columns::reductions-columns::count[impl=pr1075,inner=inlined,dtype=bool,shape=1x1M,axis=0,where=memory]",
+   "params": {
+    "impl": "pr1075",
+    "inner": "inlined",
+    "dtype": "bool",
+    "shape": "1x1M",
+    "axis": "0",
+    "where": "memory"
+   },
+   "param": "pr1075,inlined,bool,1x1M,0,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.013475449999987177,
+    "max": 0.013475449999987177,
+    "mean": 0.013475449999987177,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.013475449999987177,
+    "iqr": 0.0,
+    "q1": 0.013475449999987177,
+    "q3": 0.013475449999987177,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.013475449999987177,
+    "hd15iqr": 0.013475449999987177,
+    "ops": 74.20902455954729,
+    "total": 0.013475449999987177,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reductions-columns",
+   "name": "sum[impl=pr1075,inner=inlined,dtype=causal,shape=1000,axis=None,where=memory]",
+   "fullname": "stream_family_reduce_columns::reductions-columns::sum[impl=pr1075,inner=inlined,dtype=causal,shape=1000,axis=None,where=memory]",
+   "params": {
+    "impl": "pr1075",
+    "inner": "inlined",
+    "dtype": "causal",
+    "shape": "1000",
+    "axis": "None",
+    "where": "memory"
+   },
+   "param": "pr1075,inlined,causal,1000,None,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.6620001588307787e-06,
+    "max": 1.6620001588307787e-06,
+    "mean": 1.6620001588307787e-06,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.6620001588307787e-06,
+    "iqr": 0.0,
+    "q1": 1.6620001588307787e-06,
+    "q3": 1.6620001588307787e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.6620001588307787e-06,
+    "hd15iqr": 1.6620001588307787e-06,
+    "ops": 601684.6597075553,
+    "total": 1.6620001588307787e-06,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reductions-columns",
+   "name": "max[impl=pr1075,inner=inlined,dtype=causal,shape=1000,axis=None,where=memory]",
+   "fullname": "stream_family_reduce_columns::reductions-columns::max[impl=pr1075,inner=inlined,dtype=causal,shape=1000,axis=None,where=memory]",
+   "params": {
+    "impl": "pr1075",
+    "inner": "inlined",
+    "dtype": "causal",
+    "shape": "1000",
+    "axis": "None",
+    "where": "memory"
+   },
+   "param": "pr1075,inlined,causal,1000,None,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.759000042511616e-06,
+    "max": 1.759000042511616e-06,
+    "mean": 1.759000042511616e-06,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.759000042511616e-06,
+    "iqr": 0.0,
+    "q1": 1.759000042511616e-06,
+    "q3": 1.759000042511616e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.759000042511616e-06,
+    "hd15iqr": 1.759000042511616e-06,
+    "ops": 568504.8185514164,
+    "total": 1.759000042511616e-06,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reductions-columns",
+   "name": "var[impl=pr1075,inner=inlined,dtype=causal,shape=1000,axis=None,where=memory]",
+   "fullname": "stream_family_reduce_columns::reductions-columns::var[impl=pr1075,inner=inlined,dtype=causal,shape=1000,axis=None,where=memory]",
+   "params": {
+    "impl": "pr1075",
+    "inner": "inlined",
+    "dtype": "causal",
+    "shape": "1000",
+    "axis": "None",
+    "where": "memory"
+   },
+   "param": "pr1075,inlined,causal,1000,None,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 3.0449999940174166e-05,
+    "max": 3.0449999940174166e-05,
+    "mean": 3.0449999940174166e-05,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 3.0449999940174166e-05,
+    "iqr": 0.0,
+    "q1": 3.0449999940174166e-05,
+    "q3": 3.0449999940174166e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3.0449999940174166e-05,
+    "hd15iqr": 3.0449999940174166e-05,
+    "ops": 32840.72256041785,
+    "total": 3.0449999940174166e-05,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reductions-columns",
+   "name": "var[impl=pr1075,inner=inlined,dtype=tri,shape=4000,axis=0,where=memory]",
+   "fullname": "stream_family_reduce_columns::reductions-columns::var[impl=pr1075,inner=inlined,dtype=tri,shape=4000,axis=0,where=memory]",
+   "params": {
+    "impl": "pr1075",
+    "inner": "inlined",
+    "dtype": "tri",
+    "shape": "4000",
+    "axis": "0",
+    "where": "memory"
+   },
+   "param": "pr1075,inlined,tri,4000,0,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.006376089000241336,
+    "max": 0.006376089000241336,
+    "mean": 0.006376089000241336,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.006376089000241336,
+    "iqr": 0.0,
+    "q1": 0.006376089000241336,
+    "q3": 0.006376089000241336,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.006376089000241336,
+    "hd15iqr": 0.006376089000241336,
+    "ops": 156.8359538209316,
+    "total": 0.006376089000241336,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reductions-columns",
+   "name": "prod[impl=pr1075,inner=inlined,dtype=tri,shape=4000,axis=0,where=memory]",
+   "fullname": "stream_family_reduce_columns::reductions-columns::prod[impl=pr1075,inner=inlined,dtype=tri,shape=4000,axis=0,where=memory]",
+   "params": {
+    "impl": "pr1075",
+    "inner": "inlined",
+    "dtype": "tri",
+    "shape": "4000",
+    "axis": "0",
+    "where": "memory"
+   },
+   "param": "pr1075,inlined,tri,4000,0,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.004419764999965992,
+    "max": 0.004419764999965992,
+    "mean": 0.004419764999965992,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.004419764999965992,
+    "iqr": 0.0,
+    "q1": 0.004419764999965992,
+    "q3": 0.004419764999965992,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.004419764999965992,
+    "hd15iqr": 0.004419764999965992,
+    "ops": 226.256373360958,
+    "total": 0.004419764999965992,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reductions-columns",
+   "name": "count[impl=stream-merged-build,inner=inlined,dtype=bool,shape=1Mx1,axis=None,where=memory]",
+   "fullname": "stream_family_reduce_columns::reductions-columns::count[impl=stream-merged-build,inner=inlined,dtype=bool,shape=1Mx1,axis=None,where=memory]",
+   "params": {
+    "impl": "stream-merged-build",
+    "inner": "inlined",
+    "dtype": "bool",
+    "shape": "1Mx1",
+    "axis": "None",
+    "where": "memory"
+   },
+   "param": "stream-merged-build,inlined,bool,1Mx1,None,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0053596349998770165,
+    "max": 0.0053596349998770165,
+    "mean": 0.0053596349998770165,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0053596349998770165,
+    "iqr": 0.0,
+    "q1": 0.0053596349998770165,
+    "q3": 0.0053596349998770165,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0053596349998770165,
+    "hd15iqr": 0.0053596349998770165,
+    "ops": 186.5798697155583,
+    "total": 0.0053596349998770165,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reductions-columns",
+   "name": "var[impl=stream-merged-build,inner=inlined,dtype=bool,shape=1Mx1,axis=None,where=memory]",
+   "fullname": "stream_family_reduce_columns::reductions-columns::var[impl=stream-merged-build,inner=inlined,dtype=bool,shape=1Mx1,axis=None,where=memory]",
+   "params": {
+    "impl": "stream-merged-build",
+    "inner": "inlined",
+    "dtype": "bool",
+    "shape": "1Mx1",
+    "axis": "None",
+    "where": "memory"
+   },
+   "param": "stream-merged-build,inlined,bool,1Mx1,None,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.005370554999899468,
+    "max": 0.005370554999899468,
+    "mean": 0.005370554999899468,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.005370554999899468,
+    "iqr": 0.0,
+    "q1": 0.005370554999899468,
+    "q3": 0.005370554999899468,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.005370554999899468,
+    "hd15iqr": 0.005370554999899468,
+    "ops": 186.200495110602,
+    "total": 0.005370554999899468,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reductions-columns",
+   "name": "count[impl=stream-merged-build,inner=inlined,dtype=float64,shape=1x1M,axis=1,where=memory]",
+   "fullname": "stream_family_reduce_columns::reductions-columns::count[impl=stream-merged-build,inner=inlined,dtype=float64,shape=1x1M,axis=1,where=memory]",
+   "params": {
+    "impl": "stream-merged-build",
+    "inner": "inlined",
+    "dtype": "float64",
+    "shape": "1x1M",
+    "axis": "1",
+    "where": "memory"
+   },
+   "param": "stream-merged-build,inlined,float64,1x1M,1,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00027387000000089756,
+    "max": 0.00027387000000089756,
+    "mean": 0.00027387000000089756,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00027387000000089756,
+    "iqr": 0.0,
+    "q1": 0.00027387000000089756,
+    "q3": 0.00027387000000089756,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00027387000000089756,
+    "hd15iqr": 0.00027387000000089756,
+    "ops": 3651.367437093229,
+    "total": 0.00027387000000089756,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reductions-columns",
+   "name": "sum[impl=stream-merged-build,inner=inlined,dtype=int32,shape=1x1M,axis=1,where=memory]",
+   "fullname": "stream_family_reduce_columns::reductions-columns::sum[impl=stream-merged-build,inner=inlined,dtype=int32,shape=1x1M,axis=1,where=memory]",
+   "params": {
+    "impl": "stream-merged-build",
+    "inner": "inlined",
+    "dtype": "int32",
+    "shape": "1x1M",
+    "axis": "1",
+    "where": "memory"
+   },
+   "param": "stream-merged-build,inlined,int32,1x1M,1,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00015312300001824042,
+    "max": 0.00015312300001824042,
+    "mean": 0.00015312300001824042,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00015312300001824042,
+    "iqr": 0.0,
+    "q1": 0.00015312300001824042,
+    "q3": 0.00015312300001824042,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00015312300001824042,
+    "hd15iqr": 0.00015312300001824042,
+    "ops": 6530.697543026699,
+    "total": 0.00015312300001824042,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reductions-columns",
+   "name": "max[impl=stream-merged-build,inner=inlined,dtype=bool,shape=1x1M,axis=0,where=memory]",
+   "fullname": "stream_family_reduce_columns::reductions-columns::max[impl=stream-merged-build,inner=inlined,dtype=bool,shape=1x1M,axis=0,where=memory]",
+   "params": {
+    "impl": "stream-merged-build",
+    "inner": "inlined",
+    "dtype": "bool",
+    "shape": "1x1M",
+    "axis": "0",
+    "where": "memory"
+   },
+   "param": "stream-merged-build,inlined,bool,1x1M,0,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.01700554400031251,
+    "max": 0.01700554400031251,
+    "mean": 0.01700554400031251,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.01700554400031251,
+    "iqr": 0.0,
+    "q1": 0.01700554400031251,
+    "q3": 0.01700554400031251,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.01700554400031251,
+    "hd15iqr": 0.01700554400031251,
+    "ops": 58.80435227368339,
+    "total": 0.01700554400031251,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reductions-columns",
+   "name": "count[impl=stream-merged-build,inner=inlined,dtype=bool,shape=1x1M,axis=0,where=memory]",
+   "fullname": "stream_family_reduce_columns::reductions-columns::count[impl=stream-merged-build,inner=inlined,dtype=bool,shape=1x1M,axis=0,where=memory]",
+   "params": {
+    "impl": "stream-merged-build",
+    "inner": "inlined",
+    "dtype": "bool",
+    "shape": "1x1M",
+    "axis": "0",
+    "where": "memory"
+   },
+   "param": "stream-merged-build,inlined,bool,1x1M,0,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.013253565000013623,
+    "max": 0.013253565000013623,
+    "mean": 0.013253565000013623,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.013253565000013623,
+    "iqr": 0.0,
+    "q1": 0.013253565000013623,
+    "q3": 0.013253565000013623,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.013253565000013623,
+    "hd15iqr": 0.013253565000013623,
+    "ops": 75.45139741639115,
+    "total": 0.013253565000013623,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reductions-columns",
+   "name": "sum[impl=stream-merged-build,inner=inlined,dtype=causal,shape=1000,axis=None,where=memory]",
+   "fullname": "stream_family_reduce_columns::reductions-columns::sum[impl=stream-merged-build,inner=inlined,dtype=causal,shape=1000,axis=None,where=memory]",
+   "params": {
+    "impl": "stream-merged-build",
+    "inner": "inlined",
+    "dtype": "causal",
+    "shape": "1000",
+    "axis": "None",
+    "where": "memory"
+   },
+   "param": "stream-merged-build,inlined,causal,1000,None,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.728999905026285e-06,
+    "max": 1.728999905026285e-06,
+    "mean": 1.728999905026285e-06,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.728999905026285e-06,
+    "iqr": 0.0,
+    "q1": 1.728999905026285e-06,
+    "q3": 1.728999905026285e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.728999905026285e-06,
+    "hd15iqr": 1.728999905026285e-06,
+    "ops": 578369.0311913566,
+    "total": 1.728999905026285e-06,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reductions-columns",
+   "name": "max[impl=stream-merged-build,inner=inlined,dtype=causal,shape=1000,axis=None,where=memory]",
+   "fullname": "stream_family_reduce_columns::reductions-columns::max[impl=stream-merged-build,inner=inlined,dtype=causal,shape=1000,axis=None,where=memory]",
+   "params": {
+    "impl": "stream-merged-build",
+    "inner": "inlined",
+    "dtype": "causal",
+    "shape": "1000",
+    "axis": "None",
+    "where": "memory"
+   },
+   "param": "stream-merged-build,inlined,causal,1000,None,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.8300002011528704e-06,
+    "max": 1.8300002011528704e-06,
+    "mean": 1.8300002011528704e-06,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.8300002011528704e-06,
+    "iqr": 0.0,
+    "q1": 1.8300002011528704e-06,
+    "q3": 1.8300002011528704e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.8300002011528704e-06,
+    "hd15iqr": 1.8300002011528704e-06,
+    "ops": 546448.0273663447,
+    "total": 1.8300002011528704e-06,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reductions-columns",
+   "name": "var[impl=stream-merged-build,inner=inlined,dtype=causal,shape=1000,axis=None,where=memory]",
+   "fullname": "stream_family_reduce_columns::reductions-columns::var[impl=stream-merged-build,inner=inlined,dtype=causal,shape=1000,axis=None,where=memory]",
+   "params": {
+    "impl": "stream-merged-build",
+    "inner": "inlined",
+    "dtype": "causal",
+    "shape": "1000",
+    "axis": "None",
+    "where": "memory"
+   },
+   "param": "stream-merged-build,inlined,causal,1000,None,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 2.9401000119833043e-05,
+    "max": 2.9401000119833043e-05,
+    "mean": 2.9401000119833043e-05,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2.9401000119833043e-05,
+    "iqr": 0.0,
+    "q1": 2.9401000119833043e-05,
+    "q3": 2.9401000119833043e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2.9401000119833043e-05,
+    "hd15iqr": 2.9401000119833043e-05,
+    "ops": 34012.448417543106,
+    "total": 2.9401000119833043e-05,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reductions-columns",
+   "name": "var[impl=stream-merged-build,inner=inlined,dtype=tri,shape=4000,axis=0,where=memory]",
+   "fullname": "stream_family_reduce_columns::reductions-columns::var[impl=stream-merged-build,inner=inlined,dtype=tri,shape=4000,axis=0,where=memory]",
+   "params": {
+    "impl": "stream-merged-build",
+    "inner": "inlined",
+    "dtype": "tri",
+    "shape": "4000",
+    "axis": "0",
+    "where": "memory"
+   },
+   "param": "stream-merged-build,inlined,tri,4000,0,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.006303540999851975,
+    "max": 0.006303540999851975,
+    "mean": 0.006303540999851975,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.006303540999851975,
+    "iqr": 0.0,
+    "q1": 0.006303540999851975,
+    "q3": 0.006303540999851975,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.006303540999851975,
+    "hd15iqr": 0.006303540999851975,
+    "ops": 158.64099242370008,
+    "total": 0.006303540999851975,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reductions-columns",
+   "name": "prod[impl=stream-merged-build,inner=inlined,dtype=tri,shape=4000,axis=0,where=memory]",
+   "fullname": "stream_family_reduce_columns::reductions-columns::prod[impl=stream-merged-build,inner=inlined,dtype=tri,shape=4000,axis=0,where=memory]",
+   "params": {
+    "impl": "stream-merged-build",
+    "inner": "inlined",
+    "dtype": "tri",
+    "shape": "4000",
+    "axis": "0",
+    "where": "memory"
+   },
+   "param": "stream-merged-build,inlined,tri,4000,0,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.004237098999965383,
+    "max": 0.004237098999965383,
+    "mean": 0.004237098999965383,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.004237098999965383,
+    "iqr": 0.0,
+    "q1": 0.004237098999965383,
+    "q3": 0.004237098999965383,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.004237098999965383,
+    "hd15iqr": 0.004237098999965383,
+    "ops": 236.0105345681491,
+    "total": 0.004237098999965383,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-29T17:53:44.694898+00:00",
+ "version": "5.1.0",
+ "suite": "stream_family_reduce_columns",
+ "argv": [],
+ "profile": {
+  "name": "cloud-4c",
+  "timer": "time.perf_counter",
+  "env": {
+   "PYCAUSET_GUARD_PID": "7326"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 0.261
+}

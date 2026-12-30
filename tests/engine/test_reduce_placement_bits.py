@@ -6,6 +6,8 @@ var(A, axis=0) of a dense n = 4096 float64 differed in 3,263 of its columns (the
 set other row blocks and tiles), var(S, axis=1) of a symmetric one below n = 6,144 (a file took the
 stored rows, RAM whole rows)."""
 
+import hashlib
+
 import pycauset as pc
 
 import numpy as np
@@ -142,3 +144,29 @@ def test_a_file_backed_causal_matrix_narrower_than_a_byte_reduces(op, n, axis):
     file = _placed(1, lambda: pc.causal_matrix(c))
     assert file.backing_file not in ("", ":memory:")
     np.testing.assert_array_equal(np.asarray(getattr(pc, op)(file, axis=axis)).ravel(), getattr(np, op)(c, axis=axis))
+
+
+# The sizes that fix the grouping of a float result (documentation/dev/design/STREAM_FAMILY.md): a whole matrix is
+# cut into 256 parts, but none under 64 KB (they meet at 16 MB), and a symmetric line's column parts come from tiles
+# of 256 rows, fewer where 2^21 values do not hold them (from n = 8,192). On both sides of each, the product's bits
+# are those of the engine before the reductions shared one loop. (Products: no other operation than multiplications
+# in a fixed order, so the bits are every machine's.)
+def _near_one(count):
+    k = np.arange(count, dtype=np.uint64) * np.uint64(2654435761) % np.uint64(4294967296)
+    return (1.0 + (k % np.uint64(2049)).astype(np.float64) / 2.0**21 - 2.0**-11).astype(np.float32)
+
+
+@pytest.mark.parametrize("count,want", [(4_000_000, "0x1.b1a239746212fp-1"), (4_500_000, "0x1.adb2f4057295ep-1")])
+def test_a_whole_products_parts_are_the_same_below_and_above_16_mb(count, want):
+    assert float(pc.prod(pc.matrix(_near_one(count).reshape(8, -1)))).hex() == want
+
+
+@pytest.mark.parametrize("n,want", [(8000, "a1b63d46f69c4c98191f3b086e79c9e2"),
+                                    (8400, "58eb6187e65aafe2dd4eff08ba1ad055")])
+def test_a_symmetric_lines_parts_are_the_same_below_and_above_8192(n, want):
+    s = pc.SymmetricMatrix(n, "float64")
+    x = _near_one(2 * n).astype(np.float64)
+    for i in range(n):
+        s[i, i:] = x[i : i + n - i]
+    r = np.asarray(pc.prod(s, axis=0))
+    assert hashlib.md5(r.astype("<f8").tobytes()).hexdigest() == want

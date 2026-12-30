@@ -331,6 +331,10 @@ public:
     // hold(L): while a band is held, every stored read (segment, stored_bytes, scaled_row) is
     // served from L (band_layout() rebased onto the held bytes); hold(nullptr) lets it go.
     const MatrixBase* band_storage() const { return band_storage_; }
+    // The explicit route of the storage whose bands can be held (a file past the memory), or none.
+    std::optional<core::ReadRoute> band_route() const {
+        return band_storage() ? io::explicit_route(band_storage(), band_layout().base) : std::nullopt;
+    }
     // (A bit storage's band is its rows of words: bit_rows_.)
     const access::Layout& band_layout() const { return bit_band_ ? bit_rows_ : layout_; }
     void hold(const access::Layout* held) const { held_ = held ? *held : access::Layout{}; }
@@ -386,6 +390,8 @@ public:
     // region it planned, f(i, j0, j1, x) for each logical row of it (x[j - j0] is (i, j)). Pieces
     // of one region may be read in parallel.
     const access::Layout& layout() const { return layout_; }
+    // Whether the stored values it reads lie in a file (by their layout, so nothing is asked of the storage).
+    bool in_file() const { return layout_.file || bit_rows_.file; }
     // The value a folded layout's (j, i) holds where (i, j) holds v (the class's mirror rule,
     // SymmetricMatrix::mirror_as); v for any other layout.
     C mirror(C v) const {

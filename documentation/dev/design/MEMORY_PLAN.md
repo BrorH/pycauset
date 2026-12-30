@@ -638,7 +638,7 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
     its storage from theirs (`make_rows`: one operation of its dtype an element; an operand of a
     narrower dtype of its kind read converted, row by row in its own layout). Three panel
     readers take it: the dense panel product (`cpu::rows_gemv`, replacing `sum_gemv`), the packed
-    kernel (`packed_t`) and the reduce family (`reduce::run_rows`: the stored result's parts and
+    kernel (`packed_t`) and the reduce family (`stream::made_total`: the stored result's parts and
     calls, so the same value). A scaled view of packed storage measures its magnitudes on the
     packed kernel's read (`cpu::packed_gemv`), as 501's dense one. 2 GB float64 packed file,
     `--balloon 13` (runs 20261221T022333Z old, 20261221T025120Z new): `(S + S) @ v` 3.82 s and

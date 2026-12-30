@@ -117,7 +117,6 @@
     "src/math/MatVec.cpp": 22,
     "src/math/MatrixFunctions.cpp": 1,
     "src/math/Pattern.hpp": 2,
-    "src/math/ReduceFamily.hpp": 7,
     "src/math/Reductions.cpp": 2,
     "src/math/ReductionsAxis.cpp": 1,
     "src/math/ScalarOps.cpp": 12,

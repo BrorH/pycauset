@@ -131,6 +131,8 @@ struct Walk {
     const core::ReadRoute* explicit_route() const { return route.explicit_route() ? &route : nullptr; }
 };
 std::optional<Walk> walk_of(const MatrixBase& m, const void* first, uint64_t at, uint64_t bytes);
+// The same over all the rows of L, m's storage from its first byte (dense_file_rows).
+std::optional<Walk> walk_of(const MatrixBase& m, const access::Layout& L);
 
 // Stored rows [r0, r1) of L (rows of `storage`), just read through the mapping by a routine that
 // reads a band at a time (the value reader's rows, a fresh reader per band): where the governing plan streams the storage (Plan::of: Streamed), their
@@ -408,7 +410,7 @@ void dense_rows(const MatrixBase& m, F&& f) {
     const void* data = mp.get_data(PYCAUSET_READ);
     const access::Layout L = pitched_rows(data, m.rows(), mp.get_data_size() / m.rows(), &m);
     if (!L.file) return f(uint64_t{0}, m.rows(), static_cast<const T*>(data));  // (nothing to read ahead of)
-    const std::optional<Walk> walk = walk_of(m, data, 0, L.bytes);
+    const std::optional<Walk> walk = walk_of(m, L);
     StoredRows(L, walk ? pieces_by_bytes(L, 0, m.rows(), 1, uint64_t{16} << 20) : Pieces{{0, m.rows()}}, Passes::once, {},
                walk ? walk->explicit_route() : nullptr)
         .for_each([&](const RowPiece& q) { f(q.r0, q.r1, reinterpret_cast<const T*>(q.data)); });

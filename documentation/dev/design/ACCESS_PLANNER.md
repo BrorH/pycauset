@@ -16,7 +16,7 @@ rows** (a transposed dense matrix, the lower half of a packed symmetric / triang
 mirrored bit matrix), and reads a value or a short run from every stored row's page for each line.
 In RAM that is only slower; past the memory each line faults the whole file again (4-48 passes,
 hundreds of GB read). The rule ("read packed and transposed storage in stored order") is right, and
-it has been applied about seven times, once per family: `mirrored_lines` (ReduceFamily.hpp),
+it has been applied about seven times, once per family: `mirrored_totals` (StreamFamily.hpp),
 `Reader::block_symmetric` (Values.hpp), `reads_by_tiles` / `read_tile` (ViewRead.hpp, Gather.cpp),
 `mirror_tile` / `straight_tile` (ooc/MirrorTiles.hpp), `mirror_lower` (TiledGemm.hpp), the
 packed matvec / solve row readers (CpuMatvecPacked.cpp, MatVec.cpp, CpuSolver.cpp). Packed row
@@ -312,7 +312,8 @@ the same pages again (3-8 reads through the gate, 16 and more where whole rows w
   `count_nonzero(D, axis=0)` 1.7-2.5x faster at n = 1-6k, `max(D, axis=0)` the same; int8 and
   float32 `max(A, axis=0)` 2-3x faster at n = 4,096. Read gate (bool, int8, float64): 600 -> 527
   cells over 2.5, none worse.
-- **Where lanes come first** (`kLanesFrom`: 0 for the sums and `Seen`, 3,000 for `Count`):
+- **Where lanes come first** (then per accumulator, `Count` from n = 3,000; since the reductions share the
+  once-through loop, every size for a step that declares `kLightLanes`, STREAM_FAMILY.md):
   `each_row` reads a packed kind by `mirrored_lines` from that order; the extremes and the counts keep the
   reader's whole rows below `kMirroredRows` (their lanes there were 1.2-2x slower at n = 1-3k in
   RAM), and `mirrored_lines` uses lanes only for them. So the symmetric family's line
@@ -346,7 +347,7 @@ did, and the others read whole logical rows (the lower half a value of every sto
 ### As built: counts' lanes, Hermitian extremes, and the gate's budgets (2026-12-22)
 
 - **Counts** (`Count`: `count_nonzero`, nanmean's count) read a packed kind's rows by their lanes
-  from n = 3,000 (`kLanesFrom`), and a count is the same under every mirror (`kMirrorBlind`: its
+  from n = 3,000 (now at every size: `kLightLanes`), and a count is the same under every mirror (`kMirrorBlind`: its
   mirrored spans are read as stored, no negated copy). RAM, `count_nonzero(S | A, axis=0 | 1)`:
   float64 n = 3-5.5k 2.0-2.5x faster, float32 1.4-2.4x, int8 the same (n = 5,500 of S 1.2x
   slower, 1.8 -> 2.2 ms), A's axis 0 of int8 2-4x faster at every size.
@@ -357,7 +358,7 @@ did, and the others read whole logical rows (the lower half a value of every sto
   reductions below their order (`kMirroredRows` = 6,144, counts 3,000) read whole logical rows,
   a value of every stored row's page for each line: 16 through the gate. That storage is at most
   302 MB (complex128 at n = 6,143) and in RAM: a file-backed operand (placed in a file by its
-  size or the memory limit) takes the stored rows at every size (`each_row`: `a.is_file_backed()`;
+  size or the memory limit) takes the stored rows at every size (`stream::line_totals`: the reader's `in_file()`;
   `test_a_file_reads_the_stored_rows_at_every_size`), so the budget never covers a read past the
   memory, and there the whole rows are 1.2-2.7x
   faster in RAM than the stored rows' pass (extremes' lanes, transposed tiles; fewer, taller

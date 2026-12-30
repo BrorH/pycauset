@@ -26,7 +26,7 @@ namespace pycauset {
 //            the view's dtype; ptp of integers exact, OverflowError past the dtype); any / all
 //            bool; argmax / argmin / count_nonzero / count_notnan int64; sqdev (var's sum of
 //            squared deviations from each line's mean, one pass) float64
-//   kernel:  reduce::each_row / reduce::each_column with the whole-matrix accumulators; a
+//   kernel:  reduce::each_row / each_column with the whole-matrix accumulators; a
 //            symmetric matrix's columns are its rows
 namespace {
 
@@ -158,7 +158,7 @@ std::vector<double> vector_norms(const MatrixBase& m, double p, int axis) {
     const MatrixBase& a = as_stored(m, keep);
     const bool by_rows = lines_are_rows(m, axis);
     const MatrixBase* const in[] = {&a};
-    const core::Plan plan = entry_plan("vector_norms", in, 0);  // (as reduce_axis's)
+    const core::Plan plan = entry_plan("vector_norms", in, 0, false, stream::walk_bytes(a), Work::wanted);  // (as reduce_axis's)
     with_reduce_compute(m, value_kind(m), [&](auto c) { norms_in<decltype(c)>(a, p, axis, by_rows, out); });
     debug_trace::set_last(axis == -1 ? "reduce.vector_norm" : by_rows ? "reduce.norm_rows" : "reduce.norm_columns");
     return out;
@@ -208,12 +208,12 @@ std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, const std::string& 
     // The call's plan: the operand declared, and the line kernels' scratch charged to it and held
     // within the claims of their loops (core::Plan::loop; LAYER_ENFORCEMENT.md §2.3).
     const MatrixBase* const in[] = {&a};
-    const core::Plan plan = entry_plan("reduce_axis", in, 0);
+    const core::Plan plan = entry_plan("reduce_axis", in, 0, false, stream::walk_bytes(a), Work::wanted);
     std::unique_ptr<VectorBase> out;
     with_reduce_compute(m, value_kind(m), [&](auto c) {
         using C = decltype(c);
         // The caller's product route (ones @ A: the bit kernels) for the column sums of bits
-        // (causal n = 4096: 0.5 ms, each_column's bit blocks 1.4) and for the sums of bits read
+        // (causal n = 4096: 0.5 ms, the loop's bit blocks 1.4) and for the sums of bits read
         // with explicit reads (the other reductions read their lines through the mapping).
         if (op == "sum" && ((!by_rows && reduce::two_valued<C>(a)) || !reduce::reads_lines<C>(a))) return;
         out = axis_lines<C>(a, op, by_rows, axis, dt);
@@ -233,7 +233,7 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<VectorBase>> nansum_count
     const MatrixBase& a = as_stored(m, keep);
     const bool by_rows = lines_are_rows(m, axis);
     const MatrixBase* const in[] = {&a};
-    const core::Plan plan = entry_plan("nansum_count_axis", in, 0);  // (as reduce_axis's)
+    const core::Plan plan = entry_plan("nansum_count_axis", in, 0, false, stream::walk_bytes(a), Work::wanted);  // (as reduce_axis's)
     std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<VectorBase>> out;
     with_reduce_compute(m, value_kind(m), [&](auto c) {
         using C = decltype(c);
