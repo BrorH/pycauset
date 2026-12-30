@@ -438,10 +438,13 @@ jobs:
           CMAKE_GENERATOR: Ninja
           CMAKE_BUILD_PARALLEL_LEVEL: "10"  # (units of up to ~2.4 GB, in 32 GB with a desktop open)
           SKBUILD_BUILD_DIR: build/ci
-        # A Python environment of the job's own: the PC outlives it. The pins are those of the install step above.
+        # A Python of the job's own, as the PC outlives it: a copy (GitHub empties RUNNER_TEMP), not a venv,
+        # whose python.exe only starts the real one (a test that kills its child killed the wrong process).
+        # The pins are those of the install step above.
         run: |
-          & $env:PC_PYTHON -m venv --clear "$env:RUNNER_TEMP\venv"
-          $env:PATH = "$env:RUNNER_TEMP\venv\Scripts;$env:PATH"
+          Copy-Item -Recurse (Split-Path $env:PC_PYTHON) "$env:RUNNER_TEMP\python"
+          & "$env:RUNNER_TEMP\python\python" -m ensurepip
+          $env:PATH = "$env:RUNNER_TEMP\python;$env:RUNNER_TEMP\python\Scripts;$env:PATH"
           python -m pip install "scikit-build-core>=0.5" "pybind11==2.12.0" setuptools_scm "scipy-openblas64==0.3.34.481.3" ninja
           python -m pip wheel --no-build-isolation --no-deps -w dist .
       - uses: actions/upload-artifact@v4
@@ -469,14 +472,15 @@ jobs:
           path: pc-wheel
       - name: Install
         run: |
-          & $env:PC_PYTHON -m venv --clear "$env:RUNNER_TEMP\venv"
+          Copy-Item -Recurse (Split-Path $env:PC_PYTHON) "$env:RUNNER_TEMP\python"
+          & "$env:RUNNER_TEMP\python\python" -m ensurepip
           $wheel = (Get-ChildItem pc-wheel\*.whl).FullName
-          & "$env:RUNNER_TEMP\venv\Scripts\python" -m pip install "${wheel}[test]"
+          & "$env:RUNNER_TEMP\python\python" -m pip install "${wheel}[test]"
       - name: Run tests
         # Under the machine guard: a test that misbehaves is paused before it freezes the desktop.
         run: >-
-          & "$env:RUNNER_TEMP\venv\Scripts\python" benchmarks/guard.py --
-          "$env:RUNNER_TEMP\venv\Scripts\python" -m pytest
+          & "$env:RUNNER_TEMP\python\python" benchmarks/guard.py --
+          "$env:RUNNER_TEMP\python\python" -m pytest
           -o pythonpath= -o faulthandler_timeout=240 -o tmp_path_retention_policy=none
           --durations=30 -q --tb=short -rfEs -m "not timed" ${{ needs.scope.outputs.windows }}
           | Tee-Object "$env:RUNNER_TEMP\tests.log"
