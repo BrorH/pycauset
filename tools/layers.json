@@ -53,9 +53,13 @@
      "next": "a public operation is held to its family by running it (op.map's second lock); what is left here is a loop inside an operation that also uses the family"}
   ],
   "read.values": [
-    {"how": "ratchet", "bypass": "a kernel reads values through the storage's own pointer with the view rule re-derived, or one value a call",
-     "counts": [["tools/doors.json", "layout"], ["tools/doors.json", "element"]],
-     "next": "phase 1b, the rest: the read key locks the storages' pointers; an access::Layout (its public base, at(), stored_row()) still hands any kernel the bytes, and goes behind the key when the reader rewrite (ONE_READ_PATH.md phase C) leaves the value reader its only holder"}
+    {"how": "ratchet", "bypass": "a kernel reads values through the storage's own pointer with the view rule re-derived",
+     "counts": [["tools/doors.json", "layout"]],
+     "next": "phase 1b, the rest: the read key locks the storages' pointers; an access::Layout (its public base, at(), stored_row()) still hands any kernel the bytes, and goes behind the key when the reader rewrite (ONE_READ_PATH.md phase C) leaves the value reader its only holder"},
+    {"how": "key", "bypass": "a kernel reads or writes a storage one value a call (get, set, get_element_as_double, ...)",
+     "key": "Element", "macro": "PYCAUSET_CALLER_ELEMENT", "legacy": "include/pycauset/core/LegacyElementGrants.inc",
+     "counts": [["tools/doors.json", "element"]],
+     "planted": ["element_outside_grant", "root/src/math/ungranted_element"]}
   ],
   "read.access": [
     {"how": "ratchet", "bypass": "stored offsets of a packed or windowed storage computed by hand",

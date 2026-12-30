@@ -338,7 +338,9 @@ def forgery_errors(t: dict[str, list[dict]]) -> list[str]:
     ]
     if keys:
         # A key type outside Keys.hpp: a parameter's type (`key::Raw)` / `key::Raw,` / `key::Raw k`) and nothing else.
-        rules.append((re.compile(r"\bkey::(?:" + "|".join(keys) + r")\b(?!\s*(?:[),]|[A-Za-z_]\w*\s*[),]))"), never,
+        # (or that parameter's default, the place of the call: `key::Element = PYCAUSET_CALLER_ELEMENT)`)
+        rules.append((re.compile(r"\bkey::(?:" + "|".join(keys) + r")\b(?!\s*(?:=\s*PYCAUSET_CALLER_\w+\s*\)|[),]"
+                                 r"|[A-Za-z_]\w*\s*[),]))"), never,
                       "a key type used otherwise than as a parameter (a key is made by its macro and passed on)"))
         rules.append((re.compile(r"\bbit_cast\s*<[^>]*\bkey::"), never, "a key made from bytes"))
     out = []

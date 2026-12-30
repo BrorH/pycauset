@@ -20,7 +20,12 @@
 // which charges the call's governing plan and is held against its claims (§2.3); only core, which
 // places storage and owns the plan, takes blocks from the pool itself.
 //
-// This file, LegacyRawGrants.inc, LegacyReadGrants.inc, LegacyScratchGrants.inc and cmake/enforcement/ are
+// key::Element guards the accessors of a single value (get, set, get_element_as_double, ...): a kernel that
+// asks for one value a call is slow on every large operand, and nothing showed it. It is the last parameter of the
+// accessor, a default argument (PYCAUSET_CALLER_ELEMENT) that takes the caller's file, so a call is written as before and
+// does not compile in a file that is not on the list.
+//
+// This file, LegacyRawGrants.inc, LegacyReadGrants.inc, LegacyElementGrants.inc, LegacyScratchGrants.inc and cmake/enforcement/ are
 // guard files: tools/check_pr_rules.py fails a PR that changes them without the `layer-guards` label,
 // which only Bror gives (an entry added to a legacy list also waits for his sign-off: SIGNOFF.md).
 // kLegacyRaw only ever shrinks: a file leaves it the day its writes go through the sink
@@ -72,6 +77,19 @@ inline constexpr std::string_view kReadFiles[] = {
 // reader rewrite's work list, ONE_READ_PATH.md). Shrink only.
 inline constexpr std::string_view kLegacyRead[] = {
 #include "pycauset/core/LegacyReadGrants.inc"
+};
+
+// The files that ask a storage for one value at a time by right: the storage classes.
+inline constexpr std::string_view kElementFiles[] = {
+    "include/pycauset/matrix/",
+    "src/matrix/",
+    "include/pycauset/vector/",
+    "src/vector/",
+    "tests/",
+};
+// The files that still do, each with its reason in tools/doors.json (kind `element`). Shrink only.
+inline constexpr std::string_view kLegacyElement[] = {
+#include "pycauset/core/LegacyElementGrants.inc"
 };
 
 // The files that take raw blocks from the buffer pool (key::Scratch): the memory layer itself.
@@ -157,6 +175,7 @@ struct Grants {
 inline constexpr Grants kRawGrants{kLayerFiles, kLegacyRaw};
 inline constexpr Grants kReadGrants{kReadFiles, kLegacyRead};
 inline constexpr Grants kScratchGrants{kScratchFiles, kLegacyScratch};
+inline constexpr Grants kElementGrants{kElementFiles, kLegacyElement};
 consteval bool listed(std::string_view root, std::string_view file, Grants g) {
     for (std::string_view e : g.layer)
         if (is_entry(root, file, e)) return true;
@@ -211,6 +230,17 @@ private:
     constexpr Read() = default;
 };
 
+class Element {
+public:
+    // The key of the file an accessor is called in: the accessor's default argument is the location
+    // of the call (PYCAUSET_CALLER_ELEMENT), converted here while compiling. Empty: nothing is passed.
+    consteval Element(std::source_location where) {
+        if (!detail::granted(where.file_name(), detail::kElementGrants))
+            throw "this file may not read or write a storage one value at a time: read rows through the value "
+                  "reader (values::Reader), write them through io::write_rows (LAYER_ENFORCEMENT.md)";
+    }
+};
+
 class Scratch {
 public:
     // The key of the file this is written in (PYCAUSET_SCRATCH): does not compile outside core.
@@ -231,5 +261,7 @@ private:
 #define PYCAUSET_RAW ::pycauset::key::Raw::here()
 // The key to a storage's bytes for reading.
 #define PYCAUSET_READ ::pycauset::key::Read::here()
+// The default argument of a single-value accessor: the place that calls it.
+#define PYCAUSET_CALLER_ELEMENT ::std::source_location::current()
 // The key to the buffer pool's raw blocks (memory no plan is charged for).
 #define PYCAUSET_SCRATCH ::pycauset::key::Scratch::here()

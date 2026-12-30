@@ -60,7 +60,7 @@ public:
     DenseVector(uint64_t n, std::shared_ptr<MemoryMapper> mapper)
         : DenseVectorBase(n, std::move(mapper), pycauset::Structure::VECTOR, MatrixTraits<T>::data_type) {}
 
-    PYCAUSET_DOOR(element) void set(uint64_t i, T value) {
+    PYCAUSET_DOOR(element) void set(uint64_t i, T value, key::Element = PYCAUSET_CALLER_ELEMENT) {
         ensure_unique();
         if (i >= n_) throw std::out_of_range("Index out of bounds");
         data(PYCAUSET_RAW)[i] = value;
@@ -75,7 +75,7 @@ public:
         for (uint64_t i = 0; i < n_; ++i) p[i] = static_cast<T>(f(i));
     }
 
-    PYCAUSET_DOOR(element) T get(uint64_t i) const {
+    PYCAUSET_DOOR(element) T get(uint64_t i, key::Element = PYCAUSET_CALLER_ELEMENT) const {
         if (i >= n_) throw std::out_of_range("Index out of bounds");
         return data(PYCAUSET_READ)[i];
     }
@@ -112,7 +112,7 @@ public:
 
     DenseVector(uint64_t n, std::shared_ptr<MemoryMapper> mapper);
 
-    PYCAUSET_DOOR(element) void set(uint64_t i, bool value);
+    PYCAUSET_DOOR(element) void set(uint64_t i, bool value, key::Element = PYCAUSET_CALLER_ELEMENT);
     template <typename F>
     void fill(const F& f) {
         ensure_unique();
@@ -124,7 +124,7 @@ public:
             w[q] = pack_bytes(x, m);
         }
     }
-    PYCAUSET_DOOR(element) bool get(uint64_t i) const;
+    PYCAUSET_DOOR(element) bool get(uint64_t i, key::Element = PYCAUSET_CALLER_ELEMENT) const;
     PYCAUSET_DOOR(element) double element_as_double(uint64_t i) const override;
 
     PYCAUSET_DOOR(raw_read) const uint64_t* data(key::Read) const { return static_cast<const uint64_t*>(require_mapper()->get_data(PYCAUSET_READ)); }
