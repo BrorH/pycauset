@@ -114,7 +114,7 @@ operand, and nothing showed it. The key is the accessor's last parameter and has
 that is not on the list does not compile, whether it is written directly, in a template or in a
 lambda. (GCC names the calling function, not the line; `tools/check_doors.py` names both.) The key is
 empty and checked while compiling. The storage classes and the C++ tests hold it; the
-legacy list (`core/LegacyElementGrants.inc`) has 22 files. A bit of words the caller already holds
+legacy list (`core/LegacyElementGrants.inc`) has 21 files. A bit of words the caller already holds
 (`bit_at`, `set_bit`) and a relation's pair test (`pair`) take no key and stay counted (§2.6).
 Planted: `element_outside_grant`, the pair `root/src/{matrix,math}/…_element`.
 

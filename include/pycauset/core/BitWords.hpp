@@ -246,8 +246,8 @@ PYCAUSET_SCALAR_INLINE uint64_t pick_word(const uint64_t* x, const uint64_t* t) 
         return lo ^ ((lo ^ hi) & x[0]);
     }
 }
-// (Words and masks in named locals, not arrays: MSVC leaves the loop scalar over arrays, A & B of two 1,000 x 1,000
-// bool matrices 24 us, not 16.)
+// (Words and masks in named locals, not arrays: with arrays A & B of two 1,000 x 1,000 bool matrices took 24 us on
+// Windows, 16 as before.)
 template <size_t B, unsigned Shifts>
 void words_loop(uint64_t* __restrict o, uint64_t words, const std::array<WordsAt, B>& a, const uint64_t* t) {
     static_assert(B >= 1 && B <= 3);
