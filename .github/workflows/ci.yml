@@ -59,6 +59,7 @@ jobs:
       atlas: ${{ steps.s.outputs.atlas }}
       judged: ${{ steps.s.outputs.judged }}
       linux_parts: ${{ steps.s.outputs.linux_parts }}
+      shared: ${{ steps.s.outputs.shared }}
       pc: ${{ steps.pc.outputs.free }}
     steps:
       - uses: actions/checkout@v4  # tools/select_tests.py and the test tree it chooses from
@@ -75,7 +76,7 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          run=true; engine=true; full=true; warm=false; atlas=true; linux=""; windows=""; compiles=false
+          run=true; engine=true; full=true; warm=false; atlas=true; linux=""; windows=""; compiles=false; shared=false
           judged=true  # false: this run does not decide whether the PR's tests pass (the status `tests`)
           # WORKFLOW is the caller's name in a workflow_call: the batch's run is not a warm build.
           if [ "$EVENT" = push ] && [ "$REF" = refs/heads/r2 ] && [ "$WORKFLOW" = CI ]; then
@@ -98,6 +99,10 @@ jobs:
                 done <<< "$files"
               fi
               grep -qE '^(src|include|cmake)/|^(CMakeLists\.txt|pyproject\.toml)$' <<< "$files" && compiles=true
+              # Compiled on several machines (linux-share): a change that reaches many units (a shared header, the
+              # build itself, or more than four units), which r2's compiler cache does not serve.
+              grep -qE '^(include|cmake)/|^src/.*\.(hpp|inc|def)$|^(CMakeLists\.txt|tools/compile_share\.py|\.github/workflows/ci\.yml)$' <<< "$files" && shared=true
+              [ "$(grep -cE '^src/.*\.cpp$' <<< "$files")" -gt 4 ] && shared=true
               # The tests these paths can affect (the whole suite, on both systems, with full-ci).
               if [ "$engine" = true ] && [ "$full" != true ] && [ -n "$files" ]; then
                 sel=$(printf '%s\n' "$files" | python3 tools/select_tests.py)
@@ -118,13 +123,16 @@ jobs:
               gh api "repos/${{ github.repository }}/statuses/$HEAD" -f state=pending -f context=tests -f target_url="$RUN_URL" > /dev/null
             fi
           fi
+          # The batch: r2's cache may be older than its newest merge (both start with the push).
+          [ "$full" = true ] && shared=true
+          { [ "$engine" = true ] && [ "$warm" = false ]; } || shared=false
           # The machines of the job `linux`: what each runs, and its share of it. A narrow selection (no
           # atlas) is a few minutes on one.
           linux_parts='{"part":"tests","shard":"0/1"}'
           [ "$atlas" = true ] && linux_parts='{"part":"tests","shard":"0/2"},{"part":"tests","shard":"1/2"},{"part":"atlas"},{"part":"io","shard":"0/2"},{"part":"io","shard":"1/2"}'
           [ "$full" = true ] && linux_parts+=',{"part":"reads"},{"part":"lazy","shard":"0/2"},{"part":"lazy","shard":"1/2"}'
           { echo "run=$run"; echo "linux_parts=[$linux_parts]"; echo "engine=$engine"; echo "full=$full"; echo "warm=$warm"; echo "atlas=$atlas"; echo "judged=$judged"
-            echo "linux=$linux"; echo "windows=$windows"; echo "compiles=$compiles"; } | tee -a "$GITHUB_OUTPUT"
+            echo "linux=$linux"; echo "windows=$windows"; echo "compiles=$compiles"; echo "shared=$shared"; } | tee -a "$GITHUB_OUTPUT"
       # The maintainer's PC compiles for Windows four times faster than the hosted runner (8 minutes against
       # 35 on 2026-12-29). It does so for our own branches while its runner is online and idle
       # (the job `pc-build`; tools/pc_runner/README.md), for a change to what is compiled: any other is
@@ -307,12 +315,68 @@ jobs:
         # enforced locally/on a dedicated machine, not on the CI matrix.
         run: python benchmarks/parity.py --no-record  # (the batch benchmark records its runs)
 
+  linux-share:
+    # A third of the engine's compiling on each of three machines: on one, it was 27-39 of a pull request's
+    # 42-60 minutes (30 December 2026). Three, as the longest unit takes as long as a third of the rest. Nothing
+    # is judged here: `linux-build` compiles what does not arrive.
+    name: Linux compile · ${{ matrix.share }}
+    needs: scope
+    if: needs.scope.outputs.shared == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        share: ["0/3", "1/3", "2/3"]
+    env: &linux-compile  # (the same in both jobs, or the wheel finds nothing in the cache)
+      # The engine core builds with warnings as errors (PYCAUSET_WERROR).
+      CMAKE_ARGS: >-
+        -DPYCAUSET_WERROR=ON -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
+      CMAKE_GENERATOR: Ninja
+      # No translation unit needs more than ~2.4 GB to compile since the template-heavy units
+      # were split (Build System.md): one per core (4 cores, 16 GB).
+      CMAKE_BUILD_PARALLEL_LEVEL: "4"
+      SKBUILD_BUILD_DIR: build/ci
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_NOHASHDIR: "true"
+      # By what the compiler is, not its date: two machines may run different images.
+      CCACHE_COMPILERCHECK: content
+      # What the machines of `linux-share` hand over, beside the cache of earlier runs.
+      CCACHE_REMOTE_STORAGE: file:/tmp/linux-objects
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compiler cache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: test-ubuntu-latest
+          max-size: 1G
+          save: false
+          variant: ccache
+      - name: Compile
+        run: |
+          python -m pip install --upgrade pip
+          # (the pins of the wheel's build below)
+          python -m pip install "pybind11==2.12.0" "scipy-openblas64==0.3.34.481.3" ninja
+          python tools/compile_share.py ${{ matrix.share }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-objects-${{ strategy.job-index }}
+          path: /tmp/linux-objects
+          if-no-files-found: ignore  # (every unit was in r2's cache)
+          retention-days: 1
+
   linux-build:
     # The Linux wheel, compiled once; the jobs of `linux` test it side by side.
     name: Linux build
-    needs: scope
-    if: needs.scope.outputs.engine == 'true'
+    needs: [scope, linux-share]
+    if: "!cancelled() && needs.scope.outputs.engine == 'true'"  # (with or without the shares)
     runs-on: ubuntu-latest
+    env: *linux-compile
     steps:
       - uses: actions/checkout@v4
         with:
@@ -329,18 +393,16 @@ jobs:
           evict-old-files: ${{ github.event_name != 'pull_request' && 'job' || '' }}
           variant: ccache
 
+      - name: The compiled shares
+        if: needs.linux-share.result != 'skipped'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: linux-objects-*
+          path: /tmp/linux-objects
+          merge-multiple: true
+
       - name: Build the wheel (cached compiles)
-        env:
-          # The engine core builds with warnings as errors (PYCAUSET_WERROR).
-          CMAKE_ARGS: >-
-            -DPYCAUSET_WERROR=ON -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
-          CMAKE_GENERATOR: Ninja
-          # No translation unit needs more than ~2.4 GB to compile since the template-heavy units
-          # were split (Build System.md): one per core (4 cores, 16 GB).
-          CMAKE_BUILD_PARALLEL_LEVEL: "4"
-          SKBUILD_BUILD_DIR: build/ci
-          CCACHE_BASEDIR: ${{ github.workspace }}
-          CCACHE_NOHASHDIR: "true"
         run: |
           python -m pip install --upgrade pip
           # The build requirements of pyproject.toml ([build-system] requires: keep the pins equal).
@@ -366,7 +428,8 @@ jobs:
     # gate and the suite without lazy results.
     name: Linux · ${{ matrix.part }} ${{ matrix.shard }}
     needs: [scope, linux-build]
-    if: needs.scope.outputs.warm != 'true'
+    # (!cancelled(): without it, a skipped `linux-share` would skip this job too.)
+    if: "!cancelled() && needs.linux-build.result == 'success' && needs.scope.outputs.warm != 'true'"
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:

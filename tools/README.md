@@ -29,6 +29,7 @@ macOS, in-tree CMake) build different things: `build.ps1` is the pip / scikit-bu
 | `gen_api_docs.py` | regenerates the function pages from docstrings | `tests/engine/test_api_docs.py`; CLAUDE.md |
 | `make_gallery.py` | regenerates the plot images the guides show (needs plotly and kaleido) | by hand |
 | `pytest_shards.py` | runs the suites as several pytest processes | `asan.yml`; CLAUDE.md |
+| `compile_share.py` | compiles one share of the engine's units, for a Linux build spread over several machines | `ci.yml` (`linux-share`) |
 | `select_tests.py` | the tests a PR's changed paths can affect (the per-PR tier) | `ci.yml` (scope); CLAUDE.md |
 | `pc_runner/` | CI's Windows compile and a second run of its tests on the maintainer's PC when it is free: setup, the agent, the hold for timing runs, whose code may run | `ci.yml` (`scope`, `pc-build`, `pc-test`); by hand (its README) |
 | `win_sampler.py` | sampling profiler for a Windows Python thread | by hand; CLAUDE.md |
