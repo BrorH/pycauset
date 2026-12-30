@@ -705,7 +705,7 @@ struct PartRows {
 // times as long, and one stream of 64 MB 1.2 (the buffers do not grow with the threads: the disk is the limit).
 template <typename C>
 struct PackedRows {
-    static constexpr uint64_t kSide = 2;
+    static constexpr uint64_t kSide = 2;  // (parts side by side: ParallelForFew's `most`)
     const MatrixBase& a;
     const access::Layout& L;
     uint64_t piece = 0;
@@ -714,14 +714,6 @@ struct PackedRows {
         if (allowed && L.stored_rows() == a.rows()) route = S.r.band_route();
         if (route) piece = std::min(io::kStreamPieceBytes / kSide, route->size / 32);
         if (piece < io::kScanPieceBytes / 2) route.reset();  // (a small file: the band walk)
-    }
-    // body(t) for each of `parts` parts, kSide at a time, in order.
-    template <typename Body>
-    void each(uint64_t parts, const Body& body) const {
-        std::atomic<uint64_t> next{0};
-        ParallelForFew(kSide, [&](size_t) {
-            for (uint64_t t; (t = next.fetch_add(1, std::memory_order_relaxed)) < parts;) body(t);
-        });
     }
     // Rows [i0, i1) in pieces: f(X, r0, r1) while it returns true, X the operand with those rows held.
     template <typename F>
@@ -826,7 +818,7 @@ typename Step::State one_total(const Step& step, const MatrixBase& a, zip::Side<
         if (!stop.load(std::memory_order_relaxed)) ParallelFor(first, last, one_part);
         return !stop.load(std::memory_order_relaxed);  // (stopped: the walk reads no later band)
     };
-    if (packed.route) packed.each(parts, one_part);
+    if (packed.route) ParallelForFew(parts, one_part, packed.kSide);
     else if (file.on) run_parts(0, pt.tiles);
     else values::walk_bands(rows, pt.tile, run_parts, S.r);
     return merge_parts(part, 0, part.size());
@@ -863,11 +855,11 @@ void row_totals(const Step& step, const MatrixBase& a, zip::Side<C>& S, uint64_t
     };
     const uint64_t part = (rows + 63) / 64, parts = (rows + part - 1) / part;  // (a file's)
     if (const PackedRows<C> packed(a, S, by == Rows::Single && !lower); packed.route)
-        return packed.each(parts, [&](uint64_t t) {
+        return ParallelForFew(parts, [&](size_t t) {
             zip::Scratch<C> sc(n, n, 1);
             packed.rows(t * part, std::min(rows, (t + 1) * part),
                         [&](const zip::Side<C>& X, uint64_t r0, uint64_t r1) { return totals(X, r0, r1, nullptr, sc); });
-        });
+        }, packed.kSide);
     if (const PartRows<C> file(a, S, true); file.on) {
         const core::Plan held = core::Plan::loop("stream: parts", parts, file.scratch_bytes(1) + zip::scratch_bytes<C>(n, n, 1));
         return ParallelForFew(parts, [&](size_t t) {
