@@ -16,12 +16,11 @@ until then, and stays the `discard` answer afterwards.
 
 - **Ctrl-C** (`core/LongRun.hpp`, PR 61): `run_watched` runs a call's engine work on the calling
   thread; every 100 ms that thread polls Python's signals; Ctrl-C raises the operation's stop
-  flag; loops stop between pieces (`ParallelFor`'s chunks, `throw_if_stopped`,
-  `long_run_check_interrupt`) and throw `pycauset::interrupted`, which the bindings turn into the
-  pending `KeyboardInterrupt`. Blocking LAPACK steps finish first (`run_step_watched`).
+  flag; loops stop between pieces (`core::check_interrupt`) and throw
+  `pycauset::interrupted`, which the bindings turn into the pending `KeyboardInterrupt`. Blocking LAPACK steps finish first (`run_step_watched`).
 - **ParallelFor** (`core/ParallelUtils.cpp`): dynamic scheduling, chunks claimed in increasing
   order from one atomic counter, about 16 chunks per thread; the calling thread ticks
-  `long_run_tick` between its chunks. So at any moment the finished items of a loop are
+  `check_interrupt` between its chunks. So at any moment the finished items of a loop are
   `[start, next)` minus the chunks in flight.
 - **Storage**: results are placed once, in RAM or in a nameless temporary file (the name removed
   as soon as it is mapped, so a killed process leaves nothing; Memory and Data.md). Write-behind

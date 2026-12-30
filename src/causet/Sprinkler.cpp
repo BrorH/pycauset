@@ -44,7 +44,7 @@ std::vector<uint64_t> generate_time_sorted(
     const uint64_t num_blocks = (n + BLOCK_SIZE - 1) / BLOCK_SIZE;
 
     for (uint64_t b = 0; b < num_blocks; ++b) {
-        core::long_run_check_interrupt();  // Ctrl-C while the points are drawn
+        core::check_interrupt();  // Ctrl-C while the points are drawn
         const uint64_t start = b * BLOCK_SIZE;
         const uint64_t end = std::min(start + BLOCK_SIZE, n);
         std::mt19937_64 rng(block_seed(seed, b));
@@ -53,7 +53,7 @@ std::vector<uint64_t> generate_time_sorted(
         }
     }
 
-    core::long_run_check_interrupt();
+    core::check_interrupt();
     std::vector<uint64_t> order(n);
     std::iota(order.begin(), order.end(), 0);
     std::stable_sort(order.begin(), order.end(), [&](uint64_t a, uint64_t b) {

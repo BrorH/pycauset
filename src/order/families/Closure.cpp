@@ -54,7 +54,6 @@ std::unique_ptr<TriangularMatrix<bool>> close_rows(uint64_t n, const MakeDirect&
     for (uint64_t k = 0; k < n; ++k) done[k].store(k == n - 1, std::memory_order_relaxed);  // row n - 1: no bits
     std::atomic<uint64_t> next{n - 1};  // rows below it are unclaimed
     std::atomic<bool> failed{false};    // a thread threw: the others stop waiting
-    const std::atomic<bool>* stop = core::stop_flag();
     const size_t threads = std::max<size_t>(ThreadPool::get_num_threads(), 1);
     ParallelBlocks(threads, kParallelBlocksWork + n * n / 64 / threads, [&](size_t, size_t) {
         core::PoolScratch<uint64_t> scratch(words_of(n) + 1), back(words_of(n));
@@ -64,7 +63,7 @@ std::unique_ptr<TriangularMatrix<bool>> close_rows(uint64_t n, const MakeDirect&
             for (uint64_t i; (i = next.load(std::memory_order_relaxed)) > 0;) {
                 if (!next.compare_exchange_weak(i, i - 1, std::memory_order_relaxed)) continue;
                 i -= 1;
-                if ((i & 255) == 0) core::throw_if_stopped(stop);
+                if ((i & 255) == 0) core::check_interrupt();
                 const uint64_t nb = n - 1 - i, nw = words_of(nb);
                 std::fill(acc, acc + nw + 1, uint64_t{0});
                 direct(i, static_cast<const uint64_t*>(acc), nb, [&](uint64_t j) {

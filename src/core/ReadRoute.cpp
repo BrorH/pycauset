@@ -528,6 +528,7 @@ void StoredRows::Cursor::prefetch(size_t q) {
 }
 
 RowPiece StoredRows::Cursor::get(size_t p) {
+    core::check_interrupt();
     const uint64_t r0 = s_.pieces_.starts[p], r1 = s_.pieces_.starts[p + 1], pos = s_.begin_of(r0);
     if (!s_.pieces_.cols.empty()) {
         if (pending_ && pending_p_ == p) {

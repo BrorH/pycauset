@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <chrono>
 #include <cstring>
 #include <optional>
 #include <stdexcept>
@@ -378,13 +377,11 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, const MatrixBase& fs
     // past the memory: its reads, drawn from the plan's work; in memory F's own columns.)
     const core::PoolScratch<T> sbuf(f_file ? g * w * m : 1);
     const access::Layout F = factor_rows(f, m, n, sizeof(T), f_file);
-    const auto started = std::chrono::steady_clock::now();
-    bool reported = false;
-    const size_t total = static_cast<size_t>(slabs * (slabs + 1) / 2 + slabs);
+    core::LoopProgress progress(static_cast<size_t>(slabs * (slabs + 1) / 2 + slabs));
     size_t done = 0;
     // (One slab is the whole kernel, its own blocking step: no tick or check of ours, as before.)
     auto tick = [&](size_t steps) {
-        if (slabs > 1) core::long_run_tick(std::chrono::steady_clock::now(), done += steps, total, started, reported);
+        if (slabs > 1) progress.check_interrupt(done += steps);
     };
     // Chunk c of an earlier slab (L columns [c.c0, c.c1), column c.c0 + i at l + i m, rows from
     // c.c0 down) applied to slab j0 (s, wj columns): the slab's row interchanges at its first
@@ -429,7 +426,6 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, const MatrixBase& fs
         walk(F, std::move(earlier.pieces), io::Passes::again, factor_route(fs, F), [&](const io::RowPiece& piece) {
             const size_t q = piece.index;
             const T* l = reinterpret_cast<const T*>(piece.data);
-            core::long_run_check_interrupt();
             for (uint64_t j0 = g0; j0 < g1; j0 += w) apply(cs[q], l, slab(j0), j0, std::min(n, j0 + w) - j0);
             if (q + 1 == cs.size() || cs[q + 1].first) tick(here);
         });
@@ -441,12 +437,12 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, const MatrixBase& fs
             for (const Chunk& c : chunks_of(std::min(j0, k), w, u)) {
                 if (c.c0 < g0) continue;
                 const uint64_t k0 = c.c0 / w * w;  // its slab
-                core::long_run_check_interrupt();
+                core::check_interrupt();
                 apply(c, slab(k0) + (c.c0 - k0) * m, s, j0, wj);
                 if (c.c1 == std::min({j0, k, k0 + w})) tick(1);
             }
             if (j0 < k) {
-                if (j0) core::long_run_check_interrupt();
+                if (j0) core::check_interrupt();
                 // (A's columns only: rhs's, after them in the slab, take its L as an earlier slab's.)
                 const uint64_t wa = std::min(j1, na) - j0;
                 (void)lu_factor<T>(static_cast<int64_t>(m - j0), static_cast<int64_t>(wa), s + j0, static_cast<int64_t>(m),
@@ -481,7 +477,6 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, const MatrixBase& fs
         });
         tick(1);
     }
-    if (reported) core::long_run_finish(started);
     for (uint64_t i = 0; i < k; ++i) piv[i] = static_cast<int32_t>(ipiv[i] - 1);
 }
 
@@ -527,12 +522,10 @@ void solve_by_chunks(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, 
     const access::Layout F = factor_rows(f, n, folded ? n + nrhs : n, sizeof(T), f_file);
     const std::optional<core::ReadRoute> route = factor_route(fs, F);  // (F is only read)
     const blas_int N = static_cast<blas_int>(n);
-    const auto started = std::chrono::steady_clock::now();
-    bool reported = false;
     const uint64_t units = (n + u - 1) / u;
-    const size_t total = static_cast<size_t>(((nrhs + span - 1) / span) * (folded ? 1 : 2) * units);
+    core::LoopProgress progress(static_cast<size_t>(((nrhs + span - 1) / span) * (folded ? 1 : 2) * units));
     size_t done = 0;
-    auto tick = [&] { core::long_run_tick(std::chrono::steady_clock::now(), ++done, total, started, reported); };
+    auto tick = [&] { progress.check_interrupt(++done); };
 
     // One block of X's columns [c0, c0 + wc), column-major (leading dimension n) at xb.
     struct Block {
@@ -551,7 +544,6 @@ void solve_by_chunks(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, 
         chunks.pieces.backward = backward;
         walk(F, std::move(chunks.pieces), io::Passes::again, route, [&](const io::RowPiece& piece) {
             const uint64_t k0 = piece.r0, kc = piece.r1 - piece.r0;
-            core::long_run_check_interrupt();
             for (const Block& blk : blocks)
                 step(k0, kc, reinterpret_cast<const T*>(piece.data), blk.xb, static_cast<blas_int>(blk.wc), inverse ? blk.c0 : 0);
             tick();
@@ -691,7 +683,6 @@ void solve_by_chunks(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, 
         });
     }
     xs.finish();
-    if (reported) core::long_run_finish(started);
 }
 
 }  // namespace
@@ -751,12 +742,10 @@ void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uin
     auto off = [&](uint64_t c) { return c < n ? offsets[c] : bytes; };
     auto row = [&](uint64_t c) { return reinterpret_cast<T*>(base + off(c)); };  // L[c:n, c]
     const uint64_t slabs = (n + w - 1) / w;
-    const auto started = std::chrono::steady_clock::now();
-    bool reported = false;
-    const size_t total = static_cast<size_t>(slabs * (slabs + 1) / 2 * ((w + u - 1) / u));
+    core::LoopProgress progress(static_cast<size_t>(slabs * (slabs + 1) / 2 * ((w + u - 1) / u)));
     size_t done = 0;
     auto tick = [&](size_t steps) {
-        if (slabs > 1) core::long_run_tick(std::chrono::steady_clock::now(), done += steps, total, started, reported);
+        if (slabs > 1) progress.check_interrupt(done += steps);
     };
     // S -= L[j0:n, K] L[J, K]^H with the chunk's L rows [j0, n) at l (leading dimension lld): the
     // diagonal block's lower triangle by the rank-k update (?syrk / ?herk), the rows below it by
@@ -787,7 +776,7 @@ void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uin
             ParallelFor(static_cast<size_t>(k0), static_cast<size_t>(k1), [&](size_t c) {
                 std::memcpy(l + (c - k0) * lg, piece.data + (off(c) - off(k0)) + (g0 - c) * sizeof(T), lg * sizeof(T));
             });
-            core::long_run_check_interrupt();
+            core::check_interrupt();
             const bool whole = k0 + u <= g0;
             for (uint64_t j0 = g0; j0 < (whole ? g1 : std::min(g1, g0 + 1)); j0 += w)
                 update(slab(j0), n - j0, std::min(n, j0 + w) - j0, l + (j0 - g0), lg, wk);
@@ -809,11 +798,11 @@ void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uin
                     const T* src = c < g0 ? across + (c - k0) * lg : slab(kj) + (c - kj) * (n - kj);
                     std::memcpy(o + (c - k0) * ld, src + (j0 - kj), ld * sizeof(T));
                 });
-                core::long_run_check_interrupt();
+                core::check_interrupt();
                 update(s, ld, wj, o, ld, wk);
                 tick(1);
             }
-            if (j0) core::long_run_check_interrupt();
+            if (j0) core::check_interrupt();
             // NumPy's route: ?potrf('L') on the column-major slab (the 'U' form on A^T has other nan /
             // inf parts: catalog 191).
             const lapack_int info = cpu::blocking(cpu::Work::Cholesky, blas::units<T>(blas::cost::potrf(static_cast<int64_t>(wj))), [&] {
@@ -832,7 +821,6 @@ void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uin
             tick(1);
         }
     }
-    if (reported) core::long_run_finish(started);
 }
 
 // Rows [0, rows) x columns [j0, c1) of U (upper) or unit lower L into out (the result's rows) from the factor's columns from j0 (column-major s, leading dimension m): each row
@@ -865,7 +853,6 @@ void slab_lu_unpack(const T* f, bool f_file, const MatrixBase& fs, uint64_t m, u
     walk(F, std::move(chunks.pieces), io::Passes::once, factor_route(fs, F), [&](const io::RowPiece& piece) {
         const uint64_t j0 = piece.r0, j1 = piece.r1;
         const T* s = reinterpret_cast<const T*>(piece.data);
-        if (j0) core::long_run_check_interrupt();
         // U's rows [0, k) and L's rows [0, m), columns [j0, j1).
         unpack_rows<T, true>(s, m, j0, j1, ur, k);
         unpack_rows<T, false>(s, m, j0, std::min(j1, k), lr, m);

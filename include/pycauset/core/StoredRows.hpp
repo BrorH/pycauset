@@ -42,6 +42,7 @@
 
 #include "pycauset/core/Doors.hpp"
 #include "pycauset/core/BufferPool.hpp"
+#include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/ReadRoute.hpp"
 #include "pycauset/core/IOAccelerator.hpp"  // AskedScope
@@ -273,7 +274,8 @@ public:
     // inputs), in the first walk's order: go(p, at) for every piece p, at[k] walk k's piece p (its
     // row r0's bytes), each walk on its own route: on the explicit one its piece read into a
     // cursor's buffer (the next one read while go runs), else asked for in the mapping and let go
-    // past what stays resident. A false from go: an early stop (no later piece is read).
+    // past what stays resident. A false from go: an early stop (no later piece is read). Before each piece the
+    // check for Ctrl-C (core/LongRun.hpp), here and in the pull form's get.
     template <class F>
     static void together(size_t np, const std::vector<const StoredRows*>& walks, F&& go) {
         if (np == 0) return;
@@ -288,6 +290,7 @@ public:
         std::vector<const char*> at(nw);
         for (size_t i = 0; i < np; ++i) {
             const size_t p = back ? np - 1 - i : i;
+            core::check_interrupt();
             for (size_t k = 0; k < nw; ++k) {
                 const StoredRows& w = *walks[k];
                 if (read[k]) {

@@ -4,21 +4,22 @@
 // An operation is one call from Python (a function, an operator, a method), named by the
 // bindings or the Python layer (OperationName: "eigenvalues", "matrix product"). The bindings run
 // its engine work through run_watched, on the calling thread: no thread is started for it. That
-// thread watches its own operation between pieces of the work (the ticks of ParallelFor's
-// calling thread, long_run_check_interrupt in other loops): every 100 ms it asks the registered
-// poll function whether Ctrl-C is pending (the bindings check Python's signals); if so it raises
-// the operation's stop flag and shows a notice. The engine's loops check that flag between their
-// pieces (the pool's workers too) and throw pycauset::interrupted, which reaches Python as
-// KeyboardInterrupt. A blocking BLAS / LAPACK call has no pieces: a step estimated at half a
+// thread watches its own operation between pieces of the work, in one function, check_interrupt:
+// the pool's loops call it between their pieces on every path (ParallelUtils.cpp) and the stored
+// rows' walks before each piece (StoredRows). Every 100 ms it asks the registered poll function
+// whether Ctrl-C is pending (the bindings check Python's signals); if so it raises the operation's
+// stop flag, shows a notice and throws pycauset::interrupted, which reaches Python as
+// KeyboardInterrupt. On a pool worker the same function reads its loop's flag, raised when the
+// calling thread (or any chunk) threw. The promise: a call says it is stopping within 1 s of Ctrl-C
+// (the calling thread's own pieces are shorter than that) and has stopped within 5 s (a worker's
+// are). A blocking BLAS / LAPACK call has no pieces: a step estimated at half a
 // second or more runs on a thread of its own (run_step_watched, through cpu::blocking) while the
 // calling thread watches, and ends its step first. From 5 s on the watcher draws one progress
 // line (the registered report function), twice a second: the operation's name, a bar, the time
 // spent and the time left. The fraction comes from the loop running now (ParallelFor reports it)
 // or from a blocking step's estimate (begin_blocking_step); with neither, the line shows the time
-// spent alone. The line is erased when the operation ends. A loop that neither runs through
-// ParallelFor nor calls long_run_check_interrupt is not watched while it runs. Calls on threads
-// outside an operation (C++-only use) keep the direct path: the loop's thread polls and reports
-// itself.
+// spent alone. The line is erased when the operation ends. Outside an operation (a call below the
+// watch threshold, C++-only use) the loop's thread polls and reports itself.
 // The core library knows nothing of Python: the poll, report and notice functions are set by
 // the bindings (none in C++-only use). Values never depend on any of it. State in LongRun.cpp.
 
@@ -92,13 +93,26 @@ void run_watched(const std::function<void()>& work);
 void run_step_watched(const std::function<void()>& step);
 // True on a thread doing an operation's work.
 bool in_watched_operation();
-// The running operation's stop flag (raised at Ctrl-C), or null outside one: taken on the
-// operation's thread and tested in a kernel's long inner loops on any thread (the pool's workers
-// have no operation of their own). A loop split in fixed coarse chunks stopped only between
-// them: C @ C at n = 100,000 ran 30 s past Ctrl-C.
-const std::atomic<bool>* stop_flag();
-// Throws pycauset::interrupted when `flag` (stop_flag()'s) is raised.
-void throw_if_stopped(const std::atomic<bool>* flag);
+
+// The one check for Ctrl-C, on any thread: throws pycauset::interrupted when the work is to stop.
+// The calling thread asks Python (at most every 100 ms: a call costs a clock read, or none with `now`
+// given); a pool worker reads its loop's flag. Called by the pool's loops and the stored rows' walks,
+// and inside one item where an item can last (a worker's over 5 s, the calling thread's over 1 s).
+void check_interrupt();
+void check_interrupt(std::chrono::steady_clock::time_point now);
+// Whether check_interrupt has something to look at on this thread besides Python itself: it does an
+// operation's work, or a parallel loop's. (False: a call of microseconds, whose small loops do not check.)
+bool interruptible();
+
+// The pool's worker runs a loop's chunks while one lives: `stopped` is the loop's flag, raised when it
+// failed or was interrupted.
+class LoopOnWorker {
+public:
+    explicit LoopOnWorker(const std::atomic<bool>& stopped) noexcept;
+    ~LoopOnWorker();
+    LoopOnWorker(const LoopOnWorker&) = delete;
+    LoopOnWorker& operator=(const LoopOnWorker&) = delete;
+};
 
 // A blocking step (one BLAS / LAPACK call) of about `seconds` starts on this thread: the progress
 // line's fraction and time left come from it until a loop reports again; a Ctrl-C notice says
@@ -132,16 +146,24 @@ void report_work(double done, double total);
 // left..." rather than "time left unknown".
 void expect_progress();
 
-// ParallelFor's calling thread, after one of its chunks, at time `now`: `done` of `total` items
-// finished, the loop started at `started`. Throws pycauset::interrupted after Ctrl-C. Outside an
-// operation: rate-limited, polls and reports itself; `reported` is the loop's own flag.
-void long_run_tick(std::chrono::steady_clock::time_point now, size_t done, size_t total,
-                   std::chrono::steady_clock::time_point started, bool& reported);
-// Throws pycauset::interrupted after Ctrl-C (loops outside ParallelFor call it between their
-// pieces; waits that may last, such as the memory pause, every ~200 ms).
-void long_run_check_interrupt();
-// At the end of a loop that reported progress (outside an operation): closes the report.
-void long_run_finish(std::chrono::steady_clock::time_point started);
+// A long loop's share of the progress line, held by the thread that runs it. After each piece,
+// check_interrupt(done) checks for Ctrl-C and says that `done` of the `total` items are finished; it also
+// waits while memory is short (the write-behind's pause). Outside an operation the loop draws its own line,
+// erased here at the end.
+class LoopProgress {
+public:
+    using Clock = std::chrono::steady_clock;
+    explicit LoopProgress(size_t total, Clock::time_point started = Clock::now()) noexcept : total_(total), started_(started) {}
+    ~LoopProgress();
+    LoopProgress(const LoopProgress&) = delete;
+    LoopProgress& operator=(const LoopProgress&) = delete;
+    void check_interrupt(size_t done, Clock::time_point now = Clock::now());
+
+private:
+    const size_t total_;
+    const Clock::time_point started_;
+    bool drawn_ = false;
+};
 
 // The GIL audit (tests, bug catalog 632): every engine call that does real work releases the GIL
 // and runs watched (the bindings' one adapter, without_gil / watched). A

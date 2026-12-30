@@ -48,12 +48,11 @@ Columns columns_of(const Relation& m, const RowPass& pass) {
     // each column in its future, so ranges of different groups write different words (no merge).
     // (Each of 16 column slices walked every row through raw cursor reads: up to 16 reads of the
     // stored bits' pages, no read-ahead.)
-    const std::atomic<bool>* stop = core::stop_flag();
     ParallelForRange(0, words_of(n), [&](size_t g0, size_t g1) {
         const uint64_t i0 = g0 * 64, i1 = std::min<uint64_t>(n, g1 * 64);
         InOrderRows rows(pass, i0, i1);
         for (uint64_t i = i0; i < i1; ++i) {
-            if ((i & 255) == 0) core::throw_if_stopped(stop);
+            if ((i & 255) == 0) core::check_interrupt();
             const uint64_t nb = n - 1 - i;
             if (!nb) continue;
             const uint64_t bit = uint64_t{1} << (i & 63), word = i >> 6;
@@ -83,13 +82,12 @@ void walk_rows(const Relation& m, const RowPass& pass, uint64_t i0, uint64_t i1,
     const uint64_t n = m.rows(), nw = words_of(n) + 1, K = kmax + 1;
     InOrderRows rows(pass, i0, i1);                       // row i, in order
     const std::unique_ptr<RowCursor> futures = m.cursor();  // the counted elements' rows, on demand
-    const std::atomic<bool>* stop = core::stop_flag();
     core::PoolScratch<uint64_t> planes(K * nw);  // plane k - 1 at planes + (k - 1) * nw
     uint64_t* const U = planes.get();
     std::fill(U, U + K * nw, uint64_t{0});
     const auto bit = [&](uint64_t k, uint64_t j) { return bit_at(U + (k - 1) * nw, j); };
     for (uint64_t i = i0; i < i1; ++i) {
-        if ((i & 63) == 0) core::throw_if_stopped(stop);
+        if ((i & 63) == 0) core::check_interrupt();
         std::vector<uint64_t> found(layers, 0);
         const uint64_t nbits = n - 1 - i;
         const uint64_t* row = nbits ? rows.words(i) : nullptr;
@@ -217,7 +215,6 @@ IntervalCounts intervals(const Relation& m, uint64_t kmax, uint64_t layers) {
     // holds j (a column is up to n / 8 bytes at a random place: read once a row, the pairs waited
     // on memory, ~175 ns each at n = 30,000 in 4D).
     constexpr uint64_t kRows = 64;
-    const std::atomic<bool>* stop = core::stop_flag();
     ParallelForRange(0, n, [&](size_t i0, size_t i1) {
         InOrderRows rows(*pass, i0, i1, kRows);
         std::vector<uint64_t> abs(kRows * nw), any(nw);
@@ -227,7 +224,7 @@ IntervalCounts intervals(const Relation& m, uint64_t kmax, uint64_t layers) {
         std::vector<std::vector<uint32_t>> found(kRows * layers);  // per row of the block and layer
         for (uint64_t b0 = i0; b0 < i1; b0 += kRows) {
             const uint64_t b1 = std::min<uint64_t>(i1, b0 + kRows);
-            core::throw_if_stopped(stop);
+            core::check_interrupt();
             std::fill(abs.begin(), abs.end(), uint64_t{0});
             std::fill(any.begin(), any.end(), uint64_t{0});
             for (uint64_t i = b0; i < b1; ++i) {
