@@ -90,6 +90,10 @@ A path depends on the storage and the direction alone.
   for it. To take back at step 3, once a walk can be told its operand is guaranteed in memory (F5; owner: the Part B
   lead): cache-sized tiles for the first kind too, where they were faster (Windows, cumsum along the rows of a mirrored
   float64 matrix: 82 ms, not 116, at 8,000 and 189, not 294, at 12,000; int32 was slower with them).
+- **Operands stored as the result is, all in memory,** go over the storage in one flat span (`map::flat_walk`); one read
+  from a file sets up the stored-rows walk. To take back at step 3 (F7, the path table): asking each operand's read route
+  and the loop's setup cost `&` of 32 x 32 bits about 200 instructions a call more than before the loop (dense) or 450
+  (causal), of about 19,000 (`bit_words_small` in `benchmarks/db`).
 - **Short rows** of bits or of a window (at most 64 values): several rows gathered, then stepped.
 - **Any other row** is cut into spans of values, bits and constants.
 - **A row over 65,536 values**, along the rows or as one line, is read and written piece by piece; no whole row is held
