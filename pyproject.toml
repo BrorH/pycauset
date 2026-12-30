@@ -44,6 +44,10 @@ dependencies = [
 test = [
     "pytest",
     "psutil",
+    # References and inputs of tests that skip without them (tests/engine/test_matrix_functions.py
+    # whole; test_iteration_interop.py), and the atlas's reference for expm / sqrtm / logm.
+    "scipy",
+    "pandas",
     # The type stub's checks (tests/engine/test_typing.py, tools/gen_stub.py): the stubgen version
     # is pinned because its output format is the committed stub's.
     "mypy>=1.10",
