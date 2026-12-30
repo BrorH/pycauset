@@ -391,7 +391,7 @@ jobs:
       # it and the engine in a headless Chromium, and is skipped without Node and Playwright. The
       # Linux tests run it, so a format change that forgets the page fails (~1 min).
       - name: Playwright for the builder page's tests (Linux)
-        if: matrix.part == 'tests'
+        if: matrix.part == 'tests' || matrix.part == 'lazy'
         run: |
           npm install --no-save --no-package-lock playwright
           npx playwright install --with-deps chromium
@@ -513,8 +513,11 @@ jobs:
   io-verdict:
     # The I/O column's cells of both halves against the committed snapshot and the base branch's.
     name: I/O column verdict
-    needs: [scope, linux]
-    if: needs.scope.outputs.warm != 'true' && needs.scope.outputs.atlas == 'true'
+    needs: [scope, linux-build, linux]
+    # (Also when another part failed: one push then shows every fault. A missing shard fails it below.)
+    if: >-
+      !cancelled() && needs.linux-build.result == 'success'
+      && needs.scope.outputs.warm != 'true' && needs.scope.outputs.atlas == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
