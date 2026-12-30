@@ -154,7 +154,7 @@ public:
 
     // Typed get follows the codebase convention: the stored value WITHOUT the view factor
     // (callers apply it with view_value). Use value() for the logical one.
-    PYCAUSET_DOOR(element) T get(uint64_t i, uint64_t j) const {
+    PYCAUSET_DOOR(element) T get(uint64_t i, uint64_t j, key::Element = PYCAUSET_CALLER_ELEMENT) const {
         if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
         return base_get(i, j);
     }
@@ -171,7 +171,7 @@ public:
         else return logical(i, j).real();
     }
 
-    PYCAUSET_DOOR(element) void set(uint64_t i, uint64_t j, T value) {
+    PYCAUSET_DOOR(element) void set(uint64_t i, uint64_t j, T value, key::Element = PYCAUSET_CALLER_ELEMENT) {
         materialize_in_place();
         materialized_->set(i, j, value);
     }
@@ -329,7 +329,7 @@ public:
     }
 
     // Stored value without the view factor, as TriangularMatrix<T>::get.
-    PYCAUSET_DOOR(element) T get(uint64_t i, uint64_t j) const {
+    PYCAUSET_DOOR(element) T get(uint64_t i, uint64_t j, key::Element = PYCAUSET_CALLER_ELEMENT) const {
         if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
         if (is_transposed()) {
             if (has_diagonal_ ? i < j : i <= j) return T(0);
@@ -341,7 +341,7 @@ public:
         return cell(i, j);
     }
 
-    PYCAUSET_DOOR(element) void set(uint64_t i, uint64_t j, T value) {
+    PYCAUSET_DOOR(element) void set(uint64_t i, uint64_t j, T value, key::Element = PYCAUSET_CALLER_ELEMENT) {
         if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
         materialize_in_place();
         if (is_transposed()) std::swap(i, j);  // the stored upper triangle (it checks the region)

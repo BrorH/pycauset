@@ -52,14 +52,14 @@ public:
     }
 
     // Set bit at (i, j); only stored positions (j > i, or j >= i with a diagonal).
-    PYCAUSET_DOOR(element) void set(uint64_t i, uint64_t j, bool value);
+    PYCAUSET_DOOR(element) void set(uint64_t i, uint64_t j, bool value, key::Element = PYCAUSET_CALLER_ELEMENT);
     // set() for every target, all or nothing: every position and value checked before the first
     // write (a set bit outside the triangle throws set's error), the storage made unique once.
     // Value k is values[k * step] (step 0: one for all).
     PYCAUSET_DOOR(element) void set_many(const Targets& targets, const bool* values, size_t step);
 
     // Get bit at (i, j); 0 outside the stored triangle.
-    PYCAUSET_DOOR(element) bool get(uint64_t i, uint64_t j) const;
+    PYCAUSET_DOOR(element) bool get(uint64_t i, uint64_t j, key::Element = PYCAUSET_CALLER_ELEMENT) const;
     
     // Generic accessor
     PYCAUSET_DOOR(element) double element_as_double(uint64_t i, uint64_t j) const override;

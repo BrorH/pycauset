@@ -110,7 +110,7 @@ public:
         set_conjugated(is_conjugated);
     }
 
-    PYCAUSET_DOOR(element) void set(uint64_t i, uint64_t j, T value) {
+    PYCAUSET_DOOR(element) void set(uint64_t i, uint64_t j, T value, key::Element = PYCAUSET_CALLER_ELEMENT) {
         if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
         const uint64_t storage_cols = base_cols();
         const uint64_t storage_row = row_offset() + (is_transposed() ? j : i);
@@ -124,7 +124,7 @@ public:
         set(i, j, static_cast<T>(value));
     }
 
-    PYCAUSET_DOOR(element) T get(uint64_t i, uint64_t j) const {
+    PYCAUSET_DOOR(element) T get(uint64_t i, uint64_t j, key::Element = PYCAUSET_CALLER_ELEMENT) const {
         if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
         const uint64_t storage_cols = base_cols();
         const uint64_t storage_row = row_offset() + (is_transposed() ? j : i);

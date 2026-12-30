@@ -61,7 +61,7 @@ public:
     DiagonalMatrix(uint64_t n, std::shared_ptr<MemoryMapper> mapper)
         : DiagonalMatrixBase(n, std::move(mapper), pycauset::Structure::DIAGONAL, MatrixTraits<T>::data_type) {}
 
-    PYCAUSET_DOOR(element) void set(uint64_t i, uint64_t j, T value) {
+    PYCAUSET_DOOR(element) void set(uint64_t i, uint64_t j, T value, key::Element = PYCAUSET_CALLER_ELEMENT) {
         ensure_unique();
         if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
         if (i != j) {
@@ -76,7 +76,7 @@ public:
         return data()[i];
     }
 
-    PYCAUSET_DOOR(element) T get(uint64_t i, uint64_t j) const {
+    PYCAUSET_DOOR(element) T get(uint64_t i, uint64_t j, key::Element = PYCAUSET_CALLER_ELEMENT) const {
         if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
         if (i != j) return T(0);
         return data(PYCAUSET_READ)[i];

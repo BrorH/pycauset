@@ -25,3 +25,10 @@ struct LockedPool {
 // Takes the scratch key and a raw block with it.
 #define PYCAUSET_PLANTED_POOL_TAKE \
     void* planted_take() { return LockedPool::take(PYCAUSET_SCRATCH); }
+// A door that takes the element key as the accessors do: its default argument, the place of the call.
+struct LockedElement {
+    double get(pycauset::key::Element = PYCAUSET_CALLER_ELEMENT) const { return 0.0; }
+};
+// Reads one value.
+#define PYCAUSET_PLANTED_ELEMENT_GET \
+    double planted_get(const LockedElement& m) { return m.get(); }

@@ -149,7 +149,7 @@ public:
         if (i == j) check_diagonal(value);
     }
 
-    PYCAUSET_DOOR(element) void set(uint64_t i, uint64_t j, T value) { set_many(Targets{{&i, 1}, {&j, 1}}, &value, 0); }
+    PYCAUSET_DOOR(element) void set(uint64_t i, uint64_t j, T value, key::Element = PYCAUSET_CALLER_ELEMENT) { set_many(Targets{{&i, 1}, {&j, 1}}, &value, 0); }
 
     // set() for n elements, all or nothing: every position and value is checked before the
     // first write, and the storage is made unique once (a block write). Value k is
@@ -173,7 +173,7 @@ public:
         });
     }
 
-    PYCAUSET_DOOR(element) T get(uint64_t i, uint64_t j) const {
+    PYCAUSET_DOOR(element) T get(uint64_t i, uint64_t j, key::Element = PYCAUSET_CALLER_ELEMENT) const {
         if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
         const bool lower = i > j;
         if (lower) std::swap(i, j);

@@ -106,6 +106,18 @@ keyless pointer no longer exists.
 so a kernel holding a layout reaches the bytes without the key (`read.values` stays open). The
 layout goes behind the key when the value reader is its only holder (ONE_READ_PATH.md phase C).
 
+*The element key (built, 2026-12-29).* `key::Element` is on the accessors of one value: `get` and
+`set` of every storage class, `get_element_as_double`, `get_element_as_complex` and
+`set_element_as_double`. A kernel that asks for one value a call is right and slow, on every large
+operand, and nothing showed it. The key is the accessor's last parameter and has a default,
+`PYCAUSET_CALLER_ELEMENT`, the place of the call: a call is written as before, and one in a file
+that is not on the list does not compile, whether it is written directly, in a template or in a
+lambda. (GCC names the calling function, not the line; `tools/check_doors.py` names both.) The key is
+empty and checked while compiling. The storage classes and the C++ tests hold it; the
+legacy list (`core/LegacyElementGrants.inc`) has 22 files. A bit of words the caller already holds
+(`bit_at`, `set_bit`) and a relation's pair test (`pair`) take no key and stay counted (§2.6).
+Planted: `element_outside_grant`, the pair `root/src/{matrix,math}/…_element`.
+
 ### 2.3 Working memory (the plan's claim): the scratch key, phase 1c
 
 Two halves: the pool's raw blocks are locked at compile time, and the charged form is held to the

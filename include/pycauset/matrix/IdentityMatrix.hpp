@@ -80,11 +80,11 @@ public:
                      pycauset::Structure::IDENTITY,
                      MatrixTraits<T>::data_type) {}
 
-    PYCAUSET_DOOR(element) void set(uint64_t /*i*/, uint64_t /*j*/, T /*value*/) {
+    PYCAUSET_DOOR(element) void set(uint64_t /*i*/, uint64_t /*j*/, T /*value*/, key::Element = PYCAUSET_CALLER_ELEMENT) {
         throw std::runtime_error("Cannot modify IdentityMatrix elements");
     }
 
-    PYCAUSET_DOOR(element) T get(uint64_t i, uint64_t j) const {
+    PYCAUSET_DOOR(element) T get(uint64_t i, uint64_t j, key::Element = PYCAUSET_CALLER_ELEMENT) const {
         if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
         if (i == j) return static_cast<T>(1);
         return static_cast<T>(0);

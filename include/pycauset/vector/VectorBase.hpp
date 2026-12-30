@@ -54,11 +54,11 @@ public:
     }
 
     // Generic per-element access; see MatrixBase (counted wrappers over element_* virtuals).
-    PYCAUSET_DOOR(element) double get_element_as_double(uint64_t i) const {
+    PYCAUSET_DOOR(element) double get_element_as_double(uint64_t i, key::Element = PYCAUSET_CALLER_ELEMENT) const {
         access_counter::hit();
         return element_as_double(i);
     }
-    PYCAUSET_DOOR(element) std::complex<double> get_element_as_complex(uint64_t i) const {
+    PYCAUSET_DOOR(element) std::complex<double> get_element_as_complex(uint64_t i, key::Element = PYCAUSET_CALLER_ELEMENT) const {
         access_counter::hit();
         return element_as_complex(i);
     }

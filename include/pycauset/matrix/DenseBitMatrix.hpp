@@ -45,10 +45,10 @@ public:
     DenseMatrix(uint64_t rows, uint64_t cols, std::shared_ptr<MemoryMapper> mapper);
 
     // Set bit at (i, j).
-    PYCAUSET_DOOR(element) void set(uint64_t i, uint64_t j, bool value);
+    PYCAUSET_DOOR(element) void set(uint64_t i, uint64_t j, bool value, key::Element = PYCAUSET_CALLER_ELEMENT);
 
     // Get bit at (i, j).
-    PYCAUSET_DOOR(element) bool get(uint64_t i, uint64_t j) const;
+    PYCAUSET_DOOR(element) bool get(uint64_t i, uint64_t j, key::Element = PYCAUSET_CALLER_ELEMENT) const;
     
     // Generic accessor
     PYCAUSET_DOOR(element) double element_as_double(uint64_t i, uint64_t j) const override;

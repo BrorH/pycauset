@@ -88,15 +88,15 @@ public:
     // Generic per-element access (logical coordinates, view metadata applied). Non-virtual
     // wrappers count calls (access_counter, debug only) and dispatch to the element_* virtuals
     // that each storage class implements. Kernels should not loop over these.
-    PYCAUSET_DOOR(element) double get_element_as_double(uint64_t i, uint64_t j) const {
+    PYCAUSET_DOOR(element) double get_element_as_double(uint64_t i, uint64_t j, key::Element = PYCAUSET_CALLER_ELEMENT) const {
         access_counter::hit();
         return element_as_double(i, j);
     }
-    PYCAUSET_DOOR(element) std::complex<double> get_element_as_complex(uint64_t i, uint64_t j) const {
+    PYCAUSET_DOOR(element) std::complex<double> get_element_as_complex(uint64_t i, uint64_t j, key::Element = PYCAUSET_CALLER_ELEMENT) const {
         access_counter::hit();
         return element_as_complex(i, j);
     }
-    PYCAUSET_DOOR(element) void set_element_as_double(uint64_t i, uint64_t j, double value) {
+    PYCAUSET_DOOR(element) void set_element_as_double(uint64_t i, uint64_t j, double value, key::Element = PYCAUSET_CALLER_ELEMENT) {
         access_counter::hit();
         set_element_double(i, j, value);
     }
