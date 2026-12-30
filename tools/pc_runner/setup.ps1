@@ -22,6 +22,15 @@ function Expand-Download([string]$Url, [string]$Sha256, [string]$To) {
     Remove-Item $zip
 }
 
+function Grant([string]$Path, [string[]]$Rights) {
+    icacls $Path @Rights | Out-Null
+    if ($LASTEXITCODE) { throw "the rights of $Path could not be set" }
+}
+
+# Run again: the runner stops first, and stays registered.
+if (Get-ScheduledTask 'PyCauset CI' -ErrorAction SilentlyContinue) { Stop-ScheduledTask 'PyCauset CI' }
+Get-Process Runner.Worker, Runner.Listener -ErrorAction SilentlyContinue | Stop-Process -Force
+
 $bytes = New-Object byte[] 24
 [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
 $password = [Convert]::ToBase64String($bytes) + 'aA1!'
@@ -33,6 +42,11 @@ $group = Get-LocalGroup -SID 'S-1-5-32-559'
 if (-not (Get-LocalGroupMember $group | Where-Object Name -like "*\$user")) { Add-LocalGroupMember $group $user }
 
 New-Item -ItemType Directory -Force $root, "$root\runner", "$root\hold", "$root\bin" | Out-Null
+# Locked before anything is put there: nothing under $root is writable by other accounts. The job's
+# account writes the runner's folder only, and never the hook, the agent, or the file that names the hook.
+Grant $root '/inheritance:r', '/grant:r', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F', "${user}:(OI)(CI)RX"
+Grant $root '/grant', "${env:USERNAME}:RX"
+Grant "$root\hold" '/grant', "${env:USERNAME}:(OI)(CI)M"
 Copy-Item "$PSScriptRoot\agent.ps1", "$PSScriptRoot\only_ours.ps1" "$root\bin"
 Expand-Download 'https://github.com/actions/runner/releases/download/v2.338.2/actions-runner-win-x64-2.338.2.zip' `
     'a1f17aa987fc8158bc7521d284912267a0d01b7c2c4684b33c86783b5e8221cc' "$root\runner"
@@ -41,19 +55,19 @@ Expand-Download 'https://www.nuget.org/api/v2/package/python/3.12.10' `
 # (The policy line: a new account may run no script at all, the hook and the jobs' steps included.)
 Set-Content "$root\runner\.env" "ACTIONS_RUNNER_HOOK_JOB_STARTED=$root\bin\only_ours.ps1", "PC_PYTHON=$root\python\tools\python.exe", 'PSExecutionPolicyPreference=RemoteSigned'
 Push-Location "$root\runner"
-& .\config.cmd --unattended --replace --url https://github.com/BrorH/pycauset --token $Token --name bror-pc --labels pycauset-pc
-if ($LASTEXITCODE) { throw 'the runner could not be registered' }
+if (-not (Test-Path .runner)) {
+    & .\config.cmd --unattended --replace --url https://github.com/BrorH/pycauset --token $Token --name bror-pc --labels pycauset-pc
+    if ($LASTEXITCODE) { throw 'the runner could not be registered' }
+}
 Pop-Location
 
-# Nothing under $root is writable by other accounts; the job's account writes the runner's folder
-# only, and never the hook, the agent, or the file that names the hook.
-icacls $root /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' "${user}:(OI)(CI)RX" | Out-Null
-icacls "$root\hold" /grant "${env:USERNAME}:(OI)(CI)M" | Out-Null
-icacls $root /grant "${env:USERNAME}:RX" | Out-Null
-icacls "$root\runner" /grant "${user}:(OI)(CI)M" | Out-Null
-icacls "$root\runner\.env" /inheritance:r /grant:r '*S-1-5-32-544:F' "${user}:R" | Out-Null
+Grant "$root\runner" '/grant', "${user}:(OI)(CI)M"
+Grant "$root\runner\.env" '/inheritance:r', '/grant:r', '*S-1-5-32-544:F', "${user}:R"
 
 $run = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File $root\bin\agent.ps1"
 $keep = New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -RestartCount 99 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 Register-ScheduledTask -Force 'PyCauset CI' -Action $run -Trigger (New-ScheduledTaskTrigger -AtStartup) -Settings $keep -User $user -Password $password | Out-Null
 Start-ScheduledTask 'PyCauset CI'
+Start-Sleep 5
+if ((Get-ScheduledTask 'PyCauset CI').State -ne 'Running') { throw 'the scheduled task did not start (may the account log on as a batch job?)' }
+Write-Host 'Done. The runner goes online once the PC has been quiet for three minutes.'
