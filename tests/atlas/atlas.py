@@ -322,7 +322,7 @@ def _svals(x):
 # the principal branch is the one PyCauset's real-axis rule takes).
 try:
     import scipy.linalg as _scipy_linalg
-except ImportError:  # pragma: no cover (the CI image has no SciPy)
+except ImportError:  # pragma: no cover (an environment without the `test` extra)
     _scipy_linalg = None
 
 
