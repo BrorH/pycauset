@@ -159,7 +159,8 @@ def test_exact_64_bit_results_of_structured_operands(op, kind):
 
 @pytest.mark.parametrize("cls", ["diagonal", "triangular"])
 def test_a_1x1_packed_matrix_has_no_zero_to_ask_about(cls):
-    """0 - k decides the class of D - k off the diagonal; a 1 x 1 D has nothing there, and 0 - (2**63 + 5) fits no type."""
+    """0 - k decides the class of D - k off the diagonal: a 1 x 1 D has nothing there, and 0 - (2**63 + 5) fits no
+    type."""
     D = pc._native._pack_as(pc.matrix(np.array([[2**63 + 10]], dtype="uint64")), cls, True)
     K = pc.matrix(np.array([[2**63 + 5]], dtype="uint64"))
     assert int((D - K)[0, 0]) == 5
