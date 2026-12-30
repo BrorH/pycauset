@@ -1001,7 +1001,7 @@ void elements(const Step& step, const std::array<const MatrixBase*, N>& in, Matr
         const bool tri = st == Structure::TRIANGULAR;
         const uint64_t stride = dense ? cls::expect<DenseMatrix<bool>>(out).stride_bytes() / 8 : 0;
         std::array<typename values::Reader<C>::BitStorage, N> store{};
-        std::array<const uint64_t*, 3> w{};
+        std::array<const uint64_t*, N> stored_words{};
         std::array<size_t, N> at{};
         size_t bits = 0;
         bool fits = as_bits;
@@ -1009,8 +1009,8 @@ void elements(const Step& step, const std::array<const MatrixBase*, N>& in, Matr
             if (constant[q]) continue;
             if (S[q].bits) store[q] = S[q].r.bit_storage();
             const auto& s = store[q];
-            fits = bits < w.size() && s.words && s.triangle == tri && (tri ? s.has_diagonal == has_diagonal : s.stride == stride);
-            if (fits) w[bits] = s.words, at[bits++] = q;
+            fits = bits < 3 && s.words && s.triangle == tri && (tri ? s.has_diagonal == has_diagonal : s.stride == stride);
+            if (fits) stored_words[q] = s.words, at[bits++] = q;
         }
         std::array<uint64_t, 8> t{};
         for (size_t m = 0; fits && m < size_t{1} << bits; ++m) {
@@ -1021,10 +1021,11 @@ void elements(const Step& step, const std::array<const MatrixBase*, N>& in, Matr
         if (fits && bits && !t[0]) {
             const uint64_t total = tri ? out.require_mapper()->get_data_size() / 8 : rows * stride;
             constexpr uint64_t kWords = uint64_t{1} << 13;
-            ParallelFor(0, (total + kWords - 1) / kWords, [&](size_t part) {
-                const uint64_t k0 = part * kWords, k1 = std::min(total, k0 + kWords);
+            map::flat_walk<uint64_t, N>(total, kWords, stored_words, in, [&](size_t, uint64_t k0, uint64_t k1, const std::array<const uint64_t*, N>& x) {
+                std::array<const uint64_t*, 3> w{};
+                for (size_t b = 0; b < bits; ++b) w[b] = x[at[b]];
                 uint64_t* o = words.flat(k0, k1 - k0);
-                pick_bits(bits, o, 0, 64 * (k1 - k0), w, {64 * k0, 64 * k0, 64 * k0}, t.data());
+                pick_bits(bits, o, 0, 64 * (k1 - k0), w, {0, 0, 0}, t.data());
                 words.put_flat(o, k0, k1 - k0);
             });
             stored.finish();

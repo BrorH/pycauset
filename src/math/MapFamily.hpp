@@ -73,7 +73,8 @@ void flat_walk(uint64_t total, uint64_t block, const std::array<const C*, N>& fl
     std::vector<io::StoredRows> walk;
     std::array<size_t, N> slot{};
     bool split = false;
-    for (size_t q = 0; q < N; ++q) split = split || (route[q] = io::explicit_route(m[q], flat[q])).has_value();
+    for (size_t q = 0; q < N; ++q)  // (every operand's route is asked for, whatever the others')
+        if ((route[q] = io::explicit_route(m[q], flat[q]))) split = true;
     const io::Pieces pieces = flat_pieces(total, block, sizeof(C), split);
     walk.reserve(N);
     for (size_t q = 0; q < N; ++q) {

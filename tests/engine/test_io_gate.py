@@ -73,3 +73,16 @@ def test_one_read_one_write_passes(checking):
         m = L.measure(lambda: pc.exp(x), op0=x)  # dense plain: the flat walk, on the explicit route
     assert not [b for b in L.breaches() if b.startswith("io check")], str(m)
     assert not IO.judge(_Cell(), m), str(m)
+
+
+@pytest.mark.parametrize("op, dtype", [(pc.maximum, np.float64), (pc.logical_and, np.bool_), (pc.where, np.bool_)])
+def test_every_operand_of_a_flat_walk_is_read_through_the_source(checking, op, dtype):
+    """Each of the operands, not the first alone (the walk stopped asking for routes at the first file it
+    met), and bit operands word by word (they were read through the mapping)."""
+    n = 512 if dtype == np.float64 else 4096  # 2 MiB each
+    rng = np.random.default_rng(4)
+    with A.past_memory():
+        x = [pc.matrix((rng.random((n, n)) < 0.5).astype(dtype)) for _ in range(3 if op is pc.where else 2)]
+        L.breaches()
+        m = L.measure(lambda: pc._native.materialize(op(*x)), **{f"op{q}": v for q, v in enumerate(x)})
+    assert not IO.judge(_Cell(), m), str(m)
