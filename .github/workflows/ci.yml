@@ -340,6 +340,10 @@ jobs:
       SKBUILD_BUILD_DIR: build/ci
       CCACHE_BASEDIR: ${{ github.workspace }}
       CCACHE_NOHASHDIR: "true"
+      # The compiler by one name: the wheel's build tool otherwise takes Python's (g++) and plain CMake c++,
+      # which are two compilers to the cache.
+      CC: gcc
+      CXX: g++
       # By what the compiler is, not its date: two machines may run different images.
       CCACHE_COMPILERCHECK: content
       # What the machines of `linux-share` hand over, beside the cache of earlier runs.
