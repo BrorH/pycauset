@@ -148,9 +148,12 @@ nested in generic lambdas must not use their type aliases (`T`, `using U = ...`)
 or arithmetic: MSVC resolves them from another instantiation (a compile error, or wrong values:
 session 11; an internal compiler error, C1001, in the VS 18 compilers). Take `auto` parameters, or
 move the work into a function template.
+The element type of a visited class is `cls::element_t<decltype(typed)>` (ClassQuestions.hpp), never
+`decltype(typed.get(0, 0))`: VS 2022 fails on the element key's default argument there.
 CI's Windows runner compiles with VS 18 (MSVC 14.5x), newer than the VS 2022 build above: after a
 change to a kernel header, compile with it too where it is installed (its `vcvars64.bat`, then the
 same two cmake commands into `build/win_msvc18`; nothing is copied from there).
+The batch run compiles the engine with VS 2022 (batch-bench.yml, the job `vs2022`); a PR's checks do not.
 MSVC has no `flatten` / `always_inline`: a per-element helper a loop relies on being inlined must
 say so (`PYCAUSET_SCALAR_INLINE`, `PYCAUSET_VIEW_INLINE`) or the loop must call the span form
 (`view_values`); float `min` / `max` reductions and `omp simd` float reductions stay scalar there.

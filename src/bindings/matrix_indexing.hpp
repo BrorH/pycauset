@@ -12,6 +12,7 @@
 #include "bindings_common.hpp"
 #include "element_conversion.hpp"
 #include "numpy_import.hpp"
+#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/Doors.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 
@@ -59,15 +60,12 @@ py::object matrixbase_getitem_dispatch(const MatrixBase& mat, const py::object& 
 py::object matrixbase_getitem_parsed(const MatrixBase& mat, const ParsedIndex& parsed);  // (a key already read)
 void matrixbase_setitem_dispatch(MatrixBase& mat, const py::object& key, const py::object& value);
 
-template <typename M>
-using element_of_t = std::decay_t<decltype(std::declval<const M&>().get(uint64_t{0}, uint64_t{0}))>;
-
 // Python value -> element type, NumPy assignment semantics: integers must fit (OverflowError
 // otherwise, as NumPy 2); floats assigned to integer dtypes truncate toward zero; complex
 // values can't go into real dtypes.
 template <typename M>
-element_of_t<M> element_from_py(const py::object& value) {
-    return pycauset_bindings::py_to_element<element_of_t<M>>(value);
+pycauset::cls::element_t<M> element_from_py(const py::object& value) {
+    return pycauset_bindings::py_to_element<pycauset::cls::element_t<M>>(value);
 }
 
 }  // namespace pycauset_bindings::indexing

@@ -1564,7 +1564,7 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
                 const DiagBounds bounds{r == DataType::UINT64, lim.lo, lim.hi};  // ({0, 0} when r is no integer dtype)
                 bool ok = true;
                 visit_matrix(*res, [&](auto& typed) {
-                    using E = std::decay_t<decltype(typed.get(0, 0))>;
+                    using E = cls::element_t<decltype(typed)>;
                     if constexpr (requires { typed.set(uint64_t{0}, uint64_t{0}, E{}); }) {
                         for (uint64_t i0 = 0; i0 < m; i0 += block) {
                             const uint64_t i1 = std::min(m, i0 + block);

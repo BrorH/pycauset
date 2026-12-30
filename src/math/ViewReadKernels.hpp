@@ -52,7 +52,7 @@ void fill_rows(const Src& m, const MatrixBase& a, bool anti, uint64_t i0, uint64
     const std::complex<double> s = a.get_scalar();
     const bool conj = a.is_conjugated();
     const uint64_t w = c1 - c0;
-    using In = std::decay_t<decltype(m.get(0, 0))>;
+    using In = cls::element_t<Src>;
     if constexpr (has_raw_rows_v<In, Src>) {
         // A few long rows (a vector is one row, Adding Operations §7): the stored values in one
         // read, then the view rule over 16K-element spans in parallel. Tiles of rows ran a 2^20
@@ -149,7 +149,7 @@ template <typename W, typename Src>
 void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_t c0, uint64_t n, W* dst) {
     const std::complex<double> s = a.get_scalar();
     const bool conj = a.is_conjugated(), anti = a.get_structure() == Structure::ANTISYMMETRIC;
-    using In = std::decay_t<decltype(typed.get(0, 0))>;
+    using In = cls::element_t<Src>;
     // A plain view of real or complex storage is the value itself (the view rule's complex
     // product per element was most of a trace's time). Other views gather the stored values and
     // apply the rule over the span (logical_span, the rule inlined there: called per element it
@@ -358,7 +358,7 @@ template <typename W, typename Src>
 void patch_structural_diagonal(const Src& m, const MatrixBase& a, uint64_t r0, uint64_t c0, uint64_t n, W* dst) {
     if (r0 == c0) patch_hermitian<W>(m, a, dst, n, 1);  // the main diagonal
     const std::complex<double> s = a.get_scalar();
-    using In = std::decay_t<decltype(m.get(0, 0))>;
+    using In = cls::element_t<Src>;
     if (!view_changes_zero<In>(s, a.is_conjugated())) return;
     constexpr bool kTri = cls::kind_v<Src> == cls::Kind::Triangle || cls::kind_v<Src> == cls::Kind::TriangleBits ||
                          cls::kind_v<Src> == cls::Kind::BitScaled;

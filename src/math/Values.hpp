@@ -177,7 +177,7 @@ PYCAUSET_SPAN_FLATTEN inline void logical_span(const In* __restrict src, int64_t
 // that number's real part (a skew-Hermitian diagonal's is 0 under any real factor: inf * S).
 template <typename C, typename Src>
 void patch_hermitian(const Src& m, const MatrixBase& a, C* dst, uint64_t n, uint64_t stride) {
-    using In = std::decay_t<decltype(m.get(0, 0))>;
+    using In = cls::element_t<Src>;
     if constexpr (std::is_same_v<Src, SymmetricMatrix<In>> &&
                   (is_complex_v<C> || (is_complex_element_v<In> && std::is_floating_point_v<C>))) {
         const Structure k = m.kind();
@@ -200,7 +200,7 @@ void patch_structural(const Src& m, const MatrixBase& a, uint64_t i0, uint64_t i
     const uint64_t w = j1 - j0;
     for (uint64_t i = std::max(i0, j0); i < std::min(i1, j1); ++i) patch_hermitian<C>(m, a, dst + (i - i0) * w + (i - j0), 1, 1);
     const std::complex<double> s = a.get_scalar();
-    using In = std::decay_t<decltype(m.get(0, 0))>;
+    using In = cls::element_t<Src>;
     if (!view_changes_zero<In>(s, a.is_conjugated())) return;
     constexpr bool kTri = std::is_same_v<Src, TriangularMatrix<In>> || std::is_same_v<Src, BitScaledMatrix<In>>;
     constexpr bool kDiag = std::is_same_v<Src, DiagonalMatrix<In>> || std::is_same_v<Src, IdentityMatrix<In>>;
@@ -237,7 +237,7 @@ void read_rows_into(const Src& m, const MatrixBase& a, std::complex<double> s, b
                     uint64_t j0, uint64_t j1, C* dst) {
     const bool anti = a.get_structure() == Structure::ANTISYMMETRIC;
     const uint64_t w = j1 - j0;
-    using In = std::decay_t<decltype(m.get(0, 0))>;
+    using In = cls::element_t<Src>;
     static_assert(has_raw_rows_v<In, Src>, "every class with a typed read has a bulk reader (RawRows.hpp)");
     // Stored in C with no view: straight into dst (a copy through scratch was a third of a
     // scaled causal matrix's (2.5 * C) + 1).
@@ -547,7 +547,7 @@ private:
         typed_ = &typed;
         fn_ = &Reader::read_typed<Src>;
         raw_fn_ = &Reader::raw_typed<Src>;
-        using In = std::decay_t<decltype(typed.get(0, 0))>;
+        using In = cls::element_t<Src>;
         cheap_ = (std::is_same_v<Src, DenseMatrix<In>> || std::is_same_v<Src, DenseVector<In>>) && !std::is_same_v<In, bool>;
         constexpr bool kStoredRows = (std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>) ||
                                      (std::is_same_v<Src, TriangularMatrix<In>> && !std::is_same_v<In, bool>) ||
@@ -851,7 +851,7 @@ private:
     template <typename Src>
     static const C* read_typed(const Reader& r, uint64_t i, uint64_t j0, uint64_t j1, C* buf) {
         const Src& m = *static_cast<const Src*>(r.typed_);
-        using In = std::decay_t<decltype(m.get(0, 0))>;
+        using In = cls::element_t<Src>;
         int64_t stride = 1;
         if (const In* p = r.template stored<Src, In>(m, i, j0, j1, stride)) {
             // The antisymmetric diagonal reads 0 and the Hermitian one is real: the stored value
@@ -888,7 +888,7 @@ private:
         if (i >= j0 && i < j1 && is_symmetric_family(st) && st != Structure::SYMMETRIC) return nullptr;
         const Src& m = *static_cast<const Src*>(r.typed_);
         int64_t stride = 1;
-        const void* p = r.template stored<Src, std::decay_t<decltype(m.get(0, 0))>>(m, i, j0, j1, stride);
+        const void* p = r.template stored<Src, cls::element_t<Src>>(m, i, j0, j1, stride);
         return stride == 1 ? p : nullptr;
     }
 

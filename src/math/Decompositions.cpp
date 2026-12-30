@@ -756,7 +756,7 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a);
 // Entry (i, j) of a matrix in a LAPACK dtype from a complex value (its real part for a real one).
 PYCAUSET_DOOR(element) static void set_complex(MatrixBase& m, uint64_t i, uint64_t j, std::complex<double> z) {
     visit_matrix(m, [&](auto& typed) {
-        using E = std::decay_t<decltype(typed.get(0, 0))>;
+        using E = cls::element_t<decltype(typed)>;
         if constexpr (rules::is_blas_v<E>) typed.set(i, j, rules::Rules<E>::from_complex(z));
         else throw std::logic_error("set_complex: the matrix is not in a LAPACK dtype");
     });
@@ -879,7 +879,7 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
     const bool skew = rs == Structure::ANTISYMMETRIC || rs == Structure::SKEW_HERMITIAN;
     const bool herm = rs == Structure::HERMITIAN || rs == Structure::SKEW_HERMITIAN;
     visit_matrix(*x, [&](auto& typed) {
-        using E = std::decay_t<decltype(typed.get(0, 0))>;
+        using E = cls::element_t<decltype(typed)>;
         if constexpr (requires { typed.data(PYCAUSET_RAW); } && rules::is_blas_v<E>) class_mean<E>(typed.data(PYCAUSET_RAW), n, skew, herm);
         else throw std::logic_error("inv: the solve is not a dense matrix in a LAPACK dtype");
     });
