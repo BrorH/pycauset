@@ -44,7 +44,8 @@ std::string PersistentObject::get_backing_file() const {
 }
 
 bool PersistentObject::is_file_backed() const {
-    const std::string f = get_backing_file();
+    if (!mapper_) return false;
+    const std::string& f = mapper_->get_filename();  // (no copy: every call asks)
     return !f.empty() && f != ":memory:";
 }
 

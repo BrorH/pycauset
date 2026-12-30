@@ -246,21 +246,43 @@ PYCAUSET_SCALAR_INLINE uint64_t pick_word(const uint64_t* x, const uint64_t* t) 
         return lo ^ ((lo ^ hi) & x[0]);
     }
 }
-template <size_t B, unsigned Shifts, size_t... Q>
-void words_loop(uint64_t* __restrict o, uint64_t words, const std::array<WordsAt, B>& a, const uint64_t* t, std::index_sequence<Q...>) {
-    const std::array<WordsAt, B> w = a;
-    std::array<uint64_t, size_t{1} << B> m;
-    std::copy(t, t + m.size(), m.begin());
-    for (uint64_t q = 0; q < words; ++q) {
-        const uint64_t x[B] = {word_at<((Shifts >> Q) & 1u) != 0>(w[Q], q)...};
-        o[q] = pick_word<B>(x, m.data());
+// (Words and masks in named locals, not arrays: with arrays A & B of two 1,000 x 1,000 bool matrices took 24 us on
+// Windows, 16 as before.)
+template <size_t B, unsigned Shifts>
+void words_loop(uint64_t* __restrict o, uint64_t words, const std::array<WordsAt, B>& a, const uint64_t* t) {
+    static_assert(B >= 1 && B <= 3);
+    constexpr bool S0 = (Shifts & 1u) != 0, S1 = (Shifts & 2u) != 0, S2 = (Shifts & 4u) != 0;
+    const uint64_t t0 = t[0], d0 = t[0] ^ t[1];  // (dk: what the last operand's bit changes)
+    const WordsAt w0 = a[0];
+    if constexpr (B == 1) {
+        for (uint64_t q = 0; q < words; ++q) {
+            const uint64_t x = word_at<S0>(w0, q);
+            o[q] = t0 ^ (d0 & x);
+        }
+    } else if constexpr (B == 2) {
+        const uint64_t t2 = t[2], d2 = t[2] ^ t[3];
+        const WordsAt w1 = a[1];
+        for (uint64_t q = 0; q < words; ++q) {
+            const uint64_t x = word_at<S0>(w0, q), y = word_at<S1>(w1, q);
+            const uint64_t lo = t0 ^ (d0 & y), hi = t2 ^ (d2 & y);
+            o[q] = lo ^ ((lo ^ hi) & x);
+        }
+    } else {
+        const WordsAt w1 = a[1], w2 = a[2];
+        const uint64_t t2 = t[2], d2 = t[2] ^ t[3], t4 = t[4], d4 = t[4] ^ t[5], t6 = t[6], d6 = t[6] ^ t[7];
+        for (uint64_t q = 0; q < words; ++q) {
+            const uint64_t x = word_at<S0>(w0, q), y = word_at<S1>(w1, q), z = word_at<S2>(w2, q);
+            const uint64_t v0 = t0 ^ (d0 & z), v2 = t2 ^ (d2 & z), v4 = t4 ^ (d4 & z), v6 = t6 ^ (d6 & z);
+            const uint64_t lo = v0 ^ ((v0 ^ v2) & y), hi = v4 ^ ((v4 ^ v6) & y);
+            o[q] = lo ^ ((lo ^ hi) & x);
+        }
     }
 }
 template <size_t B, unsigned Shifts = 0>
 void words_shifted(unsigned shifts, uint64_t* o, uint64_t words, const std::array<WordsAt, B>& a, const uint64_t* t) {
     if constexpr (Shifts + 1 < (1u << B))
         if (shifts != Shifts) return words_shifted<B, Shifts + 1>(shifts, o, words, a, t);
-    words_loop<B, Shifts>(o, words, a, t, std::make_index_sequence<B>{});
+    words_loop<B, Shifts>(o, words, a, t);
 }
 // Bits [b, b + len) of w from B operands' bits (words[q] from bit at[q]) and their results t.
 template <size_t B>

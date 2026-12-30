@@ -129,6 +129,10 @@ public:
     // open per worker (the slack it claims) and the queue's least two. What a call whose result
     // goes to a file holds beside its work (core::Plan).
     static uint64_t least_held(uint64_t bytes);
+    // The stripes a sink holds with room for them, for a result of `bytes` written in row bands: one
+    // open per worker, the full queue and the writers' own. All of it claimed from the memory budget
+    // by the sink itself; the plan's peak names it (core::Decision::writing).
+    static uint64_t most_held(uint64_t bytes);
     // `scattered`: choose_write_route's. `read_back`: the caller reads bytes it has put (read());
     // the stripes are then written through the file cache (Windows: the file's own handle, as a
     // spill), coherent with the mapping.

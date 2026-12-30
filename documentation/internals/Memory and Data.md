@@ -75,7 +75,9 @@ while its pages are not in memory: an inverse of a loaded 23 GB file on a 32 GB 
 plan are listed in [[internals/Architecture|the engine map]], "Known gaps". A RAM route whose result goes to a
 file also holds the file writer's least stripes (`RangeWriter::least_held`, one per worker and the
 queue's two) beside what it still holds while it writes (`Route::work_writing`; unset: its whole
-work): the plan checks both before it picks the route.
+work): the plan checks both before it picks the route. The peak a plan reports has the stripes
+the writer takes with room for them (`RangeWriter::most_held`: one per worker, a queue of 32 and 4 being
+written, claimed by the writer itself), for any result that goes to a file.
 
 While a plan lives, every storage created on its thread (`PersistentObject` construction, RAM or
 file) is charged to the outermost plan: drawn from its claim first (then placed in RAM), and, where
