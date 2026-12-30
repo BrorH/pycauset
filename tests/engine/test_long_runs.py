@@ -70,6 +70,34 @@ def test_ctrl_c_stops_a_long_product_and_the_engine_goes_on(threads):
     np.testing.assert_array_equal(np.asarray(pc.materialize(small @ small)), s @ s)
 
 
+@pytest.mark.timed
+def test_ctrl_c_stops_a_long_packed_read(tmp_path):
+    """A packed file read explicitly, an answer a row: two threads took all its parts from a counter of their own, and
+    the pool, which asks for Ctrl-C between its items, saw two items (5.2 GB, sum(axis=1): not stopped at all)."""
+    path = str(tmp_path / "t.pycauset")
+    pc.save(native._pack_as(pc.ones((14000, 14000)), "triangular", True), path)
+    T = pc.load(path)
+    mode = native._explicit_reads()
+    native._set_explicit_reads(2, 0)
+    try:
+        t0 = time.perf_counter()
+        pc.norm(T, 3, axis=1)
+        full = time.perf_counter() - t0
+        if full < 0.6:
+            pytest.skip(f"the norms took {full:.2f} s here: too quick to interrupt reliably")
+        timer = threading.Timer(0.1, _thread.interrupt_main)
+        timer.start()
+        t0 = time.perf_counter()
+        with pytest.raises(KeyboardInterrupt):
+            pc.norm(T, 3, axis=1)
+            time.sleep(1)  # (not stopped: the interrupt arrives here, past the limit below)
+        stopped = time.perf_counter() - t0
+        timer.cancel()
+    finally:
+        native._set_explicit_reads(*mode)
+    assert stopped < 0.8 * full, (stopped, full)
+
+
 def test_long_loops_report_progress(capsys):
     C = _long_causal(16000)
     previous = pc.set_progress(True)
