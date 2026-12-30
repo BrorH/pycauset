@@ -74,7 +74,7 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          run=true; engine=true; full=true; warm=false; atlas=true; linux=""; windows=""
+          run=true; engine=true; full=true; warm=false; atlas=true; linux=""; windows=""; compiles=false
           judged=true  # false: this run does not decide whether the PR's tests pass (the status `tests`)
           # WORKFLOW is the caller's name in a workflow_call: the batch's run is not a warm build.
           if [ "$EVENT" = push ] && [ "$REF" = refs/heads/r2 ] && [ "$WORKFLOW" = CI ]; then
@@ -96,6 +96,7 @@ jobs:
                   esac
                 done <<< "$files"
               fi
+              grep -qE '^(src|include|cmake)/|^(CMakeLists\.txt|pyproject\.toml)$' <<< "$files" && compiles=true
               # The tests these paths can affect (the whole suite, on both systems, with full-ci).
               if [ "$engine" = true ] && [ "$full" != true ] && [ -n "$files" ]; then
                 sel=$(printf '%s\n' "$files" | python3 tools/select_tests.py)
@@ -117,13 +118,14 @@ jobs:
             fi
           fi
           { echo "run=$run"; echo "engine=$engine"; echo "full=$full"; echo "warm=$warm"; echo "atlas=$atlas"; echo "judged=$judged"
-            echo "linux=$linux"; echo "windows=$windows"; } | tee -a "$GITHUB_OUTPUT"
+            echo "linux=$linux"; echo "windows=$windows"; echo "compiles=$compiles"; } | tee -a "$GITHUB_OUTPUT"
       # The maintainer's PC compiles for Windows four times faster than the hosted runner (8 minutes against
       # 35 on 2026-12-29). It does so for our own branches while its runner is online and idle
-      # (the job `pc-build`; tools/pc_runner/README.md). A failed question counts as "not free".
+      # (the job `pc-build`; tools/pc_runner/README.md), for a change to what is compiled: any other is
+      # in the compiler cache whole, about 2 minutes on GitHub's. A failed question counts as "not free".
       - id: pc
         if: >-
-          steps.s.outputs.engine == 'true' && github.event_name == 'pull_request'
+          steps.s.outputs.engine == 'true' && steps.s.outputs.compiles == 'true' && github.event_name == 'pull_request'
           && github.actor == 'BrorH' && github.event.pull_request.head.repo.full_name == github.repository
         env:
           GH_TOKEN: ${{ secrets.PC_RUNNER_READ }}  # (reads the runners' state, nothing else)

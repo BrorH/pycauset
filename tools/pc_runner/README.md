@@ -3,7 +3,8 @@
 The PC compiles the Windows build of a pull request when it is free, about four times faster than
 GitHub's runner. GitHub's Windows runner then tests that build, and so does the PC. Everything else stays on GitHub.
 
-- **How** (`ci.yml`): `scope` asks GitHub whether the runner `pycauset-pc` is online and idle. If so,
+- **How** (`ci.yml`): for a pull request that changes what is compiled (anything else is in GitHub's
+  compiler cache), `scope` asks GitHub whether the runner `pycauset-pc` is online and idle. If so,
   the job `pc-build` compiles there and the Windows test job waits for its wheel.
 - **When it does not deliver** (off, busy, a failed build, switched off half-way): the Windows test job
   compiles by itself, as without a PC. No check depends on the PC.
