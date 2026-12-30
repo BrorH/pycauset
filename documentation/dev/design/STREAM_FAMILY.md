@@ -65,7 +65,11 @@ name are made by the operation's entry (`Scans.cpp`).
 A path depends on the storage and the direction alone.
 
 - **Rows side by side in storage** are used where they lie, or converted a cache's worth at a time.
-- **Bulk rows** (the symmetric family, transposed operands): bands of a page of each stored row, by mirror tiles.
+- **Bulk rows** (the symmetric family, transposed operands): bands of a page of each stored row, by mirror tiles. In RAM
+  too: a matrix in memory can still be a mapped file or be pushed out by the system, and then each revisit of a page is a
+  disk read. To take back once a walk can be told its operand is guaranteed in memory (F5): tiles of a cache's size
+  revisit each page 7-22 times but are faster in RAM (4 threads: antisymmetric float64 cumsum along the rows 11.1 ms, not
+  16.8, at 4,000 and 161, not 209, at 12,000; int8 52, not 105, at 8,000; symmetric max 5.8, not 8.7, at 4,000).
 - **Short rows** of bits or of a window (at most 64 values): several rows gathered, then stepped.
 - **Any other row** is cut into spans of values, bits and constants.
 - **A row over 65,536 values**, along the rows or as one line, is read and written piece by piece; no whole row is held

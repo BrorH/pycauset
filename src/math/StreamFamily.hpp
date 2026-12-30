@@ -152,12 +152,13 @@ uint64_t band_rows(Rows by, uint64_t rows, uint64_t n, uint64_t most, uint64_t v
     return values::walk_tile(rows, std::clamp<uint64_t>(kBandBytes / (n * sizeof(C)), 1, std::max(most, values / n)));
 }
 
-// Rows of a tile of whole rows, tiles side by side: a band's; in memory, which has no pages to read once, about
-// a 64th of the work (`cost`: a row's) for a bulk read (its buffer stays in a cache; a page run's rows were 2-5x
-// slower) and for rows that cost less than their values (counted bits).
+// Rows of a tile of whole rows, tiles side by side: a band's for a file and for rows that cross the stored order
+// (a mirrored matrix's: every tile goes over the stored rows again, 7-22 reads of a page in cache-sized tiles, 1-5
+// in bands); else in memory about a 64th of the work (`cost`: a row's) for a bulk read (its buffer stays in a
+// cache; a page run's rows were 2-5x slower) and for rows that cost less than their values (counted bits).
 template <typename C>
 uint64_t tile_rows(const zip::Side<C>& S, Rows by, uint64_t rows, uint64_t n, uint64_t cost) {
-    if (S.r.in_file() || (by != Rows::Bulk && cost == n)) return band_rows<C>(by, rows, n, 32, kBlock);
+    if (S.r.in_file() || (by == Rows::Bulk ? S.r.tiles() : cost == n)) return band_rows<C>(by, rows, n, 32, kBlock);
     return std::clamp<uint64_t>(std::max(kBlock, rows * cost / 64) / cost, 1, std::max<uint64_t>(rows, 1));
 }
 

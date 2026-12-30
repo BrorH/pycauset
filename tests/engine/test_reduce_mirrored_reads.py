@@ -156,6 +156,21 @@ def test_antisymmetric_whole_reductions_read_the_stored_half_once(op):
     assert g["faults"] <= 1.1 * g["stored_pages"]
 
 
+# Whole rows in RAM keep a band's height where they cross the stored order (StreamFamily.hpp tile_rows): in tiles of a
+# cache's size every tile went over the stored rows again (7-22 reads of each page; 1-2.5 in bands).
+@pytest.mark.skipif(not nat._debug_read_gate_supported(), reason="Linux and Windows only")
+@pytest.mark.parametrize("kind", ["symmetric", "antisymmetric"])
+@pytest.mark.parametrize("op", ["max", "cumsum"])
+def test_rows_of_mirrored_storage_in_ram_are_read_in_bands(kind, op):
+    m, _ = _mirrored(kind)
+    nat._debug_read_gate_start([m], 1 / 8, 16)
+    try:
+        nat.materialize(getattr(pc, op)(m, axis=1))
+    finally:
+        g = nat._debug_read_gate_stop()
+    assert g["faults"] <= 4 * g["stored_pages"]
+
+
 # The symmetric family's line reductions from the order where they read the stored rows once
 # (StreamFamily.hpp kMirroredRows; counts from 3,000): the route the read gate's operands are too
 # small to take (its budget, tests/atlas/reads.py RULES).
