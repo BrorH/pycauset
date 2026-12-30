@@ -58,6 +58,7 @@ jobs:
       windows: ${{ steps.s.outputs.windows }}
       atlas: ${{ steps.s.outputs.atlas }}
       judged: ${{ steps.s.outputs.judged }}
+      windows_runner: ${{ steps.pc.outputs.runner || '"windows-latest"' }}
     steps:
       - uses: actions/checkout@v4  # tools/select_tests.py and the test tree it chooses from
       - id: s
@@ -117,6 +118,20 @@ jobs:
           fi
           { echo "run=$run"; echo "engine=$engine"; echo "full=$full"; echo "warm=$warm"; echo "atlas=$atlas"; echo "judged=$judged"
             echo "linux=$linux"; echo "windows=$windows"; } | tee -a "$GITHUB_OUTPUT"
+      # The maintainer's PC builds four times faster than the hosted Windows runner (8 minutes against 35 on
+      # 2026-12-29). It takes the Windows job of our own branches while its runner is online and idle
+      # (tools/pc_runner/README.md); anything else, a failed question included, goes to GitHub's. So does a
+      # re-run: that is the way out when the PC went off with a job.
+      - id: pc
+        if: >-
+          steps.s.outputs.engine == 'true' && github.event_name == 'pull_request' && github.run_attempt == 1
+          && github.actor == 'BrorH' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ secrets.PC_RUNNER_READ }}  # (reads the runners' state, nothing else)
+        run: |
+          free=$(gh api "repos/${{ github.repository }}/actions/runners" --jq \
+            '[.runners[] | select(.status == "online" and (.busy | not) and any(.labels[]; .name == "pycauset-pc"))] | length') || free=0
+          if [ "$free" -gt 0 ]; then echo 'runner=["self-hosted", "pycauset-pc"]'; else echo 'runner="windows-latest"'; fi | tee -a "$GITHUB_OUTPUT"
 
   lint:
     # The rule set in pyproject (pycodestyle E, pyflakes F, import order I with pycauset in
@@ -165,7 +180,7 @@ jobs:
     name: ${{ matrix.os }} · py${{ matrix.python-version }}
     needs: scope
     if: needs.scope.outputs.engine == 'true'
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'windows-latest' && fromJSON(needs.scope.outputs.windows_runner) || matrix.os }}
     # No macOS job: macOS is not supported in R1 (documentation/dev/R1.md section 8, 2026-12-05).
     strategy:
       fail-fast: false
@@ -179,8 +194,17 @@ jobs:
           fetch-depth: 0  # setuptools_scm needs full history + tags to detect the version
 
       - uses: actions/setup-python@v5
+        if: runner.environment == 'github-hosted'
         with:
           python-version: ${{ matrix.python-version }}
+
+      # The PC outlives the job: each one gets a Python environment of its own (and its compiler cache
+      # stays on its disk, SCCACHE_DIR, with nothing to restore).
+      - name: Python environment (the PC)
+        if: runner.environment == 'self-hosted'
+        run: |
+          py -${{ matrix.python-version }} -m venv --clear "$env:RUNNER_TEMP\venv"
+          "$env:RUNNER_TEMP\venv\Scripts" >> $env:GITHUB_PATH
 
       # Linux and Windows: a compiler cache, kept between runs (the build was 13 of the Linux
       # job's 17 minutes and 14 of the Windows job's 18; asan.yml has the reasons for the fixed
@@ -191,6 +215,7 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
 
       - name: Compiler cache
+        if: runner.environment == 'github-hosted'
         uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: test-${{ matrix.os }}
@@ -213,7 +238,7 @@ jobs:
           CMAKE_GENERATOR: Ninja
           # No translation unit needs more than ~2.4 GB to compile since the template-heavy units
           # were split (Build System.md): one per core (4 cores, 16 GB).
-          CMAKE_BUILD_PARALLEL_LEVEL: "4"
+          CMAKE_BUILD_PARALLEL_LEVEL: ${{ runner.environment == 'self-hosted' && '16' || '4' }}
           SKBUILD_BUILD_DIR: build/ci
           CCACHE_BASEDIR: ${{ github.workspace }}
           CCACHE_NOHASHDIR: "true"
@@ -262,7 +287,9 @@ jobs:
         # tmp_path_retention_policy=none: each test's tmp_path is deleted when the test ends, so
         # the end-of-session walk finds an almost empty directory (a failing test's files are not
         # kept on a runner anyway). --durations=30: the slowest tests, to make faster.
+        # On the PC under the machine guard: a test that misbehaves is paused before it freezes the desktop.
         run: >-
+          ${{ runner.environment == 'self-hosted' && 'python benchmarks/guard.py --' || '' }}
           python -m pytest -o pythonpath= -o faulthandler_timeout=240 -o tmp_path_retention_policy=none
           --durations=30 -q --tb=short -rfEs -m "not timed"
           ${{ runner.os == 'Windows' && needs.scope.outputs.windows || needs.scope.outputs.linux }}
