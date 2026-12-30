@@ -1576,7 +1576,8 @@ def test_a_ctrl_c_raised_inside_the_progress_lines_write_still_stops_the_call(mo
     """catalog 634: sys.stderr.write is Python code (pytest's capture), so a Ctrl-C pending when a
     progress line was written was raised inside the write, and PySys_WriteStderr dropped it: the
     call ran on to its end ("DID NOT RAISE" in the two tests above, under load). Here the write
-    itself presses Ctrl-C, which lands inside it every time."""
+    itself presses Ctrl-C, which lands inside it every time. The matrix grows until a line is written:
+    det of 3,000 ends in 0.1 s on a fast machine, before the first line, and nothing was pressed."""
     import _thread
 
     class Stderr:
@@ -1596,20 +1597,27 @@ def test_a_ctrl_c_raised_inside_the_progress_lines_write_still_stops_the_call(mo
             pass
 
     native = pc._native
-    a = pc.matrix(np.random.default_rng(9).standard_normal((3000, 3000)))
-    err = Stderr()
+    rng = np.random.default_rng(9)
+    err, stopped = Stderr(), False
     monkeypatch.setattr(sys, "stderr", err)
-    native._set_progress_after(0.0)
     native._set_watch_from_elements(0.0)
     try:
-        with pytest.raises(KeyboardInterrupt):
+        for n in (3000, 6000, 9000, 12000):
+            native._set_progress_after(5.0)  # (no line from the import: the call under test is det)
+            a = pc.matrix(rng.standard_normal((n, n)))
+            native._set_progress_after(0.0)
             for _ in range(5):
                 pc.det(a)
+            if err.pressed:
+                break
+    except KeyboardInterrupt:
+        stopped = True
     finally:
         native._set_progress_after(5.0)
         native._set_watch_from_elements(262144.0)
+    assert err.pressed, "no progress line up to n = 12,000: Ctrl-C was never pressed"
     # (The KeyboardInterrupt comes from the call's next check, or from the loop if it had ended.)
-    assert err.pressed
+    assert stopped, "Ctrl-C was pressed inside the line's write and lost"
 
 
 @requires_lazy  # (eager, iD of 40,000 elements is a stored 12.8 GB matrix: 45 s, CI's lazy-0 step)
