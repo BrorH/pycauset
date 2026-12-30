@@ -22,6 +22,7 @@
 #include <vector>
 #include <string>
 #include "pycauset/core/Int128.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 
 namespace pycauset {
 
@@ -113,6 +114,31 @@ void record_extremes(const MatrixBase& m, const Extremes& e);
 // m's extremes if they are kept (no scan).
 std::optional<Extremes> kept_extremes(const MatrixBase& m);
 
+// The least and the largest of len values (at least one). An integer of at most 32 bits is compared in the signedness
+// SSE2 has a minimum or a compare for (one byte unsigned, wider signed: the top bit flipped where it is the other).
+template <typename C>
+void span_extremes(const C* p, uint64_t len, C& lo, C& hi) {
+    if constexpr (rules::Rules<C>::is_int && sizeof(C) <= 4) {
+        using U = std::make_unsigned_t<C>;
+        using K = std::conditional_t<sizeof(C) == 1, U, std::make_signed_t<C>>;
+        constexpr U top = std::is_signed_v<K> == std::is_signed_v<C> ? U(0) : static_cast<U>(U(1) << (8 * sizeof(C) - 1));
+        K l = static_cast<K>(static_cast<U>(p[0]) ^ top), h = l;
+        for (uint64_t k = 1; k < len; ++k) {
+            const K v = static_cast<K>(static_cast<U>(p[k]) ^ top);
+            l = v < l ? v : l;
+            h = h < v ? v : h;
+        }
+        lo = static_cast<C>(static_cast<U>(l) ^ top), hi = static_cast<C>(static_cast<U>(h) ^ top);
+    } else {
+        C l = p[0], h = p[0];
+        for (uint64_t k = 1; k < len; ++k) {
+            l = p[k] < l ? p[k] : l;
+            h = h < p[k] ? p[k] : h;
+        }
+        lo = l, hi = h;
+    }
+}
+
 // The value-bounds rule without a scan first (bug catalog 557 / 558 / 562): an integer op whose
 // dtype needs an operand's range, where that range would take a scan of its storage (a file
 // read once for it, then again for the op), computes in NumPy's dtype (the rule never narrows
@@ -140,11 +166,8 @@ struct ReadProbe {
     template <typename C>
     void add(const C* p, uint64_t len) {
         if (len == 0) return;
-        C l = p[0], h = p[0];
-        for (uint64_t k = 1; k < len; ++k) {
-            l = p[k] < l ? p[k] : l;
-            h = h < p[k] ? p[k] : h;
-        }
+        C l, h;
+        span_extremes(p, len, l, h);
         add_range(static_cast<int64_t>(l), static_cast<int64_t>(h), len);
     }
     // `count` logical values in [l, h].

@@ -199,6 +199,45 @@ def test_the_exact_64_bit_loop_copies_no_operand():
     assert meter["unplanned"] <= 1 << 20 and meter["over"] <= 1 << 20 and meter["peak"] <= 8 << 20, meter
 
 
+@pytest.mark.parametrize("n", [1, 2, 31, 66, 130])
+@pytest.mark.parametrize("dtype", ["int32", "float32", "float64", "complex128"])
+def test_rows_that_are_one_stored_run(n, dtype):
+    """A packed row beside its zeros and its constant diagonal, into the class kept and into a dense result."""
+    rng = np.random.default_rng(n)
+    a = values(rng, dtype, (n, n))
+    up = np.triu(a, 1)
+    A = pc.matrix(a)
+    pack = pc._native._pack_as
+    cases = {
+        "triangle": (pack(A, "triangular", True), np.triu(a)),
+        "strict": (pack(A, "triangular", False), up),
+        "symmetric": (pack(A, "symmetric", False), np.triu(a) + up.T),
+        "antisymmetric": (pc.antisymmetric(pc.matrix(up - up.T)), up - up.T),
+        "identity": (pc.identity(n, dtype=dtype), np.eye(n, dtype=dtype)),
+    }
+    for name, (M, x) in cases.items():
+        for P, y in ((M, x), (M.T, x.T), (M * 3, x * 3)):
+            same(P + 1, y + 1)
+            same(P == 0, y == 0)
+            same(pc.isnan(P), np.isnan(y))
+            same(np.exp(P), np.exp(y)) if dtype == "float64" and name == "identity" else None
+            same(P.astype("complex128"), y.astype("complex128"))
+        same(M + A, x + a)
+        same(M + M, x + x)
+
+
+@pytest.mark.parametrize("dtype", ["int8", "uint8", "int16", "uint16", "int32", "uint32"])
+def test_an_extreme_anywhere_in_a_row_widens_the_result(dtype):
+    """The pass that measures an integer's extremes compares in another signedness: both ends of the dtype count."""
+    info = np.iinfo(dtype)
+    for at in (0, 1, 15, 16, 33, 69):
+        for v, k in ((info.max, 1), (info.min, -1)):
+            a = np.full((3, 70), 5, dtype)
+            a[2, at] = v
+            r = pc.materialize(pc.matrix(a) + k)
+            assert np.array_equal(pc.to_numpy(r).astype(object), a.astype(object) + k), (v, at, r.dtype)
+
+
 # --- the waits ---------------------------------------------------------------------------------------------------
 
 

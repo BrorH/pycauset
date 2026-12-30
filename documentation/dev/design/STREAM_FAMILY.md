@@ -122,7 +122,10 @@ For a step without a running value, in this order:
 - **A `kSame` step** gives the reader the result as its buffer: a row, a tile of whole rows, or a mirror piece of a dense result in
   memory. Values already of the result's dtype are copied as their stored bytes (float16 without a trip through single).
   A result of under 2 MB is made on one thread.
-- **Any other row** is cut where the nearest operand's piece ends (`element_row`), and each stretch stepped by what the pieces
+- **Rows that are one stored run each** (dense rows, a packed class's) are stepped at once: how they lie is asked once a call
+  (`Lie`), and one operand's known zeros and constant diagonal beside the run are filled with f of them, asked once a task
+  (`stored_row`). Asking piece by piece cost a 32 x 32 triangle's row 110 to 230 instructions.
+- **Any other row** is cut where the nearest operand's piece ends (`cut_elements`), and each stretch stepped by what the pieces
   are: values, one value, or bits. Where no operand is values the step runs once for each combination of the bits.
 
 **Sizes that fix the grouping of a float sum.** They are constants, not the plan's grant, because a float's digits depend on
