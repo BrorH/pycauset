@@ -861,20 +861,13 @@ Tiling tiling(uint64_t rows, uint64_t n, uint64_t bulk, bool one_span) {
     return {tile, (n + span - 1) / span, span};
 }
 
-// f(t) for t in [t0, t1), on this thread (`serial`), else on the pool.
-template <typename F>
-void on_pool(bool serial, size_t t0, size_t t1, const F& f) {
-    if (!serial) return ParallelFor(t0, t1, f);
-    for (size_t t = t0; t < t1; ++t) f(t);
-}
-
 // The tasks in order, one at a time (an atomic counter: the workers go on into the next band while
 // the sink writes the last one's rows), task(t, k, bytes): a
 // bool result stored as bits (`bits`) computed as bytes into its band's rows (`bytes`, n a row:
 // pieces share the words at their edges), packed into the result's words once the band is read. `whole`: a
 // piece is a band (on the pool however few).
 template <typename Cols, typename Task>
-void by_pieces(const std::vector<access::PieceTask>& tasks, io::Bits& out, uint64_t n, bool bits, bool serial, bool whole, const Cols& row_cols,
+void by_pieces(const std::vector<access::PieceTask>& tasks, io::Bits& out, uint64_t n, bool bits, bool whole, const Cols& row_cols,
                const Task& task) {
     if (!bits) {
         std::atomic<size_t> next{0};
@@ -882,8 +875,8 @@ void by_pieces(const std::vector<access::PieceTask>& tasks, io::Bits& out, uint6
             const size_t t = next.fetch_add(1, std::memory_order_relaxed);
             task(t, tasks[t], static_cast<bool*>(nullptr));
         };
-        if (whole && !serial) ParallelForFew(tasks.size(), one);
-        else on_pool(serial, 0, tasks.size(), one);
+        if (whole) ParallelForFew(tasks.size(), one);
+        else ParallelFor(0, tasks.size(), one);
         return;
     }
     const core::PoolScratch<bool> band(tasks.empty() ? 0 : (tasks[0].g.i1 - tasks[0].g.i0) * n);
@@ -1161,7 +1154,7 @@ bool short_row_values(const Step& step, const Side<C>& S, Rows by, uint64_t i0, 
 // meet in one: elements), and read into the result itself where it is their values, in memory.
 template <typename Step, typename C, typename Sink, typename Cols>
 void mirror_pieces(const Step& step, const Side<C>& S, const MatrixBase& out, io::Stored& stored, Sink& dst, io::Bits& words,
-                   bool as_bits, bool serial, const Cols& row_cols) {
+                   bool as_bits, const Cols& row_cols) {
     using Out = typename Step::Result;
     const uint64_t rows = out.rows(), n = out.cols();
     const access::Layout& L = S.r.layout();
@@ -1185,7 +1178,7 @@ void mirror_pieces(const Step& step, const Side<C>& S, const MatrixBase& out, io
     C* place = nullptr;
     if constexpr (in_place_v<Step>)
         if (plain) place = dst.span(0, rows * n);
-    by_pieces(tasks, words, n, as_bits, serial, whole, row_cols, [&](size_t, const access::PieceTask& p, bool* band) {
+    by_pieces(tasks, words, n, as_bits, whole, row_cols, [&](size_t, const access::PieceTask& p, bool* band) {
         S.r.piece(p.g, p.p, [&](uint64_t i, uint64_t a, uint64_t b, const C* x) {
             const auto c = row_cols(i);
             const uint64_t j0 = std::max(a, c.j0), j1 = std::min(b, c.j1);
@@ -1324,11 +1317,8 @@ void elements(const Step& step, const std::array<const MatrixBase*, N>& in, Matr
     }
     scattered = scattered && on_diagonal;
     if (st == Structure::DIAGONAL || scattered) return on_the_diagonal(step, in, S, k, constant, out, scattered, zeroed);
-    // (A small copy on one thread: a 384 x 384 float32 symmetric matrix written out took 55 us on one and 140-270 on
-    // four, each worker's wake-up and the lines it writes moved to the next reader.)
-    const bool serial = in_place_v<Step> && rows * n * sizeof(Out) < kBandBytes / 2;
     if constexpr (!kBool)
-        if (flat && !serial && side_by_side(step, in, S, k, constant, out, dense)) return;
+        if (flat && side_by_side(step, in, S, k, constant, out, dense)) return;
     // Rows of at most kShortRow values go many at a time, side by side (a row at a time cost more than its values).
     // (Not where a file's rows are its storage's columns: its pages want the bands below.)
     bool narrow = (dense || (flat && !kBool)) && n <= kShortRow;
@@ -1417,7 +1407,7 @@ void elements(const Step& step, const std::array<const MatrixBase*, N>& in, Matr
     };
     if constexpr (N == 1)
         if (square) {
-            mirror_pieces(step, S[0], out, stored, dst, words, as_bits, serial, row_cols);
+            mirror_pieces(step, S[0], out, stored, dst, words, as_bits, row_cols);
             stored.finish();
             return;
         }
@@ -1560,8 +1550,8 @@ void elements(const Step& step, const std::array<const MatrixBase*, N>& in, Matr
     };
     // The tiles in bands the stored-rows source holds (ONE_READ_PATH.md).
     const auto band = [&](uint64_t t0, uint64_t t1) {
-        if (narrow) on_pool(serial, t0, t1, short_rows);
-        else on_pool(serial, t0 * spans, t1 * spans, long_rows);
+        if (narrow) ParallelFor(t0, t1, short_rows);
+        else ParallelFor(t0 * spans, t1 * spans, long_rows);
         core::long_run_check_interrupt();
     };
     [&]<size_t... Q>(std::index_sequence<Q...>) { values::walk_bands(rows, tile, band, S[Q].r...); }(std::make_index_sequence<N>{});
