@@ -23,6 +23,7 @@ macOS, in-tree CMake) build different things: `build.ps1` is the pip / scikit-bu
 | `check_pr_rules.py` | per-PR rules a diff shows: the benchmark database append-only and fed, a migration's net engine line delta | `pr-rules.yml` |
 | `check_docs_style.py` | the documentation's style rules | by hand |
 | `check_engine_map.py` | fails when the engine map (`documentation/internals/Architecture.md` and its chapters in `engine-map/`) does not name a source file, names one that does not exist, misses a chapter, or when a file starts or stops using a shared layer; `--update` regenerates the map's wiring section | `ci.yml` lint job |
+| `explorer/build.py` | builds the engine explorer, the human view of the engine map (a network of the parts, shared-layer health, every routine, the known gaps, and what r2 delivered: merged PRs, bypass counts by day, gaps closed); `--out DIR --prs prs.json` writes `data.json` and copies `explorer/index.html` beside it | by hand |
 | `check_isa.py` | instruction-set lint of the built module: no software popcount, every run-time-dispatched kernel copy present and using its instructions (`--calls-only` for a stripped module) | `ci.yml` after the Linux build; the engine tests |
 | `speed_gate.py` | the speed gate: instructions per call under callgrind, base against new build (Adding Operations.md §6) | by hand; `batch-bench.yml` |
 | `gen_stub.py` | regenerates the class section of `__init__.pyi` | `tests/engine/test_typing.py`; CLAUDE.md |
