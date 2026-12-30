@@ -1,0 +1,5437 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "8fcf2577048cdcd60e1714a599c1c5f929bc6396",
+  "time": "2026-12-30T20:55:36+01:00",
+  "author_time": "2026-12-30T19:33:58+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/pc-records-179866053518362",
+  "subject": "PC runs of 30 December: PR 1094's new head, the small bit operands and the plan's peak"
+ },
+ "benchmarks": [
+  {
+   "group": "stream_family_map_pc",
+   "name": "add1 dense int8:32[op=add1 dense int8:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::add1 dense int8:32[op=add1 dense int8:32]",
+   "params": {
+    "op": "add1 dense int8:32"
+   },
+   "param": "add1 dense int8:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 707022848,
+    "numpy": true,
+    "digest": "6e5c0c8602a1f1df",
+    "numpy_seconds": 1.3433333272890498e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.7786666487421215e-06,
+    "max": 6.1696666671196e-06,
+    "mean": 5.867999993993349e-06,
+    "stddev": 1.1708911886033258e-07,
+    "rounds": 9,
+    "median": 5.8409999959015596e-06,
+    "iqr": 5.366668726007128e-08,
+    "q1": 5.807333315412204e-06,
+    "q3": 5.861000002672275e-06,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 5.7786666487421215e-06,
+    "hd15iqr": 5.873999980394729e-06,
+    "ops": 170415.81476203617,
+    "total": 5.281199994594014e-05,
+    "iterations": 1,
+    "data": [
+     5.805000012818103e-06,
+     5.807333315412204e-06,
+     5.873999980394729e-06,
+     5.823666651849635e-06,
+     5.8409999959015596e-06,
+     5.7786666487421215e-06,
+     5.861000002672275e-06,
+     5.851666671029913e-06,
+     6.1696666671196e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "copy dense int8:32[op=copy dense int8:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::copy dense int8:32[op=copy dense int8:32]",
+   "params": {
+    "op": "copy dense int8:32"
+   },
+   "param": "copy dense int8:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "['1f836e28cd22bcba', '87862f1f93afcc89']",
+    "numpy_seconds": 4.6941667581753183e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.4510000104007e-06,
+    "max": 4.661666656223436e-06,
+    "mean": 4.544379628862737e-06,
+    "stddev": 5.695502374052712e-08,
+    "rounds": 18,
+    "median": 4.540999998425833e-06,
+    "iqr": 9.058334702179614e-08,
+    "q1": 4.498791655957272e-06,
+    "q3": 4.589375002979068e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 4.4510000104007e-06,
+    "hd15iqr": 4.661666656223436e-06,
+    "ops": 220052.03826913927,
+    "total": 8.179883331952927e-05,
+    "iterations": 1,
+    "data": [
+     4.5439999909528225e-06,
+     4.511666653949457e-06,
+     4.541000016615726e-06,
+     4.597000006469898e-06,
+     4.590666673417824e-06,
+     4.4510000104007e-06,
+     4.597666653959701e-06,
+     4.661666656223436e-06,
+     4.466666675095136e-06,
+     4.5854999916628e-06,
+     4.540999980235938e-06,
+     4.541500020422973e-06,
+     4.494499989959877e-06,
+     4.4939999861526305e-06,
+     4.5365000187302936e-06,
+     4.632499985746108e-06,
+     4.494000022532419e-06,
+     4.51799998700153e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "add1 dense float64:32[op=add1 dense float64:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::add1 dense float64:32[op=add1 dense float64:32]",
+   "params": {
+    "op": "add1 dense float64:32"
+   },
+   "param": "add1 dense float64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 707022848,
+    "numpy": true,
+    "digest": "7858a2cd171fda82",
+    "numpy_seconds": 1.2323333309420074e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.703333324869163e-06,
+    "max": 5.109666672069579e-06,
+    "mean": 4.8433703664664385e-06,
+    "stddev": 1.3595428837203952e-07,
+    "rounds": 9,
+    "median": 4.800333335879259e-06,
+    "iqr": 1.4166667824611081e-07,
+    "q1": 4.733999982515039e-06,
+    "q3": 4.87566666076115e-06,
+    "iqr_outliers": 1,
+    "stddev_outliers": 3,
+    "outliers": "3;1",
+    "ld15iqr": 4.703333324869163e-06,
+    "hd15iqr": 4.995666652879057e-06,
+    "ops": 206467.79501390198,
+    "total": 4.359033329819795e-05,
+    "iterations": 1,
+    "data": [
+     5.109666672069579e-06,
+     4.87566666076115e-06,
+     4.703333324869163e-06,
+     4.76433332854261e-06,
+     4.733333335025236e-06,
+     4.733999982515039e-06,
+     4.874000005656853e-06,
+     4.995666652879057e-06,
+     4.800333335879259e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "copy dense float64:32[op=copy dense float64:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::copy dense float64:32[op=copy dense float64:32]",
+   "params": {
+    "op": "copy dense float64:32"
+   },
+   "param": "copy dense float64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "['702157c0ced7eaa1', '880f9241de823a37']",
+    "numpy_seconds": 6.067499998607672e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.7719999929540795e-06,
+    "max": 5.005333344646108e-06,
+    "mean": 4.876888888921476e-06,
+    "stddev": 5.7106883021731877e-08,
+    "rounds": 18,
+    "median": 4.874499991274206e-06,
+    "iqr": 6.258333087316765e-08,
+    "q1": 4.847416676057037e-06,
+    "q3": 4.910000006930205e-06,
+    "iqr_outliers": 1,
+    "stddev_outliers": 7,
+    "outliers": "7;1",
+    "ld15iqr": 4.7719999929540795e-06,
+    "hd15iqr": 4.941666654000679e-06,
+    "ops": 205048.75603617658,
+    "total": 8.778400000058658e-05,
+    "iterations": 1,
+    "data": [
+     4.851666672038846e-06,
+     4.871666654556369e-06,
+     4.891666661327084e-06,
+     4.934000001715806e-06,
+     4.934000001715806e-06,
+     4.804999989573844e-06,
+     4.941666654000679e-06,
+     5.005333344646108e-06,
+     4.87299999804236e-06,
+     4.875999984506052e-06,
+     4.7719999929540795e-06,
+     4.827500015380793e-06,
+     4.853499995078891e-06,
+     4.899499981547706e-06,
+     4.884000009042211e-06,
+     4.913500015391037e-06,
+     4.846000010729768e-06,
+     4.804000018339138e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "add1 sym float64:32[op=add1 sym float64:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::add1 sym float64:32[op=add1 sym float64:32]",
+   "params": {
+    "op": "add1 sym float64:32"
+   },
+   "param": "add1 sym float64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 707022848,
+    "numpy": true,
+    "digest": "5a822be83abd4d4a",
+    "numpy_seconds": 1.2286666606087238e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.705000002208787e-06,
+    "max": 7.022666662426976e-06,
+    "mean": 6.873629627753636e-06,
+    "stddev": 1.0369123799465217e-07,
+    "rounds": 9,
+    "median": 6.8230000033508985e-06,
+    "iqr": 1.38999991274129e-07,
+    "q1": 6.812999999965541e-06,
+    "q3": 6.95199999123967e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 6.705000002208787e-06,
+    "hd15iqr": 7.022666662426976e-06,
+    "ops": 145483.544234374,
+    "total": 6.186266664978272e-05,
+    "iterations": 1,
+    "data": [
+     6.8230000033508985e-06,
+     6.812999999965541e-06,
+     6.933666663826443e-06,
+     6.806333331041969e-06,
+     6.95199999123967e-06,
+     6.8226666674794006e-06,
+     7.022666662426976e-06,
+     6.984333328243035e-06,
+     6.705000002208787e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "copy sym float64:32[op=copy sym float64:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::copy sym float64:32[op=copy sym float64:32]",
+   "params": {
+    "op": "copy sym float64:32"
+   },
+   "param": "copy sym float64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "['1de6f4c3e2b112bb', '266d386748c476be']",
+    "numpy_seconds": 6.104999920353294e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.906499998469371e-06,
+    "max": 5.301333342989286e-06,
+    "mean": 5.106240738246857e-06,
+    "stddev": 9.872543026356517e-08,
+    "rounds": 18,
+    "median": 5.115333321252062e-06,
+    "iqr": 9.587501153873783e-08,
+    "q1": 5.067374986538198e-06,
+    "q3": 5.1632499980769354e-06,
+    "iqr_outliers": 1,
+    "stddev_outliers": 5,
+    "outliers": "5;1",
+    "ld15iqr": 4.948999994667247e-06,
+    "hd15iqr": 5.301333342989286e-06,
+    "ops": 195838.7885063432,
+    "total": 9.191233328844343e-05,
+    "iterations": 1,
+    "data": [
+     5.1099999836878854e-06,
+     5.169666668128533e-06,
+     5.131666669816089e-06,
+     5.120666658816238e-06,
+     5.2400000034443415e-06,
+     5.063333325476075e-06,
+     5.301333342989286e-06,
+     5.166333333666747e-06,
+     5.202333341003396e-06,
+     4.9909999870578754e-06,
+     4.906499998469371e-06,
+     4.948999994667247e-06,
+     5.079499969724566e-06,
+     5.124000017531216e-06,
+     5.093500003567897e-06,
+     5.153999991307501e-06,
+     5.0130000090575775e-06,
+     5.096499990031589e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "add1 tri float64:32[op=add1 tri float64:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::add1 tri float64:32[op=add1 tri float64:32]",
+   "params": {
+    "op": "add1 tri float64:32"
+   },
+   "param": "add1 tri float64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 707022848,
+    "numpy": true,
+    "digest": "f77b0e2e9c5d322d",
+    "numpy_seconds": 1.223666671042641e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.6833333403337744e-06,
+    "max": 6.809999977122061e-06,
+    "mean": 6.735777774506628e-06,
+    "stddev": 4.302259783049209e-08,
+    "rounds": 9,
+    "median": 6.727666671698292e-06,
+    "iqr": 5.133333615958657e-08,
+    "q1": 6.709666655903372e-06,
+    "q3": 6.760999992062958e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 6.6833333403337744e-06,
+    "hd15iqr": 6.809999977122061e-06,
+    "ops": 148460.95484099406,
+    "total": 6.062199997055965e-05,
+    "iterations": 1,
+    "data": [
+     6.709666655903372e-06,
+     6.711333335260861e-06,
+     6.6853333313095694e-06,
+     6.773666658167106e-06,
+     6.809999977122061e-06,
+     6.6833333403337744e-06,
+     6.727666671698292e-06,
+     6.760000008701657e-06,
+     6.760999992062958e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "copy tri float64:32[op=copy tri float64:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::copy tri float64:32[op=copy tri float64:32]",
+   "params": {
+    "op": "copy tri float64:32"
+   },
+   "param": "copy tri float64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "['d1bb46888bd7d42d', 'e3b71763b4f808cd']",
+    "numpy_seconds": 6.157500138215255e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.355000005996165e-06,
+    "max": 5.82899996516062e-06,
+    "mean": 5.5534166656596225e-06,
+    "stddev": 1.3980716735802513e-07,
+    "rounds": 18,
+    "median": 5.547000000660773e-06,
+    "iqr": 2.1687499004959516e-07,
+    "q1": 5.423000008401383e-06,
+    "q3": 5.639874998450978e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 6,
+    "outliers": "6;0",
+    "ld15iqr": 5.355000005996165e-06,
+    "hd15iqr": 5.82899996516062e-06,
+    "ops": 180069.32672342932,
+    "total": 9.99614999818732e-05,
+    "iterations": 1,
+    "data": [
+     5.442999996982205e-06,
+     5.399000001489185e-06,
+     5.4133333469508215e-06,
+     5.406999989645556e-06,
+     5.550999994738959e-06,
+     5.355000005996165e-06,
+     5.4163333455411095e-06,
+     5.502333345551354e-06,
+     5.4890000077042105e-06,
+     5.543000006582588e-06,
+     5.606500017165672e-06,
+     5.598499992629513e-06,
+     5.658000009134412e-06,
+     5.82899996516062e-06,
+     5.5944999985513276e-06,
+     5.815499971504323e-06,
+     5.689499994332437e-06,
+     5.6509999922127465e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "add1 sym int8:32[op=add1 sym int8:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::add1 sym int8:32[op=add1 sym int8:32]",
+   "params": {
+    "op": "add1 sym int8:32"
+   },
+   "param": "add1 sym int8:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 707022848,
+    "numpy": true,
+    "digest": "547ce5dbf19274e7",
+    "numpy_seconds": 1.351000003827115e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 8.918666668857138e-06,
+    "max": 9.193666652815106e-06,
+    "mean": 9.069740742604525e-06,
+    "stddev": 1.0592774436468181e-07,
+    "rounds": 9,
+    "median": 9.059333339488754e-06,
+    "iqr": 1.6099998902063763e-07,
+    "q1": 9.004666668867382e-06,
+    "q3": 9.16566665788802e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 8.918666668857138e-06,
+    "hd15iqr": 9.193666652815106e-06,
+    "ops": 110256.73482622983,
+    "total": 8.162766668344072e-05,
+    "iterations": 1,
+    "data": [
+     9.189333334992019e-06,
+     9.059333339488754e-06,
+     8.918666668857138e-06,
+     8.923333346804914e-06,
+     9.16566665788802e-06,
+     9.004666668867382e-06,
+     9.116000001085922e-06,
+     9.057000012641462e-06,
+     9.193666652815106e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "copy sym int8:32[op=copy sym int8:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::copy sym int8:32[op=copy sym int8:32]",
+   "params": {
+    "op": "copy sym int8:32"
+   },
+   "param": "copy sym int8:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 707022848,
+    "numpy": true,
+    "digest": "52cf89447490fd09",
+    "numpy_seconds": 4.82333343825303e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.840333325167497e-06,
+    "max": 5.046333317295648e-06,
+    "mean": 4.971666661461953e-06,
+    "stddev": 6.67618053041254e-08,
+    "rounds": 9,
+    "median": 4.989000008208677e-06,
+    "iqr": 3.666665482645212e-08,
+    "q1": 4.96933333730946e-06,
+    "q3": 5.005999992135912e-06,
+    "iqr_outliers": 2,
+    "stddev_outliers": 3,
+    "outliers": "3;2",
+    "ld15iqr": 4.96933333730946e-06,
+    "hd15iqr": 5.046333317295648e-06,
+    "ops": 201139.7923661163,
+    "total": 4.474499995315758e-05,
+    "iterations": 1,
+    "data": [
+     5.005999992135912e-06,
+     4.96933333730946e-06,
+     4.8896666703512895e-06,
+     4.840333325167497e-06,
+     5.046333317295648e-06,
+     4.9696666489277655e-06,
+     4.989000008208677e-06,
+     5.0023333218026285e-06,
+     5.0323333319587015e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "add1 tri int8:32[op=add1 tri int8:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::add1 tri int8:32[op=add1 tri int8:32]",
+   "params": {
+    "op": "add1 tri int8:32"
+   },
+   "param": "add1 tri int8:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 707022848,
+    "numpy": true,
+    "digest": "28ac8420c908c752",
+    "numpy_seconds": 1.351000003827115e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 8.864333334107263e-06,
+    "max": 9.311999989828717e-06,
+    "mean": 9.012777779760115e-06,
+    "stddev": 1.4811509949708374e-07,
+    "rounds": 9,
+    "median": 9.031999992051473e-06,
+    "iqr": 1.8300001102034057e-07,
+    "q1": 8.89199999316285e-06,
+    "q3": 9.075000004183191e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 8.864333334107263e-06,
+    "hd15iqr": 9.311999989828717e-06,
+    "ops": 110953.58439278153,
+    "total": 8.111500001784103e-05,
+    "iterations": 1,
+    "data": [
+     9.120666679033699e-06,
+     8.894666680134832e-06,
+     8.877333336082908e-06,
+     8.89199999316285e-06,
+     9.075000004183191e-06,
+     8.864333334107263e-06,
+     9.311999989828717e-06,
+     9.031999992051473e-06,
+     9.047000009256105e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "copy tri int8:32[op=copy tri int8:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::copy tri int8:32[op=copy tri int8:32]",
+   "params": {
+    "op": "copy tri int8:32"
+   },
+   "param": "copy tri int8:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 707022848,
+    "numpy": true,
+    "digest": "97fb416d7d3cb8e7",
+    "numpy_seconds": 4.796666811065128e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.162999999204961e-06,
+    "max": 6.026333333769192e-06,
+    "mean": 5.347740742662507e-06,
+    "stddev": 2.7885289538409165e-07,
+    "rounds": 9,
+    "median": 5.228666680826185e-06,
+    "iqr": 5.3666638753686856e-08,
+    "q1": 5.222333347774111e-06,
+    "q3": 5.275999986527798e-06,
+    "iqr_outliers": 2,
+    "stddev_outliers": 1,
+    "outliers": "1;2",
+    "ld15iqr": 5.162999999204961e-06,
+    "hd15iqr": 5.275999986527798e-06,
+    "ops": 186994.85411144386,
+    "total": 4.8129666683962565e-05,
+    "iterations": 1,
+    "data": [
+     5.224000002878408e-06,
+     5.222333347774111e-06,
+     5.228666680826185e-06,
+     5.18233333423268e-06,
+     6.026333333769192e-06,
+     5.162999999204961e-06,
+     5.550999994738959e-06,
+     5.256000004010275e-06,
+     5.275999986527798e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "add1 dense int8:1000[op=add1 dense int8:1000]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::add1 dense int8:1000[op=add1 dense int8:1000]",
+   "params": {
+    "op": "add1 dense int8:1000"
+   },
+   "param": "add1 dense int8:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 718577664,
+    "numpy": true,
+    "digest": "051fdc8dccd7e419",
+    "numpy_seconds": 0.0003274200000305427
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00035200000020267906,
+    "max": 0.0003600150001147995,
+    "mean": 0.0003564988888279509,
+    "stddev": 2.505731872945019e-06,
+    "rounds": 9,
+    "median": 0.0003569000000425149,
+    "iqr": 1.9500002963468432e-06,
+    "q1": 0.00035556999973778146,
+    "q3": 0.0003575200000341283,
+    "iqr_outliers": 1,
+    "stddev_outliers": 3,
+    "outliers": "3;1",
+    "ld15iqr": 0.0003535249998094514,
+    "hd15iqr": 0.0003600150001147995,
+    "ops": 2805.0578314217623,
+    "total": 0.003208489999451558,
+    "iterations": 1,
+    "data": [
+     0.0003569000000425149,
+     0.0003567200001270976,
+     0.00035727999966184143,
+     0.0003589599997212645,
+     0.0003535249998094514,
+     0.0003600150001147995,
+     0.00035200000020267906,
+     0.0003575200000341283,
+     0.00035556999973778146
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "copy dense int8:1000[op=copy dense int8:1000]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::copy dense int8:1000[op=copy dense int8:1000]",
+   "params": {
+    "op": "copy dense int8:1000"
+   },
+   "param": "copy dense int8:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 723607552,
+    "numpy": true,
+    "digest": "e2bf1457c277bb73",
+    "numpy_seconds": 4.11000000895001e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.074500004411675e-05,
+    "max": 5.454999991343357e-05,
+    "mean": 5.211499992583413e-05,
+    "stddev": 1.5320085064111776e-06,
+    "rounds": 9,
+    "median": 5.209000009926967e-05,
+    "iqr": 1.7250004020752385e-06,
+    "q1": 5.080999981146306e-05,
+    "q3": 5.25350002135383e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 5.074500004411675e-05,
+    "hd15iqr": 5.454999991343357e-05,
+    "ops": 19188.3335205434,
+    "total": 0.00046903499933250716,
+    "iterations": 1,
+    "data": [
+     5.25350002135383e-05,
+     5.449499985843431e-05,
+     5.454999991343357e-05,
+     5.209000009926967e-05,
+     5.081999988760799e-05,
+     5.074500004411675e-05,
+     5.080999981146306e-05,
+     5.0794999697245655e-05,
+     5.219499980739784e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "add1 dense float64:1000[op=add1 dense float64:1000]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::add1 dense float64:1000[op=add1 dense float64:1000]",
+   "params": {
+    "op": "add1 dense float64:1000"
+   },
+   "param": "add1 dense float64:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 756686848,
+    "numpy": true,
+    "digest": "ab721c29858e68f3",
+    "numpy_seconds": 0.0014137800000753487
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0002760499999567401,
+    "max": 0.0006570899997313973,
+    "mean": 0.0004228299999845654,
+    "stddev": 0.00012069894578044791,
+    "rounds": 9,
+    "median": 0.00039513000010629187,
+    "iqr": 0.0001497350000136066,
+    "q1": 0.0003369199999724515,
+    "q3": 0.0004866549999860581,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.0002760499999567401,
+    "hd15iqr": 0.0006570899997313973,
+    "ops": 2365.0166734538775,
+    "total": 0.0038054699998610886,
+    "iterations": 1,
+    "data": [
+     0.0006570899997313973,
+     0.0003369199999724515,
+     0.0004866549999860581,
+     0.000511969999934081,
+     0.0002760499999567401,
+     0.00039513000010629187,
+     0.00029512000000977425,
+     0.00038057000019762197,
+     0.00046596499996667264
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "copy dense float64:1000[op=copy dense float64:1000]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::copy dense float64:1000[op=copy dense float64:1000]",
+   "params": {
+    "op": "copy dense float64:1000"
+   },
+   "param": "copy dense float64:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 796798976,
+    "numpy": true,
+    "digest": "47381914b3bd624c",
+    "numpy_seconds": 0.0011853300002258038
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0005812599996716017,
+    "max": 0.000679390000004787,
+    "mean": 0.0006081466666122045,
+    "stddev": 2.912022778954956e-05,
+    "rounds": 9,
+    "median": 0.0006017649997374974,
+    "iqr": 1.852499990491203e-05,
+    "q1": 0.0005927350001002196,
+    "q3": 0.0006112600000051316,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0005812599996716017,
+    "hd15iqr": 0.0006187800001498545,
+    "ops": 1644.340181243923,
+    "total": 0.00547331999950984,
+    "iterations": 1,
+    "data": [
+     0.0006187800001498545,
+     0.0005964500000118278,
+     0.0005812599996716017,
+     0.000679390000004787,
+     0.0005927350001002196,
+     0.0006017649997374974,
+     0.0006043450001016026,
+     0.0005873349997273181,
+     0.0006112600000051316
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "add1 sym float64:1000[op=add1 sym float64:1000]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::add1 sym float64:1000[op=add1 sym float64:1000]",
+   "params": {
+    "op": "add1 sym float64:1000"
+   },
+   "param": "add1 sym float64:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 796815360,
+    "numpy": true,
+    "digest": "86076e7db8357e86",
+    "numpy_seconds": 0.0014356199997564544
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 8.898500018403866e-05,
+    "max": 0.00010826500001712703,
+    "mean": 9.381555561655356e-05,
+    "stddev": 6.603332689817533e-06,
+    "rounds": 9,
+    "median": 9.038999996846542e-05,
+    "iqr": 5.745000089518718e-06,
+    "q1": 8.937999991758261e-05,
+    "q3": 9.512500000710133e-05,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 8.898500018403866e-05,
+    "hd15iqr": 0.00010053000005427748,
+    "ops": 10659.213106270321,
+    "total": 0.000844340000548982,
+    "iterations": 1,
+    "data": [
+     9.25750002352288e-05,
+     9.512500000710133e-05,
+     8.937999991758261e-05,
+     0.00010053000005427748,
+     0.00010826500001712703,
+     9.004000021377579e-05,
+     9.038999996846542e-05,
+     8.898500018403866e-05,
+     8.904999995138497e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "copy sym float64:1000[op=copy sym float64:1000]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::copy sym float64:1000[op=copy sym float64:1000]",
+   "params": {
+    "op": "copy sym float64:1000"
+   },
+   "param": "copy sym float64:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 796815360,
+    "numpy": true,
+    "digest": "4dedb628cfe8223b",
+    "numpy_seconds": 0.0011945149999519344
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0003732000001036795,
+    "max": 0.00040319499967154113,
+    "mean": 0.0003857811110113592,
+    "stddev": 9.941489959206093e-06,
+    "rounds": 9,
+    "median": 0.0003846549996524118,
+    "iqr": 1.140000022132882e-05,
+    "q1": 0.0003786399996897671,
+    "q3": 0.00039003999991109594,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.0003732000001036795,
+    "hd15iqr": 0.00040319499967154113,
+    "ops": 2592.143501734473,
+    "total": 0.003472029999102233,
+    "iterations": 1,
+    "data": [
+     0.0003848299998935545,
+     0.0003732000001036795,
+     0.0003846549996524118,
+     0.00039003999991109594,
+     0.00040319499967154113,
+     0.0003786399996897671,
+     0.0003982850001193583,
+     0.00038311999996949454,
+     0.0003760650000913301
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "add1 tri float64:1000[op=add1 tri float64:1000]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::add1 tri float64:1000[op=add1 tri float64:1000]",
+   "params": {
+    "op": "add1 tri float64:1000"
+   },
+   "param": "add1 tri float64:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 796815360,
+    "numpy": true,
+    "digest": "80dbe2be44712208",
+    "numpy_seconds": 0.0014466050000919496
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00016555500005779322,
+    "max": 0.000287804999970831,
+    "mean": 0.0002056227778262433,
+    "stddev": 4.000768110625312e-05,
+    "rounds": 9,
+    "median": 0.0002028999999311054,
+    "iqr": 4.078999991179443e-05,
+    "q1": 0.00017096000010496937,
+    "q3": 0.0002117500000167638,
+    "iqr_outliers": 1,
+    "stddev_outliers": 3,
+    "outliers": "3;1",
+    "ld15iqr": 0.00016555500005779322,
+    "hd15iqr": 0.0002461200001562247,
+    "ops": 4863.274441535978,
+    "total": 0.0018506050004361897,
+    "iterations": 1,
+    "data": [
+     0.00016555500005779322,
+     0.00017096000010496937,
+     0.00020546999985526782,
+     0.00019116500006930437,
+     0.0002028999999311054,
+     0.0002117500000167638,
+     0.0002461200001562247,
+     0.000287804999970831,
+     0.0001688800002739299
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "copy tri float64:1000[op=copy tri float64:1000]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::copy tri float64:1000[op=copy tri float64:1000]",
+   "params": {
+    "op": "copy tri float64:1000"
+   },
+   "param": "copy tri float64:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 803688448,
+    "numpy": true,
+    "digest": "9b2cb9ea8c25032d",
+    "numpy_seconds": 0.0011987899997620843
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0003960399997595232,
+    "max": 0.00040343500004382806,
+    "mean": 0.0004001511111305768,
+    "stddev": 2.4831442070022653e-06,
+    "rounds": 9,
+    "median": 0.0003998899999714922,
+    "iqr": 3.5949997254647315e-06,
+    "q1": 0.00039887500024633483,
+    "q3": 0.00040246999997179956,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.0003960399997595232,
+    "hd15iqr": 0.00040343500004382806,
+    "ops": 2499.0559120893736,
+    "total": 0.003601360000175191,
+    "iterations": 1,
+    "data": [
+     0.00040343500004382806,
+     0.0003978549997555092,
+     0.00040118500000971833,
+     0.00040246999997179956,
+     0.00039888500032247975,
+     0.00040272500009450594,
+     0.0003960399997595232,
+     0.0003998899999714922,
+     0.00039887500024633483
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "add1 sym int8:1000[op=add1 sym int8:1000]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::add1 sym int8:1000[op=add1 sym int8:1000]",
+   "params": {
+    "op": "add1 sym int8:1000"
+   },
+   "param": "add1 sym int8:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 803688448,
+    "numpy": true,
+    "digest": "7be63ff520dba220",
+    "numpy_seconds": 0.0003277700001490302
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0001246349998837104,
+    "max": 0.000133809999897494,
+    "mean": 0.00012984166658295887,
+    "stddev": 3.1237557448195552e-06,
+    "rounds": 9,
+    "median": 0.00012956999999005347,
+    "iqr": 4.194999564788315e-06,
+    "q1": 0.00012806000013370066,
+    "q3": 0.00013225499969848897,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 0.0001246349998837104,
+    "hd15iqr": 0.000133809999897494,
+    "ops": 7701.687958241638,
+    "total": 0.0011685749992466298,
+    "iterations": 1,
+    "data": [
+     0.00012956999999005347,
+     0.00012875499996880534,
+     0.000133809999897494,
+     0.00013225499969848897,
+     0.000126674999773968,
+     0.0001246349998837104,
+     0.00013334499999473337,
+     0.00013146999990567564,
+     0.00012806000013370066
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "copy sym int8:1000[op=copy sym int8:1000]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::copy sym int8:1000[op=copy sym int8:1000]",
+   "params": {
+    "op": "copy sym int8:1000"
+   },
+   "param": "copy sym int8:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 803688448,
+    "numpy": true,
+    "digest": "302fc417049a9999",
+    "numpy_seconds": 4.155499991611578e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 3.063999974983744e-05,
+    "max": 3.409499986446462e-05,
+    "mean": 3.2104999991133806e-05,
+    "stddev": 1.1182519732360957e-06,
+    "rounds": 9,
+    "median": 3.184500019415282e-05,
+    "iqr": 1.3850003597326577e-06,
+    "q1": 3.1474999923375434e-05,
+    "q3": 3.286000028310809e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 3.063999974983744e-05,
+    "hd15iqr": 3.409499986446462e-05,
+    "ops": 31147.796302014092,
+    "total": 0.00028894499992020427,
+    "iterations": 1,
+    "data": [
+     3.157999999530148e-05,
+     3.063999974983744e-05,
+     3.286000028310809e-05,
+     3.2744999771239236e-05,
+     3.084000018134247e-05,
+     3.184500019415282e-05,
+     3.1474999923375434e-05,
+     3.409499986446462e-05,
+     3.286499995738268e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "add1 tri int8:1000[op=add1 tri int8:1000]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::add1 tri int8:1000[op=add1 tri int8:1000]",
+   "params": {
+    "op": "add1 tri int8:1000"
+   },
+   "param": "add1 tri int8:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 803688448,
+    "numpy": true,
+    "digest": "c1ba780bde5b8aea",
+    "numpy_seconds": 0.0003183500000886852
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0001230450001457939,
+    "max": 0.00013512500008801,
+    "mean": 0.00012787944445638761,
+    "stddev": 4.234052822774641e-06,
+    "rounds": 9,
+    "median": 0.00012648500014620368,
+    "iqr": 4.5950004277983735e-06,
+    "q1": 0.00012499999975261743,
+    "q3": 0.0001295950001804158,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.0001230450001457939,
+    "hd15iqr": 0.00013512500008801,
+    "ops": 7819.865063153625,
+    "total": 0.0011509150001074886,
+    "iterations": 1,
+    "data": [
+     0.00012499999975261743,
+     0.00013340000004973261,
+     0.00012909500001114793,
+     0.00013512500008801,
+     0.0001251800000318326,
+     0.00012398999970173464,
+     0.0001295950001804158,
+     0.00012648500014620368,
+     0.0001230450001457939
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "copy tri int8:1000[op=copy tri int8:1000]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::copy tri int8:1000[op=copy tri int8:1000]",
+   "params": {
+    "op": "copy tri int8:1000"
+   },
+   "param": "copy tri int8:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 803688448,
+    "numpy": true,
+    "digest": "b0e013059b9b7451",
+    "numpy_seconds": 3.981000008934643e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 3.1365000177174805e-05,
+    "max": 3.8964999839663504e-05,
+    "mean": 3.268222220261426e-05,
+    "stddev": 2.3850655975163317e-06,
+    "rounds": 9,
+    "median": 3.204500026185997e-05,
+    "iqr": 3.500004822853966e-07,
+    "q1": 3.178999977535568e-05,
+    "q3": 3.214000025764108e-05,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 3.1365000177174805e-05,
+    "hd15iqr": 3.2549999741604554e-05,
+    "ops": 30597.674595089487,
+    "total": 0.00029413999982352834,
+    "iterations": 1,
+    "data": [
+     3.207499976269901e-05,
+     3.2549999741604554e-05,
+     3.204500026185997e-05,
+     3.182500004186295e-05,
+     3.1365000177174805e-05,
+     3.214000025764108e-05,
+     3.178999977535568e-05,
+     3.8964999839663504e-05,
+     3.138499996566679e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "add1 dense int8:4000[op=add1 dense int8:4000]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::add1 dense int8:4000[op=add1 dense int8:4000]",
+   "params": {
+    "op": "add1 dense int8:4000"
+   },
+   "param": "add1 dense int8:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 850403328,
+    "numpy": true,
+    "digest": "0792d2992e8503db",
+    "numpy_seconds": 0.006600000000617001
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.001022900003590621,
+    "max": 0.0017135000016423874,
+    "mean": 0.001204222222440876,
+    "stddev": 0.00023227365722767527,
+    "rounds": 9,
+    "median": 0.0010815999994520098,
+    "iqr": 0.000298700004350394,
+    "q1": 0.0010467999964021146,
+    "q3": 0.0013455000007525086,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.001022900003590621,
+    "hd15iqr": 0.0017135000016423874,
+    "ops": 830.4115148888952,
+    "total": 0.010838000001967885,
+    "iterations": 1,
+    "data": [
+     0.0010467999964021146,
+     0.001058900001225993,
+     0.0013455000007525086,
+     0.0010815999994520098,
+     0.0013687999962712638,
+     0.0010305000032531098,
+     0.001022900003590621,
+     0.0017135000016423874,
+     0.0011694999993778765
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "copy dense int8:4000[op=copy dense int8:4000]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::copy dense int8:4000[op=copy dense int8:4000]",
+   "params": {
+    "op": "copy dense int8:4000"
+   },
+   "param": "copy dense int8:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 858083328,
+    "numpy": true,
+    "digest": "65383c4df1a12884",
+    "numpy_seconds": 0.0020197000048938207
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0013687999962712638,
+    "max": 0.0014771999994991347,
+    "mean": 0.0014054222224836445,
+    "stddev": 3.770430252445928e-05,
+    "rounds": 9,
+    "median": 0.0013899999976274557,
+    "iqr": 4.8000001697801054e-05,
+    "q1": 0.0013796999992337078,
+    "q3": 0.0014277000009315088,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0013687999962712638,
+    "hd15iqr": 0.0014771999994991347,
+    "ops": 711.5299473725502,
+    "total": 0.0126488000023528,
+    "iterations": 1,
+    "data": [
+     0.0013861999977962114,
+     0.0013796999992337078,
+     0.0013687999962712638,
+     0.001397600004565902,
+     0.0014277000009315088,
+     0.0014771999994991347,
+     0.0013721000068471767,
+     0.0014494999995804392,
+     0.0013899999976274557
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "add1 dense float64:4000[op=add1 dense float64:4000]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::add1 dense float64:4000[op=add1 dense float64:4000]",
+   "params": {
+    "op": "add1 dense float64:4000"
+   },
+   "param": "add1 dense float64:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1275027456,
+    "numpy": true,
+    "digest": "25085311807eee1d",
+    "numpy_seconds": 0.02070359999925131
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.009566100001393352,
+    "max": 0.010096600002725609,
+    "mean": 0.009852211110733656,
+    "stddev": 0.00016338053275480755,
+    "rounds": 9,
+    "median": 0.00986929999635322,
+    "iqr": 0.0002395999981672503,
+    "q1": 0.009746000003360678,
+    "q3": 0.009985600001527928,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.009566100001393352,
+    "hd15iqr": 0.010096600002725609,
+    "ops": 101.50005808447743,
+    "total": 0.08866989999660291,
+    "iterations": 1,
+    "data": [
+     0.00988159999542404,
+     0.009724600000481587,
+     0.01000219999696128,
+     0.009797899998375215,
+     0.009566100001393352,
+     0.009746000003360678,
+     0.00986929999635322,
+     0.010096600002725609,
+     0.009985600001527928
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "copy dense float64:4000[op=copy dense float64:4000]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::copy dense float64:4000[op=copy dense float64:4000]",
+   "params": {
+    "op": "copy dense float64:4000"
+   },
+   "param": "copy dense float64:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1916342272,
+    "numpy": true,
+    "digest": "6a0889c2ec414328",
+    "numpy_seconds": 0.017583000000740867
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.01156809999520192,
+    "max": 0.011924099999305326,
+    "mean": 0.011687322222213779,
+    "stddev": 0.00010434286956953808,
+    "rounds": 9,
+    "median": 0.011654900001303758,
+    "iqr": 7.200000254670158e-05,
+    "q1": 0.011623400001553819,
+    "q3": 0.01169540000410052,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.01156809999520192,
+    "hd15iqr": 0.01176139999734005,
+    "ops": 85.56279881625296,
+    "total": 0.105185899999924,
+    "iterations": 1,
+    "data": [
+     0.01169089999893913,
+     0.011619700002484024,
+     0.01156809999520192,
+     0.01176139999734005,
+     0.011654900001303758,
+     0.011623400001553819,
+     0.011647999999695458,
+     0.011924099999305326,
+     0.01169540000410052
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "add1 sym float64:4000[op=add1 sym float64:4000]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::add1 sym float64:4000[op=add1 sym float64:4000]",
+   "params": {
+    "op": "add1 sym float64:4000"
+   },
+   "param": "add1 sym float64:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1916342272,
+    "numpy": true,
+    "digest": "a7e436dda3c27e4f",
+    "numpy_seconds": 0.020887800004857127
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0047741000016685575,
+    "max": 0.005307600004016422,
+    "mean": 0.0049527888889618525,
+    "stddev": 0.00019022728119645298,
+    "rounds": 9,
+    "median": 0.004859900000155903,
+    "iqr": 0.0002651999893714674,
+    "q1": 0.004805900003702845,
+    "q3": 0.005071099993074313,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0047741000016685575,
+    "hd15iqr": 0.005307600004016422,
+    "ops": 201.90644552378825,
+    "total": 0.044575100000656676,
+    "iterations": 1,
+    "data": [
+     0.004911099997116253,
+     0.00480480000260286,
+     0.004854899998463225,
+     0.005071099993074313,
+     0.0047741000016685575,
+     0.004859900000155903,
+     0.004805900003702845,
+     0.005307600004016422,
+     0.005185699999856297
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "copy sym float64:4000[op=copy sym float64:4000]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::copy sym float64:4000[op=copy sym float64:4000]",
+   "params": {
+    "op": "copy sym float64:4000"
+   },
+   "param": "copy sym float64:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1916342272,
+    "numpy": true,
+    "digest": "3ddacd179a61f08d",
+    "numpy_seconds": 0.01769629999762401
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0059672999996109866,
+    "max": 0.006362699998135213,
+    "mean": 0.00603498888813192,
+    "stddev": 0.00012444884875787847,
+    "rounds": 9,
+    "median": 0.0059912999931839295,
+    "iqr": 3.6299999919719994e-05,
+    "q1": 0.005979900000966154,
+    "q3": 0.006016200000885874,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0059672999996109866,
+    "hd15iqr": 0.0060249999951338395,
+    "ops": 165.7003879438031,
+    "total": 0.05431489999318728,
+    "iterations": 1,
+    "data": [
+     0.0059856000007130206,
+     0.0059672999996109866,
+     0.0059912999931839295,
+     0.005975600004603621,
+     0.006011299999954645,
+     0.006016200000885874,
+     0.006362699998135213,
+     0.0060249999951338395,
+     0.005979900000966154
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "add1 tri float64:4000[op=add1 tri float64:4000]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::add1 tri float64:4000[op=add1 tri float64:4000]",
+   "params": {
+    "op": "add1 tri float64:4000"
+   },
+   "param": "add1 tri float64:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1916342272,
+    "numpy": true,
+    "digest": "c4de381d1d5b139f",
+    "numpy_seconds": 0.020815000003494788
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.006878899999719579,
+    "max": 0.0073778000005404465,
+    "mean": 0.007053933334342825,
+    "stddev": 0.0001799594539929121,
+    "rounds": 9,
+    "median": 0.006974900003115181,
+    "iqr": 0.0001843999998527579,
+    "q1": 0.006929900002432987,
+    "q3": 0.007114300002285745,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.006878899999719579,
+    "hd15iqr": 0.0073778000005404465,
+    "ops": 141.76487820368158,
+    "total": 0.06348540000908542,
+    "iterations": 1,
+    "data": [
+     0.006935400000656955,
+     0.006974900003115181,
+     0.007099599999492057,
+     0.006878899999719579,
+     0.006887399998959154,
+     0.006929900002432987,
+     0.007114300002285745,
+     0.0072872000018833205,
+     0.0073778000005404465
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "copy tri float64:4000[op=copy tri float64:4000]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::copy tri float64:4000[op=copy tri float64:4000]",
+   "params": {
+    "op": "copy tri float64:4000"
+   },
+   "param": "copy tri float64:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1916342272,
+    "numpy": true,
+    "digest": "8d42c72dd6c58d34",
+    "numpy_seconds": 0.017508999997517094
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.005917700000281911,
+    "max": 0.0061010999997961335,
+    "mean": 0.005998433332327598,
+    "stddev": 5.352922042751336e-05,
+    "rounds": 9,
+    "median": 0.006004199996823445,
+    "iqr": 5.459999374579638e-05,
+    "q1": 0.005968800003756769,
+    "q3": 0.006023399997502565,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.005917700000281911,
+    "hd15iqr": 0.0061010999997961335,
+    "ops": 166.71019657927343,
+    "total": 0.05398589999094838,
+    "iterations": 1,
+    "data": [
+     0.00598609999724431,
+     0.005942399999185,
+     0.006023399997502565,
+     0.006018799998855684,
+     0.005917700000281911,
+     0.0061010999997961335,
+     0.006023399997502565,
+     0.005968800003756769,
+     0.006004199996823445
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "add1 sym int8:4000[op=add1 sym int8:4000]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::add1 sym int8:4000[op=add1 sym int8:4000]",
+   "params": {
+    "op": "add1 sym int8:4000"
+   },
+   "param": "add1 sym int8:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1916342272,
+    "numpy": true,
+    "digest": "ab5b358437f96383",
+    "numpy_seconds": 0.00653500000044005
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00042859999666688964,
+    "max": 0.0006681000013486482,
+    "mean": 0.00047785555620470806,
+    "stddev": 7.959398730515957e-05,
+    "rounds": 9,
+    "median": 0.0004458999974303879,
+    "iqr": 1.0100004146806896e-05,
+    "q1": 0.0004391999973449856,
+    "q3": 0.0004493000014917925,
+    "iqr_outliers": 2,
+    "stddev_outliers": 1,
+    "outliers": "1;2",
+    "ld15iqr": 0.00042859999666688964,
+    "hd15iqr": 0.0004493000014917925,
+    "ops": 2092.6825837128304,
+    "total": 0.004300700005842373,
+    "iterations": 1,
+    "data": [
+     0.000545599999895785,
+     0.00043220000225119293,
+     0.0004391999973449856,
+     0.0004458999974303879,
+     0.0004493000014917925,
+     0.0004431000052136369,
+     0.0006681000013486482,
+     0.00042859999666688964,
+     0.0004487000041990541
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "copy sym int8:4000[op=copy sym int8:4000]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::copy sym int8:4000[op=copy sym int8:4000]",
+   "params": {
+    "op": "copy sym int8:4000"
+   },
+   "param": "copy sym int8:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1916342272,
+    "numpy": true,
+    "digest": "8f2f7370d475af45",
+    "numpy_seconds": 0.0019948999979533255
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0005820999940624461,
+    "max": 0.0006310000026132911,
+    "mean": 0.0006097555548573533,
+    "stddev": 1.512292440788442e-05,
+    "rounds": 9,
+    "median": 0.0006154000002425164,
+    "iqr": 6.100002792663872e-06,
+    "q1": 0.0006098999947425909,
+    "q3": 0.0006159999975352548,
+    "iqr_outliers": 3,
+    "stddev_outliers": 3,
+    "outliers": "3;3",
+    "ld15iqr": 0.0006098999947425909,
+    "hd15iqr": 0.0006160999982967041,
+    "ops": 1640.0014596569615,
+    "total": 0.00548779999371618,
+    "iterations": 1,
+    "data": [
+     0.0005883999983780086,
+     0.0006098999947425909,
+     0.0006154000002425164,
+     0.0006310000026132911,
+     0.0006134000068414025,
+     0.0006155000010039657,
+     0.0005820999940624461,
+     0.0006159999975352548,
+     0.0006160999982967041
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "add1 tri int8:4000[op=add1 tri int8:4000]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::add1 tri int8:4000[op=add1 tri int8:4000]",
+   "params": {
+    "op": "add1 tri int8:4000"
+   },
+   "param": "add1 tri int8:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1916342272,
+    "numpy": true,
+    "digest": "a38da03071436144",
+    "numpy_seconds": 0.006590099997993093
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0005808999994769692,
+    "max": 0.0012062999958288856,
+    "mean": 0.0008007999980084909,
+    "stddev": 0.00024350847498720975,
+    "rounds": 9,
+    "median": 0.0007427000018651597,
+    "iqr": 0.000301799998851493,
+    "q1": 0.0005963000003248453,
+    "q3": 0.0008980999991763383,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0005808999994769692,
+    "hd15iqr": 0.0012062999958288856,
+    "ops": 1248.7512518567676,
+    "total": 0.007207199982076418,
+    "iterations": 1,
+    "data": [
+     0.0005808999994769692,
+     0.0008980999991763383,
+     0.0006077999933040701,
+     0.0007427000018651597,
+     0.0005908999955863692,
+     0.0011539999977685511,
+     0.0008301999987452291,
+     0.0005963000003248453,
+     0.0012062999958288856
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "copy tri int8:4000[op=copy tri int8:4000]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::copy tri int8:4000[op=copy tri int8:4000]",
+   "params": {
+    "op": "copy tri int8:4000"
+   },
+   "param": "copy tri int8:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1916342272,
+    "numpy": true,
+    "digest": "3cadd7d6a5f7b188",
+    "numpy_seconds": 0.002049599999736529
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0005755999954999425,
+    "max": 0.0006233000021893531,
+    "mean": 0.0006108555551488987,
+    "stddev": 1.5325969046549096e-05,
+    "rounds": 9,
+    "median": 0.0006165000013425015,
+    "iqr": 8.899995009414852e-06,
+    "q1": 0.000610800001595635,
+    "q3": 0.0006196999966050498,
+    "iqr_outliers": 2,
+    "stddev_outliers": 1,
+    "outliers": "1;2",
+    "ld15iqr": 0.000610800001595635,
+    "hd15iqr": 0.0006233000021893531,
+    "ops": 1637.0482212546067,
+    "total": 0.0054976999963400885,
+    "iterations": 1,
+    "data": [
+     0.0006165000013425015,
+     0.0005969999983790331,
+     0.000610800001595635,
+     0.0006151999987196177,
+     0.0006202000004122965,
+     0.0005755999954999425,
+     0.0006233000021893531,
+     0.0006196999966050498,
+     0.0006194000015966594
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "to_float32 dense float64:1000000x1[op=to_float32 dense float64:1000000x1]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::to_float32 dense float64:1000000x1[op=to_float32 dense float64:1000000x1]",
+   "params": {
+    "op": "to_float32 dense float64:1000000x1"
+   },
+   "param": "to_float32 dense float64:1000000x1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 742404096,
+    "numpy": true,
+    "digest": "a6bb93f3c1ee6df8",
+    "numpy_seconds": 0.0008645000004131967
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00011813333306539182,
+    "max": 0.00014943333129243305,
+    "mean": 0.0001323555552517064,
+    "stddev": 9.402259959502054e-06,
+    "rounds": 9,
+    "median": 0.00013333333239036924,
+    "iqr": 9.23333088091266e-06,
+    "q1": 0.00012790000134070093,
+    "q3": 0.00013713333222161359,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.00011813333306539182,
+    "hd15iqr": 0.00014943333129243305,
+    "ops": 7555.406330306695,
+    "total": 0.0011911999972653575,
+    "iterations": 1,
+    "data": [
+     0.0001218999993094864,
+     0.00013903333456255496,
+     0.00014943333129243305,
+     0.00013713333222161359,
+     0.00013333333239036924,
+     0.00011813333306539182,
+     0.00013496666603411236,
+     0.00012936666704869518,
+     0.00012790000134070093
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "exp dense float64:1000000x1[op=exp dense float64:1000000x1]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::exp dense float64:1000000x1[op=exp dense float64:1000000x1]",
+   "params": {
+    "op": "exp dense float64:1000000x1"
+   },
+   "param": "exp dense float64:1000000x1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 767647744,
+    "numpy": true,
+    "digest": "106d4a07dc1fa413",
+    "numpy_seconds": 0.004796666665545975
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0004929666659639528,
+    "max": 0.0005888333350109557,
+    "mean": 0.000510766666492499,
+    "stddev": 2.9977089190520984e-05,
+    "rounds": 9,
+    "median": 0.0005016999978882571,
+    "iqr": 7.933333108667284e-06,
+    "q1": 0.0004959333333924102,
+    "q3": 0.0005038666665010775,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0004929666659639528,
+    "hd15iqr": 0.0005151000004843809,
+    "ops": 1957.8411544886628,
+    "total": 0.004596899998432491,
+    "iterations": 1,
+    "data": [
+     0.000502566666303513,
+     0.000500633332800741,
+     0.0004929666659639528,
+     0.0004959333333924102,
+     0.0005038666665010775,
+     0.0004953000000872029,
+     0.0005016999978882571,
+     0.0005151000004843809,
+     0.0005888333350109557
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "to_int8 dense int32:1000000x1[op=to_int8 dense int32:1000000x1]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::to_int8 dense int32:1000000x1[op=to_int8 dense int32:1000000x1]",
+   "params": {
+    "op": "to_int8 dense int32:1000000x1"
+   },
+   "param": "to_int8 dense int32:1000000x1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 807784448,
+    "numpy": true,
+    "digest": "5bf43e02cef7297e",
+    "numpy_seconds": 0.00036546666766904917
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 8.580000091266508e-05,
+    "max": 0.0001018999998147289,
+    "mean": 9.55814816902771e-05,
+    "stddev": 4.699500798853458e-06,
+    "rounds": 9,
+    "median": 9.590000020883356e-05,
+    "iqr": 5.000001692678779e-06,
+    "q1": 9.363333325988303e-05,
+    "q3": 9.863333495256181e-05,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 9.313333430327475e-05,
+    "hd15iqr": 0.0001018999998147289,
+    "ops": 10462.27765374476,
+    "total": 0.0008602333352124939,
+    "iterations": 1,
+    "data": [
+     9.406666504219174e-05,
+     8.580000091266508e-05,
+     9.863333495256181e-05,
+     9.313333430327475e-05,
+     9.590000020883356e-05,
+     9.363333325988303e-05,
+     9.946666735534866e-05,
+     0.0001018999998147289,
+     9.76999993630064e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "to_int8 dense bool:1000000x1[op=to_int8 dense bool:1000000x1]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::to_int8 dense bool:1000000x1[op=to_int8 dense bool:1000000x1]",
+   "params": {
+    "op": "to_int8 dense bool:1000000x1"
+   },
+   "param": "to_int8 dense bool:1000000x1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 823816192,
+    "numpy": true,
+    "digest": "8d3a7dacc2c67c7f",
+    "numpy_seconds": 0.00038333333456345525
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0013054333321633749,
+    "max": 0.0016821000002285775,
+    "mean": 0.0013814629626857048,
+    "stddev": 0.00013081611307417962,
+    "rounds": 9,
+    "median": 0.001318033331093223,
+    "iqr": 2.609999743678304e-05,
+    "q1": 0.0013132000021869317,
+    "q3": 0.0013392999996237147,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.0013054333321633749,
+    "hd15iqr": 0.0013392999996237147,
+    "ops": 723.8702933127488,
+    "total": 0.012433166664171344,
+    "iterations": 1,
+    "data": [
+     0.001517333332837249,
+     0.0013154333331234132,
+     0.0013392999996237147,
+     0.0013054333321633749,
+     0.0013114999989435698,
+     0.0013132000021869317,
+     0.001318033331093223,
+     0.0013308333339712892,
+     0.0016821000002285775
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "exp dense bool:1000000x1[op=exp dense bool:1000000x1]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::exp dense bool:1000000x1[op=exp dense bool:1000000x1]",
+   "params": {
+    "op": "exp dense bool:1000000x1"
+   },
+   "param": "exp dense bool:1000000x1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 828841984,
+    "numpy": true,
+    "digest": "ee353be71adfc6fa",
+    "numpy_seconds": 0.01590250000056888
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0013490999990608543,
+    "max": 0.0017233333346666768,
+    "mean": 0.0015171333334701895,
+    "stddev": 0.0001589840478364995,
+    "rounds": 9,
+    "median": 0.0014930333321293194,
+    "iqr": 0.00029296666374042,
+    "q1": 0.0013762333352739613,
+    "q3": 0.0016691999990143813,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 0.0013490999990608543,
+    "hd15iqr": 0.0017233333346666768,
+    "ops": 659.1378476357557,
+    "total": 0.013654200001231706,
+    "iterations": 1,
+    "data": [
+     0.001683299999664693,
+     0.0014930333321293194,
+     0.0013762333352739613,
+     0.0013763000000229415,
+     0.0016691999990143813,
+     0.0016318000004199955,
+     0.0013490999990608543,
+     0.0013519000009788822,
+     0.0017233333346666768
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "add3 dense float16:1000000x1[op=add3 dense float16:1000000x1]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::add3 dense float16:1000000x1[op=add3 dense float16:1000000x1]",
+   "params": {
+    "op": "add3 dense float16:1000000x1"
+   },
+   "param": "add3 dense float16:1000000x1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 833916928,
+    "numpy": true,
+    "digest": "7fd0e035936eb0cd",
+    "numpy_seconds": 0.006421933333816317
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0004789666660750906,
+    "max": 0.0004954333320104828,
+    "mean": 0.0004897555554634891,
+    "stddev": 5.1358488661579946e-06,
+    "rounds": 9,
+    "median": 0.0004905666670917223,
+    "iqr": 5.866667682615401e-06,
+    "q1": 0.0004869999999452072,
+    "q3": 0.0004928666676278226,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.0004789666660750906,
+    "hd15iqr": 0.0004954333320104828,
+    "ops": 2041.8349293733518,
+    "total": 0.004407799999171402,
+    "iterations": 1,
+    "data": [
+     0.0004954333320104828,
+     0.0004865333345757487,
+     0.0004928666676278226,
+     0.0004890999989584088,
+     0.0004905666670917223,
+     0.0004948999994667247,
+     0.0004869999999452072,
+     0.0004924333334201947,
+     0.0004789666660750906
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "abs dense complex128:4000[op=abs dense complex128:4000]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::abs dense complex128:4000[op=abs dense complex128:4000]",
+   "params": {
+    "op": "abs dense complex128:4000"
+   },
+   "param": "abs dense complex128:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1481588736,
+    "numpy": true,
+    "digest": "0752739ca85b4fcc",
+    "numpy_seconds": 0.035879899995052256
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.012706000001344364,
+    "max": 0.01358549999713432,
+    "mean": 0.013084277777428118,
+    "stddev": 0.0003739266430672971,
+    "rounds": 9,
+    "median": 0.01293219999934081,
+    "iqr": 0.0006692000024486333,
+    "q1": 0.012759899997035973,
+    "q3": 0.013429099999484606,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.012706000001344364,
+    "hd15iqr": 0.01358549999713432,
+    "ops": 76.42760395419874,
+    "total": 0.11775849999685306,
+    "iterations": 1,
+    "data": [
+     0.013415100002021063,
+     0.01276299999881303,
+     0.01358549999713432,
+     0.013429099999484606,
+     0.012706000001344364,
+     0.01293219999934081,
+     0.01344740000058664,
+     0.012720300001092255,
+     0.012759899997035973
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "copy dense complex128:4000[op=copy dense complex128:4000]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::copy dense complex128:4000[op=copy dense complex128:4000]",
+   "params": {
+    "op": "copy dense complex128:4000"
+   },
+   "param": "copy dense complex128:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2122936320,
+    "numpy": true,
+    "digest": "797af683d8d56d6c",
+    "numpy_seconds": 0.03498090000357479
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.014776600000914186,
+    "max": 0.015255900005286094,
+    "mean": 0.01499504444574187,
+    "stddev": 0.00016473587322896128,
+    "rounds": 9,
+    "median": 0.0149301000055857,
+    "iqr": 0.0002576000042608939,
+    "q1": 0.014886299999488983,
+    "q3": 0.015143900003749877,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.014776600000914186,
+    "hd15iqr": 0.015255900005286094,
+    "ops": 66.68869863096465,
+    "total": 0.13495540001167683,
+    "iterations": 1,
+    "data": [
+     0.015143900003749877,
+     0.015169599995715544,
+     0.014839800001936965,
+     0.01491379999788478,
+     0.015255900005286094,
+     0.014886299999488983,
+     0.014776600000914186,
+     0.0150394000011147,
+     0.0149301000055857
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "add3 dense complex128:4000[op=add3 dense complex128:4000]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::add3 dense complex128:4000[op=add3 dense complex128:4000]",
+   "params": {
+    "op": "add3 dense complex128:4000"
+   },
+   "param": "add3 dense complex128:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2764070912,
+    "numpy": true,
+    "digest": "fd4f61de01ed2c5b",
+    "numpy_seconds": 0.04217610000341665
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.01980119999643648,
+    "max": 0.02086570000392385,
+    "mean": 0.020297911111103732,
+    "stddev": 0.00041732368908079637,
+    "rounds": 9,
+    "median": 0.020361700000648852,
+    "iqr": 0.000749099999666214,
+    "q1": 0.019947699998738244,
+    "q3": 0.020696799998404458,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 0.01980119999643648,
+    "hd15iqr": 0.02086570000392385,
+    "ops": 49.266153276873986,
+    "total": 0.1826811999999336,
+    "iterations": 1,
+    "data": [
+     0.02078379999875324,
+     0.020379800000227988,
+     0.02086570000392385,
+     0.01980119999643648,
+     0.020003799996629823,
+     0.019947699998738244,
+     0.020361700000648852,
+     0.020696799998404458,
+     0.019840700006170664
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "exp dense complex128:4000[op=exp dense complex128:4000]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::exp dense complex128:4000[op=exp dense complex128:4000]",
+   "params": {
+    "op": "exp dense complex128:4000"
+   },
+   "param": "exp dense complex128:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2764120064,
+    "numpy": true,
+    "digest": "de3d6ed52086a110",
+    "numpy_seconds": 0.38496630000008736
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.048429499998746905,
+    "max": 0.057435199996689335,
+    "mean": 0.04976891111032779,
+    "stddev": 0.002899150291121902,
+    "rounds": 9,
+    "median": 0.04874339999514632,
+    "iqr": 0.0005107999968458898,
+    "q1": 0.048569400001724716,
+    "q3": 0.049080199998570606,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.048429499998746905,
+    "hd15iqr": 0.049670899999910034,
+    "ops": 20.092864756136592,
+    "total": 0.4479201999929501,
+    "iterations": 1,
+    "data": [
+     0.057435199996689335,
+     0.049670899999910034,
+     0.04874339999514632,
+     0.04876230000081705,
+     0.048509200001717545,
+     0.049080199998570606,
+     0.048569400001724716,
+     0.048720099999627564,
+     0.048429499998746905
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "pow3 dense complex128:4000[op=pow3 dense complex128:4000]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::pow3 dense complex128:4000[op=pow3 dense complex128:4000]",
+   "params": {
+    "op": "pow3 dense complex128:4000"
+   },
+   "param": "pow3 dense complex128:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2764120064,
+    "numpy": true,
+    "digest": "d2491c847ffb178c",
+    "numpy_seconds": 0.2907058999990113
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.02018300000054296,
+    "max": 0.02448319999530213,
+    "mean": 0.02088762222168346,
+    "stddev": 0.0013803640111017372,
+    "rounds": 9,
+    "median": 0.020480299994233064,
+    "iqr": 0.00029210000502644107,
+    "q1": 0.020228499997756444,
+    "q3": 0.020520600002782885,
+    "iqr_outliers": 2,
+    "stddev_outliers": 1,
+    "outliers": "1;2",
+    "ld15iqr": 0.02018300000054296,
+    "hd15iqr": 0.020520600002782885,
+    "ops": 47.87524350004277,
+    "total": 0.18798859999515116,
+    "iterations": 1,
+    "data": [
+     0.020228499997756444,
+     0.02448319999530213,
+     0.020217600002069958,
+     0.02018300000054296,
+     0.020491399998718407,
+     0.021139800002856646,
+     0.020480299994233064,
+     0.020244200000888668,
+     0.020520600002782885
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "isnan dense complex128:4000[op=isnan dense complex128:4000]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::isnan dense complex128:4000[op=isnan dense complex128:4000]",
+   "params": {
+    "op": "isnan dense complex128:4000"
+   },
+   "param": "isnan dense complex128:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2764120064,
+    "numpy": true,
+    "digest": "8c80d9a96c1bda82",
+    "numpy_seconds": 0.02300169999944046
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.005854800001543481,
+    "max": 0.00623759999871254,
+    "mean": 0.00599152222114046,
+    "stddev": 0.00014697674684738536,
+    "rounds": 9,
+    "median": 0.005921999996644445,
+    "iqr": 0.00020360000053187832,
+    "q1": 0.0058906999984174035,
+    "q3": 0.006094299998949282,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.005854800001543481,
+    "hd15iqr": 0.00623759999871254,
+    "ops": 166.90249373883728,
+    "total": 0.05392369999026414,
+    "iterations": 1,
+    "data": [
+     0.006094299998949282,
+     0.005952699997578748,
+     0.005921999996644445,
+     0.006200899995747022,
+     0.005893000001378823,
+     0.00623759999871254,
+     0.0058906999984174035,
+     0.005877700001292396,
+     0.005854800001543481
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "T.copy dense complex128:4000[op=T.copy dense complex128:4000]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::T.copy dense complex128:4000[op=T.copy dense complex128:4000]",
+   "params": {
+    "op": "T.copy dense complex128:4000"
+   },
+   "param": "T.copy dense complex128:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2764120064,
+    "numpy": true,
+    "digest": "5520ac0a92c55bad",
+    "numpy_seconds": 0.1523961999992025
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03048859999398701,
+    "max": 0.031935999999404885,
+    "mean": 0.03137001110978114,
+    "stddev": 0.0005117317808320416,
+    "rounds": 9,
+    "median": 0.0314146000018809,
+    "iqr": 0.0008459000018774532,
+    "q1": 0.031007499994302634,
+    "q3": 0.03185339999618009,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.03048859999398701,
+    "hd15iqr": 0.031935999999404885,
+    "ops": 31.8775787646502,
+    "total": 0.28233009998803027,
+    "iterations": 1,
+    "data": [
+     0.03048859999398701,
+     0.031036200001835823,
+     0.031935999999404885,
+     0.0314146000018809,
+     0.03187600000092061,
+     0.031007499994302634,
+     0.03172150000318652,
+     0.03185339999618009,
+     0.0309962999963318
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "to_complex128 dense int32:4000[op=to_complex128 dense int32:4000]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::to_complex128 dense int32:4000[op=to_complex128 dense int32:4000]",
+   "params": {
+    "op": "to_complex128 dense int32:4000"
+   },
+   "param": "to_complex128 dense int32:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2773508096,
+    "numpy": true,
+    "digest": "c927b740ae3a7958",
+    "numpy_seconds": 0.03407569999399129
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.015043200000945944,
+    "max": 0.016013000000384636,
+    "mean": 0.015415888889239997,
+    "stddev": 0.00034156310611613283,
+    "rounds": 9,
+    "median": 0.015375100003439002,
+    "iqr": 0.0005806999979540706,
+    "q1": 0.015084099999512546,
+    "q3": 0.015664799997466616,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.015043200000945944,
+    "hd15iqr": 0.016013000000384636,
+    "ops": 64.86813749014378,
+    "total": 0.13874300000315998,
+    "iterations": 1,
+    "data": [
+     0.016013000000384636,
+     0.015084099999512546,
+     0.015043300001707394,
+     0.01573639999696752,
+     0.015495100000407547,
+     0.015375100003439002,
+     0.015043200000945944,
+     0.015664799997466616,
+     0.015288000002328772
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "to_float64 diag float64:32[op=to_float64 diag float64:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::to_float64 diag float64:32[op=to_float64 diag float64:32]",
+   "params": {
+    "op": "to_float64 diag float64:32"
+   },
+   "param": "to_float64 diag float64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 707547136,
+    "numpy": true,
+    "digest": "f596d6cfddd45bb7",
+    "numpy_seconds": 7.430000065748269e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 7.228333318683629e-06,
+    "max": 7.604333344109667e-06,
+    "mean": 7.4090370401757325e-06,
+    "stddev": 1.203280824475137e-07,
+    "rounds": 9,
+    "median": 7.446333329426125e-06,
+    "iqr": 1.6633333871141113e-07,
+    "q1": 7.3159999980513625e-06,
+    "q3": 7.482333336762774e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 7.228333318683629e-06,
+    "hd15iqr": 7.604333344109667e-06,
+    "ops": 134970.30647538527,
+    "total": 6.668133336158159e-05,
+    "iterations": 1,
+    "data": [
+     7.228333318683629e-06,
+     7.3433333454886455e-06,
+     7.293333328561857e-06,
+     7.446333329426125e-06,
+     7.3159999980513625e-06,
+     7.503333351147982e-06,
+     7.464000009349547e-06,
+     7.482333336762774e-06,
+     7.604333344109667e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "add3 diag float64:32[op=add3 diag float64:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::add3 diag float64:32[op=add3 diag float64:32]",
+   "params": {
+    "op": "add3 diag float64:32"
+   },
+   "param": "add3 diag float64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 707547136,
+    "numpy": true,
+    "digest": "22b410d2dd94818e",
+    "numpy_seconds": 1.2633333244593813e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.527333342897085e-06,
+    "max": 4.727999985334463e-06,
+    "mean": 4.605999994156365e-06,
+    "stddev": 6.525185911629258e-08,
+    "rounds": 9,
+    "median": 4.592333328522121e-06,
+    "iqr": 9.93333378573881e-08,
+    "q1": 4.548999980518905e-06,
+    "q3": 4.648333318376293e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 4.527333342897085e-06,
+    "hd15iqr": 4.727999985334463e-06,
+    "ops": 217108.12011912736,
+    "total": 4.1453999947407284e-05,
+    "iterations": 1,
+    "data": [
+     4.527333342897085e-06,
+     4.58966666580333e-06,
+     4.663333335580925e-06,
+     4.6143333262686306e-06,
+     4.548999980518905e-06,
+     4.5416666641055296e-06,
+     4.592333328522121e-06,
+     4.648333318376293e-06,
+     4.727999985334463e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "isnan diag float64:32[op=isnan diag float64:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::isnan diag float64:32[op=isnan diag float64:32]",
+   "params": {
+    "op": "isnan diag float64:32"
+   },
+   "param": "isnan diag float64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 707547136,
+    "numpy": true,
+    "digest": "a8fc6ded041f7efd",
+    "numpy_seconds": 6.416666777416443e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.735333350254223e-06,
+    "max": 5.020333337597549e-06,
+    "mean": 4.8482592602441495e-06,
+    "stddev": 8.914918460420133e-08,
+    "rounds": 9,
+    "median": 4.849666656809859e-06,
+    "iqr": 1.0600000678095987e-07,
+    "q1": 4.77666665877526e-06,
+    "q3": 4.88266666555622e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 4.735333350254223e-06,
+    "hd15iqr": 5.020333337597549e-06,
+    "ops": 206259.59675878426,
+    "total": 4.363433334219735e-05,
+    "iterations": 1,
+    "data": [
+     4.735333350254223e-06,
+     4.849666656809859e-06,
+     4.88266666555622e-06,
+     4.801000007622254e-06,
+     4.773333324313474e-06,
+     4.77666665877526e-06,
+     4.864666674014491e-06,
+     4.9306666672540205e-06,
+     5.020333337597549e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "to_float64 diag int8:32[op=to_float64 diag int8:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::to_float64 diag int8:32[op=to_float64 diag int8:32]",
+   "params": {
+    "op": "to_float64 diag int8:32"
+   },
+   "param": "to_float64 diag int8:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708251648,
+    "numpy": true,
+    "digest": "bedfeec877a25182",
+    "numpy_seconds": 1.077999986591749e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 7.651333313939783e-06,
+    "max": 8.228333317674697e-06,
+    "mean": 7.847074065702381e-06,
+    "stddev": 1.6424607129679976e-07,
+    "rounds": 9,
+    "median": 7.816999980908197e-06,
+    "iqr": 8.866668698222804e-08,
+    "q1": 7.75333331451596e-06,
+    "q3": 7.842000001498188e-06,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 7.651333313939783e-06,
+    "hd15iqr": 7.945000009688859e-06,
+    "ops": 127436.03432657181,
+    "total": 7.062366659132143e-05,
+    "iterations": 1,
+    "data": [
+     7.75333331451596e-06,
+     7.945000009688859e-06,
+     8.228333317674697e-06,
+     7.74000000092201e-06,
+     7.812333327213613e-06,
+     7.651333313939783e-06,
+     7.816999980908197e-06,
+     7.834333324960122e-06,
+     7.842000001498188e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "add3 diag int8:32[op=add3 diag int8:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::add3 diag int8:32[op=add3 diag int8:32]",
+   "params": {
+    "op": "add3 diag int8:32"
+   },
+   "param": "add3 diag int8:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708251648,
+    "numpy": true,
+    "digest": "f7e5ce1a9664c52a",
+    "numpy_seconds": 1.3473333334938313e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.961666660771395e-06,
+    "max": 5.6986666701656455e-06,
+    "mean": 5.140592590948843e-06,
+    "stddev": 2.2327255524101686e-07,
+    "rounds": 9,
+    "median": 5.103666674889003e-06,
+    "iqr": 1.540000084787614e-07,
+    "q1": 5.006666663878907e-06,
+    "q3": 5.160666672357669e-06,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 4.961666660771395e-06,
+    "hd15iqr": 5.17966667151389e-06,
+    "ops": 194530.1017942411,
+    "total": 4.6265333318539584e-05,
+    "iterations": 1,
+    "data": [
+     5.103666674889003e-06,
+     5.17966667151389e-06,
+     5.006666663878907e-06,
+     5.0376666573962815e-06,
+     4.961666660771395e-06,
+     4.987666664722686e-06,
+     5.160666672357669e-06,
+     5.128999982844107e-06,
+     5.6986666701656455e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "isnan diag int8:32[op=isnan diag int8:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::isnan diag int8:32[op=isnan diag int8:32]",
+   "params": {
+    "op": "isnan diag int8:32"
+   },
+   "param": "isnan diag int8:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708251648,
+    "numpy": true,
+    "digest": "a8fc6ded041f7efd",
+    "numpy_seconds": 7.393333362415433e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.739999979695616e-06,
+    "max": 4.921666671483157e-06,
+    "mean": 4.819814812098802e-06,
+    "stddev": 6.973603378122718e-08,
+    "rounds": 9,
+    "median": 4.821666661882773e-06,
+    "iqr": 1.1933332037491078e-07,
+    "q1": 4.7500000073341655e-06,
+    "q3": 4.869333327709076e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 5,
+    "outliers": "5;0",
+    "ld15iqr": 4.739999979695616e-06,
+    "hd15iqr": 4.921666671483157e-06,
+    "ops": 207476.8510793773,
+    "total": 4.337833330888922e-05,
+    "iterations": 1,
+    "data": [
+     4.7500000073341655e-06,
+     4.921666671483157e-06,
+     4.869333327709076e-06,
+     4.796333329674477e-06,
+     4.739999979695616e-06,
+     4.740000003948808e-06,
+     4.831333329396632e-06,
+     4.821666661882773e-06,
+     4.907999997764515e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "to_float64 diag int64:32[op=to_float64 diag int64:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::to_float64 diag int64:32[op=to_float64 diag int64:32]",
+   "params": {
+    "op": "to_float64 diag int64:32"
+   },
+   "param": "to_float64 diag int64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708251648,
+    "numpy": true,
+    "digest": "4128219d7bde7918",
+    "numpy_seconds": 1.0006666707340627e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 7.580999978623974e-06,
+    "max": 8.321333346733203e-06,
+    "mean": 7.86792592272697e-06,
+    "stddev": 2.1093890331579622e-07,
+    "rounds": 9,
+    "median": 7.84166666562669e-06,
+    "iqr": 2.0066669094376212e-07,
+    "q1": 7.731666652640949e-06,
+    "q3": 7.932333343584711e-06,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 7.580999978623974e-06,
+    "hd15iqr": 7.977333346692224e-06,
+    "ops": 127098.29881741015,
+    "total": 7.081133330454274e-05,
+    "iterations": 1,
+    "data": [
+     7.977333346692224e-06,
+     7.84166666562669e-06,
+     7.835333332574617e-06,
+     7.897999991352359e-06,
+     7.580999978623974e-06,
+     7.692666646714011e-06,
+     7.932333343584711e-06,
+     7.731666652640949e-06,
+     8.321333346733203e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "add3 diag int64:32[op=add3 diag int64:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::add3 diag int64:32[op=add3 diag int64:32]",
+   "params": {
+    "op": "add3 diag int64:32"
+   },
+   "param": "add3 diag int64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708251648,
+    "numpy": true,
+    "digest": "28bd050f6dca4273",
+    "numpy_seconds": 1.378999998754201e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.0656666765765595e-06,
+    "max": 5.81233335348467e-06,
+    "mean": 5.249555553611436e-06,
+    "stddev": 2.2052167365780166e-07,
+    "rounds": 9,
+    "median": 5.176666672923602e-06,
+    "iqr": 5.7333333340163315e-08,
+    "q1": 5.162333327461965e-06,
+    "q3": 5.219666660802128e-06,
+    "iqr_outliers": 3,
+    "stddev_outliers": 1,
+    "outliers": "1;3",
+    "ld15iqr": 5.144666647538543e-06,
+    "hd15iqr": 5.219666660802128e-06,
+    "ops": 190492.31688043554,
+    "total": 4.724599998250293e-05,
+    "iterations": 1,
+    "data": [
+     5.170333315618336e-06,
+     5.219666660802128e-06,
+     5.162333327461965e-06,
+     5.307999987659666e-06,
+     5.0656666765765595e-06,
+     5.144666647538543e-06,
+     5.176666672923602e-06,
+     5.186333340437462e-06,
+     5.81233335348467e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "isnan diag int64:32[op=isnan diag int64:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::isnan diag int64:32[op=isnan diag int64:32]",
+   "params": {
+    "op": "isnan diag int64:32"
+   },
+   "param": "isnan diag int64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708251648,
+    "numpy": true,
+    "digest": "a8fc6ded041f7efd",
+    "numpy_seconds": 7.67666667040127e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.595666662983907e-06,
+    "max": 5.307666651788168e-06,
+    "mean": 4.842185185730664e-06,
+    "stddev": 2.0352866509797537e-07,
+    "rounds": 9,
+    "median": 4.810666650882922e-06,
+    "iqr": 1.243333584473773e-07,
+    "q1": 4.7546666610287505e-06,
+    "q3": 4.879000019476128e-06,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 4.595666662983907e-06,
+    "hd15iqr": 4.947999987052753e-06,
+    "ops": 206518.33039076644,
+    "total": 4.357966667157598e-05,
+    "iterations": 1,
+    "data": [
+     4.595666662983907e-06,
+     4.947999987052753e-06,
+     4.802333351108246e-06,
+     4.813666673726403e-06,
+     4.668000013528702e-06,
+     4.879000019476128e-06,
+     4.7546666610287505e-06,
+     4.810666650882922e-06,
+     5.307666651788168e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "add3 diag complex128:32[op=add3 diag complex128:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::add3 diag complex128:32[op=add3 diag complex128:32]",
+   "params": {
+    "op": "add3 diag complex128:32"
+   },
+   "param": "add3 diag complex128:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708251648,
+    "numpy": true,
+    "digest": "6e4e469d593f003d",
+    "numpy_seconds": 1.5309999920039747e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.899000001993651e-06,
+    "max": 5.665666661419285e-06,
+    "mean": 5.083703702742544e-06,
+    "stddev": 2.3289270350865676e-07,
+    "rounds": 9,
+    "median": 5.056333344934198e-06,
+    "iqr": 1.629999799964326e-07,
+    "q1": 4.921333335611659e-06,
+    "q3": 5.084333315608091e-06,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 4.899000001993651e-06,
+    "hd15iqr": 5.118333331968946e-06,
+    "ops": 196706.97949223957,
+    "total": 4.57533333246829e-05,
+    "iterations": 1,
+    "data": [
+     4.921333335611659e-06,
+     5.118333331968946e-06,
+     5.020333337597549e-06,
+     4.914333330816589e-06,
+     4.899000001993651e-06,
+     5.056333344934198e-06,
+     5.07366666473293e-06,
+     5.084333315608091e-06,
+     5.665666661419285e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "isnan diag complex128:32[op=isnan diag complex128:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::isnan diag complex128:32[op=isnan diag complex128:32]",
+   "params": {
+    "op": "isnan diag complex128:32"
+   },
+   "param": "isnan diag complex128:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708251648,
+    "numpy": true,
+    "digest": "a8fc6ded041f7efd",
+    "numpy_seconds": 1.5979999928579975e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.6953333124596e-06,
+    "max": 5.2730000121907025e-06,
+    "mean": 4.880592589163118e-06,
+    "stddev": 1.627630235962679e-07,
+    "rounds": 9,
+    "median": 4.84833333757706e-06,
+    "iqr": 7.233332629160306e-08,
+    "q1": 4.8226666694972665e-06,
+    "q3": 4.8949999957888695e-06,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 4.760999994080824e-06,
+    "hd15iqr": 4.917666665278375e-06,
+    "ops": 204893.152159515,
+    "total": 4.392533330246806e-05,
+    "iterations": 1,
+    "data": [
+     4.6953333124596e-06,
+     4.917666665278375e-06,
+     4.82333331698707e-06,
+     4.8949999957888695e-06,
+     4.760999994080824e-06,
+     4.888999998608294e-06,
+     4.84833333757706e-06,
+     4.8226666694972665e-06,
+     5.2730000121907025e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "abs diag complex128:32[op=abs diag complex128:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::abs diag complex128:32[op=abs diag complex128:32]",
+   "params": {
+    "op": "abs diag complex128:32"
+   },
+   "param": "abs diag complex128:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708251648,
+    "numpy": true,
+    "digest": "2162b04ab5f5df2b",
+    "numpy_seconds": 1.8263333428573483e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.6516666528380786e-06,
+    "max": 5.1680000130242356e-06,
+    "mean": 4.808185182843806e-06,
+    "stddev": 1.551135065872298e-07,
+    "rounds": 9,
+    "median": 4.780333329108544e-06,
+    "iqr": 1.613333491453282e-07,
+    "q1": 4.705666651716456e-06,
+    "q3": 4.867000000861784e-06,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 4.6516666528380786e-06,
+    "hd15iqr": 4.868000008476277e-06,
+    "ops": 207978.6784352904,
+    "total": 4.3273666645594254e-05,
+    "iterations": 1,
+    "data": [
+     4.67233333135179e-06,
+     4.868000008476277e-06,
+     4.7899999966224035e-06,
+     4.705666651716456e-06,
+     4.6516666528380786e-06,
+     4.780333329108544e-06,
+     4.770666661594684e-06,
+     4.867000000861784e-06,
+     5.1680000130242356e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "isnan tri int8:32[op=isnan tri int8:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::isnan tri int8:32[op=isnan tri int8:32]",
+   "params": {
+    "op": "isnan tri int8:32"
+   },
+   "param": "isnan tri int8:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708251648,
+    "numpy": true,
+    "digest": "a8fc6ded041f7efd",
+    "numpy_seconds": 7.666666594256336e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 7.001666672294959e-06,
+    "max": 7.304666675433206e-06,
+    "mean": 7.1903333311503825e-06,
+    "stddev": 1.0817527245872007e-07,
+    "rounds": 9,
+    "median": 7.234333340117398e-06,
+    "iqr": 1.6533335535010996e-07,
+    "q1": 7.099999978284662e-06,
+    "q3": 7.265333333634772e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 7.001666672294959e-06,
+    "hd15iqr": 7.304666675433206e-06,
+    "ops": 139075.61081594668,
+    "total": 6.471299998035345e-05,
+    "iterations": 1,
+    "data": [
+     7.063666659329708e-06,
+     7.099999978284662e-06,
+     7.304666675433206e-06,
+     7.265333333634772e-06,
+     7.001666672294959e-06,
+     7.234333340117398e-06,
+     7.2106666630133985e-06,
+     7.241666656530773e-06,
+     7.291000001714565e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "isnan tri int8:64[op=isnan tri int8:64]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::isnan tri int8:64[op=isnan tri int8:64]",
+   "params": {
+    "op": "isnan tri int8:64"
+   },
+   "param": "isnan tri int8:64",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708251648,
+    "numpy": true,
+    "digest": "3257aadf83909c61",
+    "numpy_seconds": 1.4803333518405756e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 8.100000001528922e-06,
+    "max": 8.429666680361455e-06,
+    "mean": 8.31903704103617e-06,
+    "stddev": 1.2148233642469716e-07,
+    "rounds": 9,
+    "median": 8.362666679507432e-06,
+    "iqr": 1.0333331980897807e-07,
+    "q1": 8.298666677243696e-06,
+    "q3": 8.401999997052675e-06,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 8.298666677243696e-06,
+    "hd15iqr": 8.429666680361455e-06,
+    "ops": 120206.22039151852,
+    "total": 7.487133336932553e-05,
+    "iterations": 1,
+    "data": [
+     8.13566664874088e-06,
+     8.362666679507432e-06,
+     8.298666677243696e-06,
+     8.429666680361455e-06,
+     8.100000001528922e-06,
+     8.38633335661143e-06,
+     8.336333339684642e-06,
+     8.419999988594402e-06,
+     8.401999997052675e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "exp dense float64:32[op=exp dense float64:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::exp dense float64:32[op=exp dense float64:32]",
+   "params": {
+    "op": "exp dense float64:32"
+   },
+   "param": "exp dense float64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 707375104,
+    "numpy": true,
+    "digest": "66b1953350a948b1",
+    "numpy_seconds": 4.71850002213614e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 8.96050001756521e-06,
+    "max": 9.582999991835095e-06,
+    "mean": 9.205388887494336e-06,
+    "stddev": 1.7342212803624352e-07,
+    "rounds": 9,
+    "median": 9.21599999855971e-06,
+    "iqr": 7.499998901039308e-08,
+    "q1": 9.15500000701286e-06,
+    "q3": 9.229999996023253e-06,
+    "iqr_outliers": 3,
+    "stddev_outliers": 2,
+    "outliers": "2;3",
+    "ld15iqr": 9.15500000701286e-06,
+    "hd15iqr": 9.281499987991993e-06,
+    "ops": 108632.02111520954,
+    "total": 8.284849998744903e-05,
+    "iterations": 1,
+    "data": [
+     9.21599999855971e-06,
+     9.221500004059636e-06,
+     8.96050001756521e-06,
+     9.158499997283798e-06,
+     9.042499987117481e-06,
+     9.229999996023253e-06,
+     9.582999991835095e-06,
+     9.15500000701286e-06,
+     9.281499987991993e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "abs dense float64:32[op=abs dense float64:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::abs dense float64:32[op=abs dense float64:32]",
+   "params": {
+    "op": "abs dense float64:32"
+   },
+   "param": "abs dense float64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 707375104,
+    "numpy": true,
+    "digest": "880f9241de823a37",
+    "numpy_seconds": 7.069999992381781e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.8180000158026815e-06,
+    "max": 5.248999987088609e-06,
+    "mean": 5.033888899359024e-06,
+    "stddev": 1.2049786187531326e-07,
+    "rounds": 9,
+    "median": 5.058500028098933e-06,
+    "iqr": 8.750001143198484e-08,
+    "q1": 4.9980000039795415e-06,
+    "q3": 5.085500015411526e-06,
+    "iqr_outliers": 2,
+    "stddev_outliers": 3,
+    "outliers": "3;2",
+    "ld15iqr": 4.91300001158379e-06,
+    "hd15iqr": 5.090500017104205e-06,
+    "ops": 198653.56983292423,
+    "total": 4.530500009423122e-05,
+    "iterations": 1,
+    "data": [
+     5.085500015411526e-06,
+     4.8180000158026815e-06,
+     4.9980000039795415e-06,
+     5.058500028098933e-06,
+     5.090500017104205e-06,
+     5.029000021750107e-06,
+     5.248999987088609e-06,
+     4.91300001158379e-06,
+     5.063499993411824e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "isnan dense float64:32[op=isnan dense float64:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::isnan dense float64:32[op=isnan dense float64:32]",
+   "params": {
+    "op": "isnan dense float64:32"
+   },
+   "param": "isnan dense float64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 707375104,
+    "numpy": true,
+    "digest": "a8fc6ded041f7efd",
+    "numpy_seconds": 6.254999971133657e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.285999988904223e-06,
+    "max": 6.639000021095853e-06,
+    "mean": 6.47900000330992e-06,
+    "stddev": 1.0652846506876536e-07,
+    "rounds": 9,
+    "median": 6.493000000773463e-06,
+    "iqr": 1.049999991664669e-07,
+    "q1": 6.419999990612268e-06,
+    "q3": 6.524999989778735e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 6.285999988904223e-06,
+    "hd15iqr": 6.639000021095853e-06,
+    "ops": 154344.80621841812,
+    "total": 5.8311000029789286e-05,
+    "iterations": 1,
+    "data": [
+     6.524999989778735e-06,
+     6.285999988904223e-06,
+     6.425500032491982e-06,
+     6.600500018976163e-06,
+     6.639000021095853e-06,
+     6.50499998300802e-06,
+     6.419999990612268e-06,
+     6.4170000041485765e-06,
+     6.493000000773463e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "add3 dense float64:32[op=add3 dense float64:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::add3 dense float64:32[op=add3 dense float64:32]",
+   "params": {
+    "op": "add3 dense float64:32"
+   },
+   "param": "add3 dense float64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "74f103ec98fe1fad",
+    "numpy_seconds": 1.2459999925340526e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.5664999925065784e-06,
+    "max": 4.803000010724645e-06,
+    "mean": 4.715777779185575e-06,
+    "stddev": 9.00201688722932e-08,
+    "rounds": 9,
+    "median": 4.767499995068647e-06,
+    "iqr": 1.1899999663000916e-07,
+    "q1": 4.664000007323921e-06,
+    "q3": 4.78300000395393e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 4.5664999925065784e-06,
+    "hd15iqr": 4.803000010724645e-06,
+    "ops": 212054.0972930879,
+    "total": 4.244200001267018e-05,
+    "iterations": 1,
+    "data": [
+     4.803000010724645e-06,
+     4.5664999925065784e-06,
+     4.590500029735267e-06,
+     4.664000007323921e-06,
+     4.79449998238124e-06,
+     4.702500009443611e-06,
+     4.770499981532339e-06,
+     4.767499995068647e-06,
+     4.78300000395393e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "pow3 dense float64:32[op=pow3 dense float64:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::pow3 dense float64:32[op=pow3 dense float64:32]",
+   "params": {
+    "op": "pow3 dense float64:32"
+   },
+   "param": "pow3 dense float64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "ed4b6be6f7b8ffd4",
+    "numpy_seconds": 1.685449999058619e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 2.0187999980407766e-05,
+    "max": 2.072999999654712e-05,
+    "mean": 2.057944443852951e-05,
+    "stddev": 1.6396598045380034e-07,
+    "rounds": 9,
+    "median": 2.064500000415137e-05,
+    "iqr": 1.1900003300979896e-07,
+    "q1": 2.054699998552678e-05,
+    "q3": 2.066600001853658e-05,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 2.0484999986365437e-05,
+    "hd15iqr": 2.072999999654712e-05,
+    "ops": 48592.17667352415,
+    "total": 0.0001852149999467656,
+    "iterations": 1,
+    "data": [
+     2.064500000415137e-05,
+     2.0187999980407766e-05,
+     2.0484999986365437e-05,
+     2.0618499984266237e-05,
+     2.072999999654712e-05,
+     2.0680000016000122e-05,
+     2.054699998552678e-05,
+     2.066600001853658e-05,
+     2.0655499974964185e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "exp dense int8:32[op=exp dense int8:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::exp dense int8:32[op=exp dense int8:32]",
+   "params": {
+    "op": "exp dense int8:32"
+   },
+   "param": "exp dense int8:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "2ce5bd8c57d0e379",
+    "numpy_seconds": 2.7480999997351318e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.0650500007614027e-05,
+    "max": 1.0829999991983641e-05,
+    "mean": 1.0739388886172996e-05,
+    "stddev": 5.367247821138528e-08,
+    "rounds": 9,
+    "median": 1.0742999984358903e-05,
+    "iqr": 5.3999938245397535e-08,
+    "q1": 1.0705500026233494e-05,
+    "q3": 1.0759499964478892e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 1.0650500007614027e-05,
+    "hd15iqr": 1.0829999991983641e-05,
+    "ops": 93115.16796709949,
+    "total": 9.665449997555697e-05,
+    "iterations": 1,
+    "data": [
+     1.0729499990702607e-05,
+     1.0691000024962704e-05,
+     1.0650500007614027e-05,
+     1.0705500026233494e-05,
+     1.0829999991983641e-05,
+     1.0753999995358753e-05,
+     1.0742999984358903e-05,
+     1.0759499964478892e-05,
+     1.0791499989863951e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "abs dense int8:32[op=abs dense int8:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::abs dense int8:32[op=abs dense int8:32]",
+   "params": {
+    "op": "abs dense int8:32"
+   },
+   "param": "abs dense int8:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "38d81e6eb7fedb31",
+    "numpy_seconds": 9.415000022272579e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.085499990149401e-06,
+    "max": 6.380499980878085e-06,
+    "mean": 6.161111111093002e-06,
+    "stddev": 8.979482268770888e-08,
+    "rounds": 9,
+    "median": 6.1505000121542255e-06,
+    "iqr": 4.849996912525906e-08,
+    "q1": 6.103500018070918e-06,
+    "q3": 6.151999987196177e-06,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 6.085499990149401e-06,
+    "hd15iqr": 6.204500023159198e-06,
+    "ops": 162308.38593375028,
+    "total": 5.544999999983702e-05,
+    "iterations": 1,
+    "data": [
+     6.151999987196177e-06,
+     6.15149998338893e-06,
+     6.085499990149401e-06,
+     6.102500010456424e-06,
+     6.204500023159198e-06,
+     6.1194999943836596e-06,
+     6.380499980878085e-06,
+     6.1505000121542255e-06,
+     6.103500018070918e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "isnan dense int8:32[op=isnan dense int8:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::isnan dense int8:32[op=isnan dense int8:32]",
+   "params": {
+    "op": "isnan dense int8:32"
+   },
+   "param": "isnan dense int8:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "a8fc6ded041f7efd",
+    "numpy_seconds": 7.299999924725853e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.5620000057388094e-06,
+    "max": 5.753000004915521e-06,
+    "mean": 5.656000001989822e-06,
+    "stddev": 6.593462708980518e-08,
+    "rounds": 9,
+    "median": 5.658000009134412e-06,
+    "iqr": 1.2000000424450297e-07,
+    "q1": 5.598499992629513e-06,
+    "q3": 5.718499996874016e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 5.5620000057388094e-06,
+    "hd15iqr": 5.753000004915521e-06,
+    "ops": 176803.39456297606,
+    "total": 5.0904000017908403e-05,
+    "iterations": 1,
+    "data": [
+     5.658000009134412e-06,
+     5.636999994749203e-06,
+     5.5620000057388094e-06,
+     5.590500004473142e-06,
+     5.718499996874016e-06,
+     5.6625000070198436e-06,
+     5.753000004915521e-06,
+     5.724000002373941e-06,
+     5.598499992629513e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "add3 dense int8:32[op=add3 dense int8:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::add3 dense int8:32[op=add3 dense int8:32]",
+   "params": {
+    "op": "add3 dense int8:32"
+   },
+   "param": "add3 dense int8:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "57218cc4cfd26a88",
+    "numpy_seconds": 1.344500014965888e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.438000007416122e-06,
+    "max": 5.799000027764123e-06,
+    "mean": 5.637777778449365e-06,
+    "stddev": 1.2526649587585364e-07,
+    "rounds": 9,
+    "median": 5.638000002363696e-06,
+    "iqr": 1.164999775937759e-07,
+    "q1": 5.591500012087636e-06,
+    "q3": 5.707999989681412e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 5.438000007416122e-06,
+    "hd15iqr": 5.799000027764123e-06,
+    "ops": 177374.85216649383,
+    "total": 5.0740000006044284e-05,
+    "iterations": 1,
+    "data": [
+     5.596500013780314e-06,
+     5.799000027764123e-06,
+     5.438000007416122e-06,
+     5.481999978655949e-06,
+     5.591500012087636e-06,
+     5.638000002363696e-06,
+     5.789499991806224e-06,
+     5.707999989681412e-06,
+     5.697499982488808e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "pow3 dense int8:32[op=pow3 dense int8:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::pow3 dense int8:32[op=pow3 dense int8:32]",
+   "params": {
+    "op": "pow3 dense int8:32"
+   },
+   "param": "pow3 dense int8:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": false,
+    "digest": "4348618fad6a96d2",
+    "numpy_seconds": 2.2605000049225055e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 8.983500010799617e-06,
+    "max": 9.567999986757059e-06,
+    "mean": 9.352666671070943e-06,
+    "stddev": 1.8396653687840605e-07,
+    "rounds": 9,
+    "median": 9.41500002227258e-06,
+    "iqr": 2.030000177910542e-07,
+    "q1": 9.272499992221129e-06,
+    "q3": 9.475500010012183e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 8.983500010799617e-06,
+    "hd15iqr": 9.567999986757059e-06,
+    "ops": 106921.37709698718,
+    "total": 8.417400003963848e-05,
+    "iterations": 1,
+    "data": [
+     9.195000020554289e-06,
+     9.517500002402812e-06,
+     9.272499992221129e-06,
+     8.983500010799617e-06,
+     9.443500021006912e-06,
+     9.303499973611907e-06,
+     9.567999986757059e-06,
+     9.475500010012183e-06,
+     9.41500002227258e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "exp dense complex128:32[op=exp dense complex128:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::exp dense complex128:32[op=exp dense complex128:32]",
+   "params": {
+    "op": "exp dense complex128:32"
+   },
+   "param": "exp dense complex128:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "bdfe20212993e3dd",
+    "numpy_seconds": 2.3756500013405457e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 3.876850001688581e-05,
+    "max": 4.0453000001434705e-05,
+    "mean": 3.977811111124336e-05,
+    "stddev": 6.015345439971695e-07,
+    "rounds": 9,
+    "median": 4.005599999800324e-05,
+    "iqr": 1.0035000377683908e-06,
+    "q1": 3.9172999968286605e-05,
+    "q3": 4.0176500006054995e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 3.876850001688581e-05,
+    "hd15iqr": 4.0453000001434705e-05,
+    "ops": 25139.45413856889,
+    "total": 0.00035800300000119026,
+    "iterations": 1,
+    "data": [
+     3.876850001688581e-05,
+     4.01630000123987e-05,
+     3.908699996827636e-05,
+     3.9172999968286605e-05,
+     4.005599999800324e-05,
+     4.0176500006054995e-05,
+     4.018499999801861e-05,
+     4.0453000001434705e-05,
+     3.994100003183121e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "abs dense complex128:32[op=abs dense complex128:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::abs dense complex128:32[op=abs dense complex128:32]",
+   "params": {
+    "op": "abs dense complex128:32"
+   },
+   "param": "abs dense complex128:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "9f0fde52faac77eb",
+    "numpy_seconds": 1.8215000091004185e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 8.477999981550966e-06,
+    "max": 9.027499982039443e-06,
+    "mean": 8.76583333188642e-06,
+    "stddev": 1.8331906004042328e-07,
+    "rounds": 9,
+    "median": 8.766999999352265e-06,
+    "iqr": 2.170000152545973e-07,
+    "q1": 8.641999993415084e-06,
+    "q3": 8.859000008669681e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 8.477999981550966e-06,
+    "hd15iqr": 9.027499982039443e-06,
+    "ops": 114079.28512197694,
+    "total": 7.889249998697778e-05,
+    "iterations": 1,
+    "data": [
+     8.602999987488146e-06,
+     8.766999999352265e-06,
+     8.477999981550966e-06,
+     8.641999993415084e-06,
+     9.004000021377579e-06,
+     8.82700001966441e-06,
+     9.027499982039443e-06,
+     8.859000008669681e-06,
+     8.684999993420206e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "isnan dense complex128:32[op=isnan dense complex128:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::isnan dense complex128:32[op=isnan dense complex128:32]",
+   "params": {
+    "op": "isnan dense complex128:32"
+   },
+   "param": "isnan dense complex128:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "a8fc6ded041f7efd",
+    "numpy_seconds": 1.5749999874969945e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.490999985544477e-06,
+    "max": 6.896000013512094e-06,
+    "mean": 6.756055562517657e-06,
+    "stddev": 1.3533511449154434e-07,
+    "rounds": 9,
+    "median": 6.811000021116342e-06,
+    "iqr": 2.0150000636931475e-07,
+    "q1": 6.650499999523163e-06,
+    "q3": 6.852000005892478e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 6.490999985544477e-06,
+    "hd15iqr": 6.896000013512094e-06,
+    "ops": 148015.36055268144,
+    "total": 6.0804500062658914e-05,
+    "iterations": 1,
+    "data": [
+     6.644999994023237e-06,
+     6.747500010533258e-06,
+     6.490999985544477e-06,
+     6.852000005892478e-06,
+     6.833000006736256e-06,
+     6.811000021116342e-06,
+     6.878500025777612e-06,
+     6.896000013512094e-06,
+     6.650499999523163e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "copy dense complex128:32[op=copy dense complex128:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::copy dense complex128:32[op=copy dense complex128:32]",
+   "params": {
+    "op": "copy dense complex128:32"
+   },
+   "param": "copy dense complex128:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "1336e38c4b27fed5",
+    "numpy_seconds": 8.37500010675285e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.980499979865271e-06,
+    "max": 5.261999976937659e-06,
+    "mean": 5.13161110171091e-06,
+    "stddev": 9.220350409075356e-08,
+    "rounds": 9,
+    "median": 5.123499977344181e-06,
+    "iqr": 1.424999936716626e-07,
+    "q1": 5.079500006104354e-06,
+    "q3": 5.221999999776017e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 4.980499979865271e-06,
+    "hd15iqr": 5.261999976937659e-06,
+    "ops": 194870.57381776144,
+    "total": 4.618449991539819e-05,
+    "iterations": 1,
+    "data": [
+     5.123499977344181e-06,
+     5.079500006104354e-06,
+     4.980499979865271e-06,
+     5.085999982838985e-06,
+     5.221999999776017e-06,
+     5.2299999879323876e-06,
+     5.261999976937659e-06,
+     5.058499991719145e-06,
+     5.142500012880191e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "add3 dense complex128:32[op=add3 dense complex128:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::add3 dense complex128:32[op=add3 dense complex128:32]",
+   "params": {
+    "op": "add3 dense complex128:32"
+   },
+   "param": "add3 dense complex128:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "98779cd94511950a",
+    "numpy_seconds": 1.5284999972209335e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.88749999931315e-06,
+    "max": 5.338499977369793e-06,
+    "mean": 5.167166669303293e-06,
+    "stddev": 1.464790890969038e-07,
+    "rounds": 9,
+    "median": 5.1895000069634986e-06,
+    "iqr": 1.7549999029142806e-07,
+    "q1": 5.104500014567748e-06,
+    "q3": 5.280000004859176e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 4.88749999931315e-06,
+    "hd15iqr": 5.338499977369793e-06,
+    "ops": 193529.6583214014,
+    "total": 4.6504500023729637e-05,
+    "iterations": 1,
+    "data": [
+     5.1895000069634986e-06,
+     5.122000002302229e-06,
+     4.88749999931315e-06,
+     5.036500006099232e-06,
+     5.338499977369793e-06,
+     5.324999983713497e-06,
+     5.221000028541312e-06,
+     5.104500014567748e-06,
+     5.280000004859176e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "pow3 dense complex128:32[op=pow3 dense complex128:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::pow3 dense complex128:32[op=pow3 dense complex128:32]",
+   "params": {
+    "op": "pow3 dense complex128:32"
+   },
+   "param": "pow3 dense complex128:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "7edecf66abba2216",
+    "numpy_seconds": 1.839050000853604e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.2210499990032986e-05,
+    "max": 1.3454999971145298e-05,
+    "mean": 1.281077777497962e-05,
+    "stddev": 3.279605593316677e-07,
+    "rounds": 9,
+    "median": 1.2791999979526736e-05,
+    "iqr": 1.9099999917671145e-07,
+    "q1": 1.2707000023510772e-05,
+    "q3": 1.2898000022687484e-05,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 1.268699998036027e-05,
+    "hd15iqr": 1.3021999984630384e-05,
+    "ops": 78059.2730250206,
+    "total": 0.00011529699997481658,
+    "iterations": 1,
+    "data": [
+     1.2791999979526736e-05,
+     1.268699998036027e-05,
+     1.2210499990032986e-05,
+     1.2732499999401626e-05,
+     1.3021999984630384e-05,
+     1.3454999971145298e-05,
+     1.2793000023521017e-05,
+     1.2707000023510772e-05,
+     1.2898000022687484e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "exp tri float64:32[op=exp tri float64:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::exp tri float64:32[op=exp tri float64:32]",
+   "params": {
+    "op": "exp tri float64:32"
+   },
+   "param": "exp tri float64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "1f9163ebc6ab1eea",
+    "numpy_seconds": 4.293499987397809e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 8.827999990899116e-06,
+    "max": 9.439499990548939e-06,
+    "mean": 9.24127777883162e-06,
+    "stddev": 2.0259413237537003e-07,
+    "rounds": 9,
+    "median": 9.252000018022954e-06,
+    "iqr": 2.609999864944253e-07,
+    "q1": 9.144499999820255e-06,
+    "q3": 9.40549998631468e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 8.827999990899116e-06,
+    "hd15iqr": 9.439499990548939e-06,
+    "ops": 108210.14408750199,
+    "total": 8.317150000948459e-05,
+    "iterations": 1,
+    "data": [
+     9.252000018022954e-06,
+     9.059500007424503e-06,
+     8.827999990899116e-06,
+     9.144499999820255e-06,
+     9.439499990548939e-06,
+     9.40549998631468e-06,
+     9.248499991372227e-06,
+     9.407500001543668e-06,
+     9.386500023538247e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "abs tri float64:32[op=abs tri float64:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::abs tri float64:32[op=abs tri float64:32]",
+   "params": {
+    "op": "abs tri float64:32"
+   },
+   "param": "abs tri float64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "d1bb46888bd7d42d",
+    "numpy_seconds": 7.144999835873023e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.876000006741378e-06,
+    "max": 7.66450000810437e-06,
+    "mean": 7.189000005180585e-06,
+    "stddev": 2.3106235431055428e-07,
+    "rounds": 9,
+    "median": 7.178000014391728e-06,
+    "iqr": 2.229999881819814e-07,
+    "q1": 7.067500009725336e-06,
+    "q3": 7.290499997907318e-06,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 6.876000006741378e-06,
+    "hd15iqr": 7.342499993683305e-06,
+    "ops": 139101.40482394956,
+    "total": 6.470100004662526e-05,
+    "iterations": 1,
+    "data": [
+     7.204499997897073e-06,
+     6.972000010136981e-06,
+     6.876000006741378e-06,
+     7.067500009725336e-06,
+     7.66450000810437e-06,
+     7.342499993683305e-06,
+     7.105500008037779e-06,
+     7.178000014391728e-06,
+     7.290499997907318e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "isnan tri float64:32[op=isnan tri float64:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::isnan tri float64:32[op=isnan tri float64:32]",
+   "params": {
+    "op": "isnan tri float64:32"
+   },
+   "param": "isnan tri float64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "a8fc6ded041f7efd",
+    "numpy_seconds": 6.425000174203887e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.895499973325059e-06,
+    "max": 7.419500034302473e-06,
+    "mean": 7.211722226606475e-06,
+    "stddev": 1.789656357198633e-07,
+    "rounds": 9,
+    "median": 7.261999999172986e-06,
+    "iqr": 2.8450001991586766e-07,
+    "q1": 7.041499993647449e-06,
+    "q3": 7.3260000135633165e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 6.895499973325059e-06,
+    "hd15iqr": 7.419500034302473e-06,
+    "ops": 138663.13324030463,
+    "total": 6.490550003945827e-05,
+    "iterations": 1,
+    "data": [
+     7.2555000224383545e-06,
+     7.029000007605646e-06,
+     6.895499973325059e-06,
+     7.041499993647449e-06,
+     7.419500034302473e-06,
+     7.36250000045402e-06,
+     7.261999999172986e-06,
+     7.3260000135633165e-06,
+     7.313999994948972e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "add3 tri float64:32[op=add3 tri float64:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::add3 tri float64:32[op=add3 tri float64:32]",
+   "params": {
+    "op": "add3 tri float64:32"
+   },
+   "param": "add3 tri float64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "d37a541584aa265b",
+    "numpy_seconds": 1.2394999794196337e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.417499971576035e-06,
+    "max": 6.837500004621688e-06,
+    "mean": 6.587999992512373e-06,
+    "stddev": 1.3861435209476992e-07,
+    "rounds": 9,
+    "median": 6.603500005439855e-06,
+    "iqr": 1.3300003047334037e-07,
+    "q1": 6.4839999686228114e-06,
+    "q3": 6.616999999096152e-06,
+    "iqr_outliers": 1,
+    "stddev_outliers": 4,
+    "outliers": "4;1",
+    "ld15iqr": 6.417499971576035e-06,
+    "hd15iqr": 6.744499987689778e-06,
+    "ops": 151791.1355702118,
+    "total": 5.929199993261136e-05,
+    "iterations": 1,
+    "data": [
+     6.613499972445425e-06,
+     6.437000010919292e-06,
+     6.417499971576035e-06,
+     6.537500012200326e-06,
+     6.744499987689778e-06,
+     6.4839999686228114e-06,
+     6.837500004621688e-06,
+     6.616999999096152e-06,
+     6.603500005439855e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "pow3 tri float64:32[op=pow3 tri float64:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::pow3 tri float64:32[op=pow3 tri float64:32]",
+   "params": {
+    "op": "pow3 tri float64:32"
+   },
+   "param": "pow3 tri float64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "6e2fa2c74ac3de9d",
+    "numpy_seconds": 1.121400000556605e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.4834499997959938e-05,
+    "max": 1.5457500012416858e-05,
+    "mean": 1.5169777786165165e-05,
+    "stddev": 2.1960975106470124e-07,
+    "rounds": 9,
+    "median": 1.526949999970384e-05,
+    "iqr": 3.5699998989002664e-07,
+    "q1": 1.4990500021667685e-05,
+    "q3": 1.5347500011557712e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 1.4834499997959938e-05,
+    "hd15iqr": 1.5457500012416858e-05,
+    "ops": 65920.54373479352,
+    "total": 0.00013652800007548648,
+    "iterations": 1,
+    "data": [
+     1.529799999843817e-05,
+     1.4834499997959938e-05,
+     1.5457500012416858e-05,
+     1.535449999209959e-05,
+     1.526949999970384e-05,
+     1.4990500021667685e-05,
+     1.5347500011557712e-05,
+     1.497550001658965e-05,
+     1.5000500025053042e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "exp tri complex128:32[op=exp tri complex128:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::exp tri complex128:32[op=exp tri complex128:32]",
+   "params": {
+    "op": "exp tri complex128:32"
+   },
+   "param": "exp tri complex128:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "ca6d327460b77bf9",
+    "numpy_seconds": 2.0660000009229405e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 2.4398999994446057e-05,
+    "max": 2.5440000026719645e-05,
+    "mean": 2.50173333349974e-05,
+    "stddev": 3.338471792426527e-07,
+    "rounds": 9,
+    "median": 2.5117000004684086e-05,
+    "iqr": 2.57999963650943e-07,
+    "q1": 2.4933000022429043e-05,
+    "q3": 2.5190999986079986e-05,
+    "iqr_outliers": 1,
+    "stddev_outliers": 3,
+    "outliers": "3;1",
+    "ld15iqr": 2.4610000000393484e-05,
+    "hd15iqr": 2.5440000026719645e-05,
+    "ops": 39972.285879129806,
+    "total": 0.00022515600001497658,
+    "iterations": 1,
+    "data": [
+     2.5117000004684086e-05,
+     2.4398999994446057e-05,
+     2.4610000000393484e-05,
+     2.498300000297604e-05,
+     2.533049999328796e-05,
+     2.4933000022429043e-05,
+     2.5440000026719645e-05,
+     2.5190999986079986e-05,
+     2.5152499983960296e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "abs tri complex128:32[op=abs tri complex128:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::abs tri complex128:32[op=abs tri complex128:32]",
+   "params": {
+    "op": "abs tri complex128:32"
+   },
+   "param": "abs tri complex128:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "695445015dd8c83b",
+    "numpy_seconds": 1.9954999879701063e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 8.148000015353318e-06,
+    "max": 8.609500000602565e-06,
+    "mean": 8.491888879183939e-06,
+    "stddev": 1.5150365922904323e-07,
+    "rounds": 9,
+    "median": 8.54149999213405e-06,
+    "iqr": 1.5199999324977378e-07,
+    "q1": 8.438999975624028e-06,
+    "q3": 8.590999968873802e-06,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 8.379499995498918e-06,
+    "hd15iqr": 8.609500000602565e-06,
+    "ops": 117759.43070231259,
+    "total": 7.642699991265545e-05,
+    "iterations": 1,
+    "data": [
+     8.609500000602565e-06,
+     8.148000015353318e-06,
+     8.379499995498918e-06,
+     8.590500001446345e-06,
+     8.590999968873802e-06,
+     8.438999975624028e-06,
+     8.606999981566333e-06,
+     8.54149999213405e-06,
+     8.520999981556088e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "isnan tri complex128:32[op=isnan tri complex128:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::isnan tri complex128:32[op=isnan tri complex128:32]",
+   "params": {
+    "op": "isnan tri complex128:32"
+   },
+   "param": "isnan tri complex128:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "a8fc6ded041f7efd",
+    "numpy_seconds": 1.5885000175330788e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 7.288000015250873e-06,
+    "max": 7.756500017421787e-06,
+    "mean": 7.579555555518406e-06,
+    "stddev": 1.440046504225019e-07,
+    "rounds": 9,
+    "median": 7.597500007250346e-06,
+    "iqr": 1.4299999747890993e-07,
+    "q1": 7.495999998354819e-06,
+    "q3": 7.638999995833729e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 7.288000015250873e-06,
+    "hd15iqr": 7.756500017421787e-06,
+    "ops": 131933.8571602573,
+    "total": 6.821599999966566e-05,
+    "iterations": 1,
+    "data": [
+     7.756500017421787e-06,
+     7.288000015250873e-06,
+     7.483500012313016e-06,
+     7.627499981026631e-06,
+     7.744499998807442e-06,
+     7.495999998354819e-06,
+     7.638999995833729e-06,
+     7.5834999734070155e-06,
+     7.597500007250346e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "copy tri complex128:32[op=copy tri complex128:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::copy tri complex128:32[op=copy tri complex128:32]",
+   "params": {
+    "op": "copy tri complex128:32"
+   },
+   "param": "copy tri complex128:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "7bf9cc8f8e416313",
+    "numpy_seconds": 8.225000055972486e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.806999979540706e-06,
+    "max": 6.01800002186792e-06,
+    "mean": 5.912333330747465e-06,
+    "stddev": 6.894473198168514e-08,
+    "rounds": 9,
+    "median": 5.912500018894206e-06,
+    "iqr": 8.349998097401129e-08,
+    "q1": 5.866499996045604e-06,
+    "q3": 5.949999977019616e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 5.806999979540706e-06,
+    "hd15iqr": 6.01800002186792e-06,
+    "ops": 169137.96027017565,
+    "total": 5.321099997672718e-05,
+    "iterations": 1,
+    "data": [
+     6.01800002186792e-06,
+     5.866499996045604e-06,
+     5.806999979540706e-06,
+     5.850999987160321e-06,
+     5.949999977019616e-06,
+     5.918999995628838e-06,
+     6.0004999977536495e-06,
+     5.88650000281632e-06,
+     5.912500018894206e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "add3 tri complex128:32[op=add3 tri complex128:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::add3 tri complex128:32[op=add3 tri complex128:32]",
+   "params": {
+    "op": "add3 tri complex128:32"
+   },
+   "param": "add3 tri complex128:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "d16414622e146607",
+    "numpy_seconds": 1.5144999997573906e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.261000016820617e-06,
+    "max": 6.527000005007722e-06,
+    "mean": 6.379722221431115e-06,
+    "stddev": 8.701369058615162e-08,
+    "rounds": 9,
+    "median": 6.4054999893414786e-06,
+    "iqr": 1.284999962081195e-07,
+    "q1": 6.295499988482334e-06,
+    "q3": 6.423999984690454e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 6.261000016820617e-06,
+    "hd15iqr": 6.527000005007722e-06,
+    "ops": 156746.63649786267,
+    "total": 5.741749999288004e-05,
+    "iterations": 1,
+    "data": [
+     6.527000005007722e-06,
+     6.275999985518865e-06,
+     6.423999984690454e-06,
+     6.261000016820617e-06,
+     6.433000016841106e-06,
+     6.295499988482334e-06,
+     6.4054999893414786e-06,
+     6.377499994414393e-06,
+     6.4180000117630695e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "pow3 tri complex128:32[op=pow3 tri complex128:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::pow3 tri complex128:32[op=pow3 tri complex128:32]",
+   "params": {
+    "op": "pow3 tri complex128:32"
+   },
+   "param": "pow3 tri complex128:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "46e7aae0c40faeb2",
+    "numpy_seconds": 1.5178499998000916e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.0976500016113278e-05,
+    "max": 1.1224500012758653e-05,
+    "mean": 1.11096111140796e-05,
+    "stddev": 7.912837180368916e-08,
+    "rounds": 9,
+    "median": 1.111100002162857e-05,
+    "iqr": 9.150000551017028e-08,
+    "q1": 1.1054999995394609e-05,
+    "q3": 1.114650000090478e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 1.0976500016113278e-05,
+    "hd15iqr": 1.1224500012758653e-05,
+    "ops": 90012.15161642022,
+    "total": 9.998650002671639e-05,
+    "iterations": 1,
+    "data": [
+     1.1224500012758653e-05,
+     1.0976500016113278e-05,
+     1.114650000090478e-05,
+     1.104399998439476e-05,
+     1.1211000019102358e-05,
+     1.1097999995399731e-05,
+     1.111100002162857e-05,
+     1.1119999981019645e-05,
+     1.1054999995394609e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "exp sym float64:32[op=exp sym float64:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::exp sym float64:32[op=exp sym float64:32]",
+   "params": {
+    "op": "exp sym float64:32"
+   },
+   "param": "exp sym float64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "7cb232fe40cfa810",
+    "numpy_seconds": 4.73000000056345e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 8.650999989185948e-06,
+    "max": 8.993499977805187e-06,
+    "mean": 8.8198333226804e-06,
+    "stddev": 1.1424288489382453e-07,
+    "rounds": 9,
+    "median": 8.804499993857461e-06,
+    "iqr": 1.8499995348975028e-07,
+    "q1": 8.741000019654166e-06,
+    "q3": 8.925999973143916e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 8.650999989185948e-06,
+    "hd15iqr": 8.993499977805187e-06,
+    "ops": 113380.82743904894,
+    "total": 7.93784999041236e-05,
+    "iterations": 1,
+    "data": [
+     8.804499993857461e-06,
+     8.76949998200871e-06,
+     8.650999989185948e-06,
+     8.725999978196341e-06,
+     8.949000002758112e-06,
+     8.817999987513758e-06,
+     8.741000019654166e-06,
+     8.993499977805187e-06,
+     8.925999973143916e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "abs sym float64:32[op=abs sym float64:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::abs sym float64:32[op=abs sym float64:32]",
+   "params": {
+    "op": "abs sym float64:32"
+   },
+   "param": "abs sym float64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "266d386748c476be",
+    "numpy_seconds": 7.130000085453503e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.6765000156010504e-06,
+    "max": 6.886999981361441e-06,
+    "mean": 6.773388882316391e-06,
+    "stddev": 7.217806217944573e-08,
+    "rounds": 9,
+    "median": 6.783499993616715e-06,
+    "iqr": 1.0499996278667795e-07,
+    "q1": 6.719500015606173e-06,
+    "q3": 6.824499978392851e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 6.6765000156010504e-06,
+    "hd15iqr": 6.886999981361441e-06,
+    "ops": 147636.5844888587,
+    "total": 6.0960499940847515e-05,
+    "iterations": 1,
+    "data": [
+     6.6765000156010504e-06,
+     6.744499987689778e-06,
+     6.690499976684805e-06,
+     6.886999981361441e-06,
+     6.719500015606173e-06,
+     6.824499978392851e-06,
+     6.783999997423962e-06,
+     6.850499994470738e-06,
+     6.783499993616715e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "isnan sym float64:32[op=isnan sym float64:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::isnan sym float64:32[op=isnan sym float64:32]",
+   "params": {
+    "op": "isnan sym float64:32"
+   },
+   "param": "isnan sym float64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "a8fc6ded041f7efd",
+    "numpy_seconds": 6.394999945769087e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.917000027897302e-06,
+    "max": 7.169999989855569e-06,
+    "mean": 7.065166670751447e-06,
+    "stddev": 8.170295838469719e-08,
+    "rounds": 9,
+    "median": 7.093499989423435e-06,
+    "iqr": 9.59999670158141e-08,
+    "q1": 7.0075000257929785e-06,
+    "q3": 7.103499992808793e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 6.917000027897302e-06,
+    "hd15iqr": 7.169999989855569e-06,
+    "ops": 141539.4776374951,
+    "total": 6.358650003676302e-05,
+    "iterations": 1,
+    "data": [
+     7.153000005928334e-06,
+     6.989499997871462e-06,
+     6.917000027897302e-06,
+     7.052000000840053e-06,
+     7.0075000257929785e-06,
+     7.093499989423435e-06,
+     7.103499992808793e-06,
+     7.169999989855569e-06,
+     7.100500006345101e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "add3 sym float64:32[op=add3 sym float64:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::add3 sym float64:32[op=add3 sym float64:32]",
+   "params": {
+    "op": "add3 sym float64:32"
+   },
+   "param": "add3 sym float64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "cc7c2165917d928a",
+    "numpy_seconds": 1.2359999891486951e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.089500020607375e-06,
+    "max": 6.621499996981584e-06,
+    "mean": 6.32577778257352e-06,
+    "stddev": 1.5640353791222544e-07,
+    "rounds": 9,
+    "median": 6.312999976216815e-06,
+    "iqr": 1.1099997209385102e-07,
+    "q1": 6.244000032893382e-06,
+    "q3": 6.355000004987233e-06,
+    "iqr_outliers": 1,
+    "stddev_outliers": 3,
+    "outliers": "3;1",
+    "ld15iqr": 6.089500020607375e-06,
+    "hd15iqr": 6.4954999834299085e-06,
+    "ops": 158083.32735854806,
+    "total": 5.693200004316168e-05,
+    "iterations": 1,
+    "data": [
+     6.244000032893382e-06,
+     6.215499997779261e-06,
+     6.333000019367319e-06,
+     6.312999976216815e-06,
+     6.4954999834299085e-06,
+     6.265000010898803e-06,
+     6.621499996981584e-06,
+     6.089500020607375e-06,
+     6.355000004987233e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "pow3 sym float64:32[op=pow3 sym float64:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::pow3 sym float64:32[op=pow3 sym float64:32]",
+   "params": {
+    "op": "pow3 sym float64:32"
+   },
+   "param": "pow3 sym float64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "92c025ec460a7957",
+    "numpy_seconds": 1.689450000412762e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.4692499971715734e-05,
+    "max": 1.5404000005219133e-05,
+    "mean": 1.5101277773889404e-05,
+    "stddev": 2.544594985724898e-07,
+    "rounds": 9,
+    "median": 1.5087499996297992e-05,
+    "iqr": 3.140000262646933e-07,
+    "q1": 1.5001499996287748e-05,
+    "q3": 1.531550002255244e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 1.4692499971715734e-05,
+    "hd15iqr": 1.5404000005219133e-05,
+    "ops": 66219.56201143669,
+    "total": 0.00013591149996500463,
+    "iterations": 1,
+    "data": [
+     1.5001499996287748e-05,
+     1.4765499981876928e-05,
+     1.5367999985755887e-05,
+     1.522949998616241e-05,
+     1.531550002255244e-05,
+     1.5087499996297992e-05,
+     1.5404000005219133e-05,
+     1.4692499971715734e-05,
+     1.504750001913635e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "exp anti float64:32[op=exp anti float64:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::exp anti float64:32[op=exp anti float64:32]",
+   "params": {
+    "op": "exp anti float64:32"
+   },
+   "param": "exp anti float64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "0c7ef7d7cdd1ffb0",
+    "numpy_seconds": 4.8584999967715705e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.239100001839688e-05,
+    "max": 1.2902999988000374e-05,
+    "mean": 1.263450000098803e-05,
+    "stddev": 1.658323688339336e-07,
+    "rounds": 9,
+    "median": 1.2663999987125863e-05,
+    "iqr": 2.1200001356191974e-07,
+    "q1": 1.2501499986683484e-05,
+    "q3": 1.2713500000245404e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 1.239100001839688e-05,
+    "hd15iqr": 1.2902999988000374e-05,
+    "ops": 79148.36360139294,
+    "total": 0.00011371050000889228,
+    "iterations": 1,
+    "data": [
+     1.2501499986683484e-05,
+     1.244600000063656e-05,
+     1.2673500023083762e-05,
+     1.2620499983313494e-05,
+     1.2902999988000374e-05,
+     1.2713500000245404e-05,
+     1.279750002140645e-05,
+     1.239100001839688e-05,
+     1.2663999987125863e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "abs anti float64:32[op=abs anti float64:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::abs anti float64:32[op=abs anti float64:32]",
+   "params": {
+    "op": "abs anti float64:32"
+   },
+   "param": "abs anti float64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "e50dc27295aaf514",
+    "numpy_seconds": 6.940000093891285e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.792999993194826e-06,
+    "max": 7.084499993652571e-06,
+    "mean": 6.927000002987268e-06,
+    "stddev": 1.030991574273799e-07,
+    "rounds": 9,
+    "median": 6.882500019855797e-06,
+    "iqr": 1.7349997506244128e-07,
+    "q1": 6.855999999970663e-06,
+    "q3": 7.029499975033104e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 6.792999993194826e-06,
+    "hd15iqr": 7.084499993652571e-06,
+    "ops": 144362.63888678362,
+    "total": 6.234300002688542e-05,
+    "iterations": 1,
+    "data": [
+     6.792999993194826e-06,
+     6.8540000211214644e-06,
+     6.9245000122464264e-06,
+     6.882500019855797e-06,
+     7.029499975033104e-06,
+     7.0525000046472994e-06,
+     7.084499993652571e-06,
+     6.855999999970663e-06,
+     6.866500007163267e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "isnan anti float64:32[op=isnan anti float64:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::isnan anti float64:32[op=isnan anti float64:32]",
+   "params": {
+    "op": "isnan anti float64:32"
+   },
+   "param": "isnan anti float64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "a8fc6ded041f7efd",
+    "numpy_seconds": 6.415000098058954e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.888499992783181e-06,
+    "max": 7.5925000055576675e-06,
+    "mean": 7.128666661123537e-06,
+    "stddev": 2.2530160260484206e-07,
+    "rounds": 9,
+    "median": 7.081500007188879e-06,
+    "iqr": 2.709999898797838e-07,
+    "q1": 6.97049999871524e-06,
+    "q3": 7.241499988595024e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 6.888499992783181e-06,
+    "hd15iqr": 7.5925000055576675e-06,
+    "ops": 140278.68710056806,
+    "total": 6.415799995011184e-05,
+    "iterations": 1,
+    "data": [
+     6.888499992783181e-06,
+     6.97049999871524e-06,
+     7.003999999142252e-06,
+     7.081500007188879e-06,
+     7.241499988595024e-06,
+     7.33049997506896e-06,
+     7.5925000055576675e-06,
+     6.936999998288229e-06,
+     7.11199998477241e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "copy anti float64:32[op=copy anti float64:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::copy anti float64:32[op=copy anti float64:32]",
+   "params": {
+    "op": "copy anti float64:32"
+   },
+   "param": "copy anti float64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "bf57ace98d0e875d",
+    "numpy_seconds": 5.999999848427251e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.962499988323544e-06,
+    "max": 5.261499973130413e-06,
+    "mean": 5.082722220524576e-06,
+    "stddev": 1.1245446095079701e-07,
+    "rounds": 9,
+    "median": 5.06749998749001e-06,
+    "iqr": 1.8799997633323087e-07,
+    "q1": 4.982500031474046e-06,
+    "q3": 5.170500007807277e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 4.962499988323544e-06,
+    "hd15iqr": 5.261499973130413e-06,
+    "ops": 196744.96394115203,
+    "total": 4.574449998472119e-05,
+    "iterations": 1,
+    "data": [
+     4.9679999938234685e-06,
+     4.962499988323544e-06,
+     5.06749998749001e-06,
+     5.03049999679206e-06,
+     5.170500007807277e-06,
+     5.227000001468696e-06,
+     5.261499973130413e-06,
+     4.982500031474046e-06,
+     5.074500004411675e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "add3 anti float64:32[op=add3 anti float64:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::add3 anti float64:32[op=add3 anti float64:32]",
+   "params": {
+    "op": "add3 anti float64:32"
+   },
+   "param": "add3 anti float64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "b90fe1e4cdaa7ae8",
+    "numpy_seconds": 1.2489999789977446e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 7.933000015327707e-06,
+    "max": 8.319000007759314e-06,
+    "mean": 8.121944447339046e-06,
+    "stddev": 1.623559807964846e-07,
+    "rounds": 9,
+    "median": 8.17849999293685e-06,
+    "iqr": 2.9899998480687e-07,
+    "q1": 7.970000006025657e-06,
+    "q3": 8.268999990832527e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 7.933000015327707e-06,
+    "hd15iqr": 8.319000007759314e-06,
+    "ops": 123123.22578463648,
+    "total": 7.309750002605142e-05,
+    "iterations": 1,
+    "data": [
+     8.197000024665613e-06,
+     7.970000006025657e-06,
+     8.17849999293685e-06,
+     7.933000015327707e-06,
+     8.319000007759314e-06,
+     8.268999990832527e-06,
+     8.302499991259537e-06,
+     7.948999991640449e-06,
+     7.979500005603767e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "pow3 anti float64:32[op=pow3 anti float64:32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::pow3 anti float64:32[op=pow3 anti float64:32]",
+   "params": {
+    "op": "pow3 anti float64:32"
+   },
+   "param": "pow3 anti float64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "0936851f37ef93b0",
+    "numpy_seconds": 1.9368499997654e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.5582000014546792e-05,
+    "max": 1.60679999680724e-05,
+    "mean": 1.5814777778157602e-05,
+    "stddev": 1.6758076962755716e-07,
+    "rounds": 9,
+    "median": 1.578499999595806e-05,
+    "iqr": 2.2449996322393444e-07,
+    "q1": 1.569300002302043e-05,
+    "q3": 1.5917499986244366e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 1.5582000014546792e-05,
+    "hd15iqr": 1.60679999680724e-05,
+    "ops": 63231.9981998823,
+    "total": 0.00014233300000341843,
+    "iterations": 1,
+    "data": [
+     1.568550000229152e-05,
+     1.5582000014546792e-05,
+     1.578499999595806e-05,
+     1.5849500014155636e-05,
+     1.60679999680724e-05,
+     1.5917499986244366e-05,
+     1.6041499984567055e-05,
+     1.571100001456216e-05,
+     1.569300002302043e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "exp causal :32[op=exp causal :32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::exp causal :32[op=exp causal :32]",
+   "params": {
+    "op": "exp causal :32"
+   },
+   "param": "exp causal :32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "13651f9fc5cc0aa2",
+    "numpy_seconds": 1.3098000017635059e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.842500006314367e-06,
+    "max": 7.11349999619415e-06,
+    "mean": 6.978444438977425e-06,
+    "stddev": 9.688472928272122e-08,
+    "rounds": 9,
+    "median": 7.000999976298772e-06,
+    "iqr": 1.5849996998440437e-07,
+    "q1": 6.8900000042049215e-06,
+    "q3": 7.048499974189326e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 6.842500006314367e-06,
+    "hd15iqr": 7.11349999619415e-06,
+    "ops": 143298.41109210486,
+    "total": 6.280599995079683e-05,
+    "iterations": 1,
+    "data": [
+     6.8900000042049215e-06,
+     6.9649999932153155e-06,
+     6.8540000211214644e-06,
+     7.11349999619415e-06,
+     7.048499974189326e-06,
+     7.000999976298772e-06,
+     7.059999988996424e-06,
+     7.031499990262091e-06,
+     6.842500006314367e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "isnan causal :32[op=isnan causal :32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::isnan causal :32[op=isnan causal :32]",
+   "params": {
+    "op": "isnan causal :32"
+   },
+   "param": "isnan causal :32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "a8fc6ded041f7efd",
+    "numpy_seconds": 7.154999912017957e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.181999986234587e-06,
+    "max": 5.376999979489483e-06,
+    "mean": 5.267222210629067e-06,
+    "stddev": 6.626891567849705e-08,
+    "rounds": 9,
+    "median": 5.285499973979313e-06,
+    "iqr": 7.750000804662718e-08,
+    "q1": 5.2149999828543515e-06,
+    "q3": 5.292499990900979e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 5.181999986234587e-06,
+    "hd15iqr": 5.376999979489483e-06,
+    "ops": 189853.39141037862,
+    "total": 4.7404999895661605e-05,
+    "iterations": 1,
+    "data": [
+     5.2149999828543515e-06,
+     5.285499973979313e-06,
+     5.189000003156252e-06,
+     5.239499987510499e-06,
+     5.376999979489483e-06,
+     5.287999993015547e-06,
+     5.292499990900979e-06,
+     5.336499998520594e-06,
+     5.181999986234587e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "copy causal :32[op=copy causal :32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::copy causal :32[op=copy causal :32]",
+   "params": {
+    "op": "copy causal :32"
+   },
+   "param": "copy causal :32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "08ef2bd4c4bac1d6",
+    "numpy_seconds": 4.5899996621301397e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.185500012885313e-06,
+    "max": 5.443500012916047e-06,
+    "mean": 5.3078333358927115e-06,
+    "stddev": 9.106316087122423e-08,
+    "rounds": 9,
+    "median": 5.281000012473669e-06,
+    "iqr": 1.384999632136899e-07,
+    "q1": 5.248000015853904e-06,
+    "q3": 5.386499979067594e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 5.185500012885313e-06,
+    "hd15iqr": 5.443500012916047e-06,
+    "ops": 188400.79119247862,
+    "total": 4.77705000230344e-05,
+    "iterations": 1,
+    "data": [
+     5.185500012885313e-06,
+     5.407999997260049e-06,
+     5.256000004010275e-06,
+     5.248000015853904e-06,
+     5.386499979067594e-06,
+     5.345499994291459e-06,
+     5.443500012916047e-06,
+     5.281000012473669e-06,
+     5.216499994276092e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "add3 causal :32[op=add3 causal :32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::add3 causal :32[op=add3 causal :32]",
+   "params": {
+    "op": "add3 causal :32"
+   },
+   "param": "add3 causal :32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "08ca4a1b51f76803",
+    "numpy_seconds": 2.628500005812384e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.990500005485956e-06,
+    "max": 7.389000020339154e-06,
+    "mean": 7.225277780283553e-06,
+    "stddev": 1.4311165428724333e-07,
+    "rounds": 9,
+    "median": 7.251999995787628e-06,
+    "iqr": 1.6750000213505632e-07,
+    "q1": 7.172000005084556e-06,
+    "q3": 7.339500007219612e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 6.990500005485956e-06,
+    "hd15iqr": 7.389000020339154e-06,
+    "ops": 138402.98330519762,
+    "total": 6.502750002255198e-05,
+    "iterations": 1,
+    "data": [
+     6.990500005485956e-06,
+     7.261999999172986e-06,
+     7.204499997897073e-06,
+     7.251999995787628e-06,
+     7.38650000130292e-06,
+     7.172000005084556e-06,
+     7.339500007219612e-06,
+     7.389000020339154e-06,
+     7.031499990262091e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_pc",
+   "name": "to_float64 causal :32[op=to_float64 causal :32]",
+   "fullname": "stream_family_map_pc::stream_family_map_pc::to_float64 causal :32[op=to_float64 causal :32]",
+   "params": {
+    "op": "to_float64 causal :32"
+   },
+   "param": "to_float64 causal :32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 708071424,
+    "numpy": true,
+    "digest": "6c0351f50f31dcca",
+    "numpy_seconds": 1.2355000217212363e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 9.646499966038392e-06,
+    "max": 1.029999999445863e-05,
+    "mean": 1.0043722221679573e-05,
+    "stddev": 1.9628648565540784e-07,
+    "rounds": 9,
+    "median": 1.0067500006698538e-05,
+    "iqr": 2.2699998226016685e-07,
+    "q1": 9.950500025297516e-06,
+    "q3": 1.0177500007557682e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 9.646499966038392e-06,
+    "hd15iqr": 1.029999999445863e-05,
+    "ops": 99564.68109417445,
+    "total": 9.039349999511615e-05,
+    "iterations": 1,
+    "data": [
+     9.646499966038392e-06,
+     1.0187500010943041e-05,
+     1.0146499989787117e-05,
+     1.0035999985120725e-05,
+     1.029999999445863e-05,
+     9.950500025297516e-06,
+     1.0067500006698538e-05,
+     1.0177500007557682e-05,
+     9.881500009214506e-06
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-30T19:55:36.691416+00:00",
+ "version": "5.1.0",
+ "suite": "stream_family_map_pc",
+ "argv": [
+  "r1110"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "pr1110-36386fd7, MSVC 19.51",
+  "pycauset": "C:\\scratch\\pr1110_36386fd7",
+  "script": "p11_op.py step, col, cx, asked32, small",
+  "sample": "median of one process",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.178
+}

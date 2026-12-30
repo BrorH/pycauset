@@ -1,0 +1,110 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "8fcf2577048cdcd60e1714a599c1c5f929bc6396",
+  "time": "2026-12-30T20:55:36+01:00",
+  "author_time": "2026-12-30T19:33:58+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/pc-records-179866053518362",
+  "subject": "PC runs of 30 December: PR 1094's new head, the small bit operands and the plan's peak"
+ },
+ "benchmarks": [
+  {
+   "group": "past_memory_map_pc",
+   "name": "a_exp[op=a_exp]",
+   "fullname": "past_memory_map_pc::past_memory_map_pc::a_exp[op=a_exp]",
+   "params": {
+    "op": "a_exp"
+   },
+   "param": "a_exp",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_before": 761544704,
+    "kernel_peak_after": 1277145088,
+    "private_before": 759640064,
+    "peak_wset": 16296198144,
+    "device_read": 23330376704,
+    "device_written": 23349497856,
+    "ledger_read": 7557419008,
+    "ledger_written": 23327993856,
+    "ledger_mapped_read": 15770583040,
+    "ledger_mapped_written": 6144,
+    "outside_peak_private": 1277136896,
+    "lowest_available": 6628737024,
+    "numpy": true,
+    "plan": {
+     "refused": false,
+     "work": 134217728,
+     "peak": 603979776,
+     "read": 23328000000.0,
+     "write": 23328000000.0
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 30.09817810000095,
+    "max": 31.51965619999828,
+    "mean": 30.808917149999616,
+    "stddev": 1.0051368038162813,
+    "rounds": 2,
+    "median": 30.808917149999616,
+    "iqr": 0.710739049998665,
+    "q1": 30.453547625000283,
+    "q3": 31.164286674998948,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 30.09817810000095,
+    "hd15iqr": 31.51965619999828,
+    "ops": 0.03245813525776619,
+    "total": 61.61783429999923,
+    "iterations": 1,
+    "data": [
+     31.51965619999828,
+     30.09817810000095
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-30T19:55:37.402407+00:00",
+ "version": "5.1.0",
+ "suite": "past_memory_map_pc",
+ "argv": [
+  "r1110"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "pr1110-36386fd7, MSVC 19.51",
+  "pycauset": "C:\\scratch\\pr1110_36386fd7",
+  "script": "p11_big.py",
+  "sample": "median of one process",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.159
+}
