@@ -964,7 +964,7 @@ void bind_matrix_classes(py::module_& m) {
         }
         const bool diag = st == Structure::TRIANGULAR && cls::stored_diagonal(mat);
         pycauset::visit_matrix(mat, [&](auto& typed) {
-            using T = pycauset::cls::element_t<decltype(typed)>;
+            using T = pycauset::element_t<decltype(typed)>;
             if constexpr (requires { typed.set(0, 0, T{}); }) {
                 for (uint64_t i = 0; i < rows; ++i) {
                     for (uint64_t j = 0; j < cols; ++j) {

@@ -636,7 +636,7 @@ py::object element_get(const MatrixBase& mat, uint64_t i, uint64_t j) {
     }
     const int64_t k = static_cast<int64_t>(mat.get_scalar().real());
     return pycauset::visit_matrix(mat, [&](const auto& typed) -> py::object {
-        using E = pycauset::cls::element_t<decltype(typed)>;
+        using E = pycauset::element_t<decltype(typed)>;
         const E v = scaled ? pycauset::scalar::wrap_scale(typed.get(i, j), k) : typed.get(i, j);
         if constexpr (pycauset::rules::Rules<E>::is_float) throw std::logic_error("unreachable: non-integer dtype in the exact read path");
         else return element_to_py(v);
@@ -647,7 +647,7 @@ py::object element_get(const MatrixBase& mat, uint64_t i, uint64_t j) {
 // type: exact wrapping for integer factors.
 template <typename M>
 PYCAUSET_DOOR(element) auto viewed_element(const M& typed, uint64_t i, uint64_t j, std::complex<double> s, bool conj) {
-    using E = pycauset::cls::element_t<M>;
+    using E = pycauset::element_t<M>;
     using R = pycauset::rules::Rules<E>;
     if constexpr (R::is_int) {
         return pycauset::scalar::wrap_scale(typed.get(i, j), static_cast<int64_t>(s.real()));
@@ -700,7 +700,7 @@ inline void fold_value_view_for_write(MatrixBase& mat) {
     };
     pycauset::visit_matrix(mat, [&](auto& typed) {
         using M = std::decay_t<decltype(typed)>;
-        using E = pycauset::cls::element_t<M>;
+        using E = pycauset::element_t<M>;
         if constexpr (pycauset::rules::Rules<E>::is_bool) {
             throw std::logic_error("bit matrix carries a scale factor");
         } else if constexpr (requires { typed.set(uint64_t{0}, uint64_t{0}, viewed_element(typed, 0, 0, s, conj)); }) {
@@ -799,7 +799,7 @@ inline bool setitem_elementwise_typed(MatrixBase& mat, const pycauset::Targets& 
     fold_value_view_for_write(mat);
     pycauset::visit_matrix(mat, [&](auto& typed) {
         using M = std::decay_t<decltype(typed)>;
-        using E = pycauset::cls::element_t<M>;
+        using E = pycauset::element_t<M>;
         constexpr bool kPlain = std::is_arithmetic_v<E> || std::is_same_v<E, std::complex<float>> ||
                                 std::is_same_v<E, std::complex<double>>;
         if constexpr (requires { typed.set(uint64_t{0}, uint64_t{0}, std::declval<E>()); element_from_py<M>(values); }) {
@@ -857,7 +857,7 @@ inline bool setitem_elementwise_typed(MatrixBase& mat, const pycauset::Targets& 
 inline py::object block_scalar_value(const MatrixBase& mat, const py::object& value) {
     py::object out;
     pycauset::visit_matrix(mat, [&](const auto& typed) {
-        using E = pycauset::cls::element_t<decltype(typed)>;
+        using E = pycauset::element_t<decltype(typed)>;
         out = element_to_py(py_to_element<E>(value));
     });
     return out;
@@ -894,7 +894,7 @@ inline void setitem_elementwise(MatrixBase& mat, const ParsedIndex& parsed, cons
                               PyFloat_Check(vp) || PyComplex_Check(vp) || vp == Py_None;
     if (!python_value) {
         pycauset::visit_matrix(mat, [&](auto& typed) {
-            using E = pycauset::cls::element_t<decltype(typed)>;
+            using E = pycauset::element_t<decltype(typed)>;
             maybe_warn_assignment_cast<E>(values.dtype());
             values = values.attr("astype")(NumpyWire<E>::dtype());
         });
@@ -1044,7 +1044,7 @@ inline void read_values(const MatrixBase& mat, uint64_t k0, uint64_t k1, const A
     const bool conj = mat.is_conjugated() && is_complex_dtype(mat.get_data_type());
     pycauset::visit_matrix(mat, [&](const auto& typed) {
         using M = std::decay_t<decltype(typed)>;
-        using E = pycauset::cls::element_t<M>;
+        using E = pycauset::element_t<M>;
         for (uint64_t k = k0; k < k1; ++k) {
             const auto [i, j] = at(k);
             if constexpr (pycauset::rules::Rules<E>::is_bool) {

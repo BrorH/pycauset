@@ -445,7 +445,7 @@ Extremes extremes_compute(const MatrixBase& m) {
         std::complex<double> v{};
         ReductionValue x;
         visit_matrix(m, [&](const auto& t) {
-            using T = cls::element_t<decltype(t)>;
+            using T = element_t<decltype(t)>;
             const T raw = t.get(0, 0);
             if constexpr (rules::Rules<T>::is_bool) {
                 x.kind = ReductionValue::Kind::Int;

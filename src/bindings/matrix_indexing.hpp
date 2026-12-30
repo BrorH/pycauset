@@ -12,8 +12,8 @@
 #include "bindings_common.hpp"
 #include "element_conversion.hpp"
 #include "numpy_import.hpp"
-#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/Doors.hpp"
+#include "pycauset/core/MatrixTraits.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 
 namespace pycauset_bindings::indexing {
@@ -64,8 +64,8 @@ void matrixbase_setitem_dispatch(MatrixBase& mat, const py::object& key, const p
 // otherwise, as NumPy 2); floats assigned to integer dtypes truncate toward zero; complex
 // values can't go into real dtypes.
 template <typename M>
-pycauset::cls::element_t<M> element_from_py(const py::object& value) {
-    return pycauset_bindings::py_to_element<pycauset::cls::element_t<M>>(value);
+pycauset::element_t<M> element_from_py(const py::object& value) {
+    return pycauset_bindings::py_to_element<pycauset::element_t<M>>(value);
 }
 
 }  // namespace pycauset_bindings::indexing

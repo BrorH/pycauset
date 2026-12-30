@@ -4,6 +4,7 @@
 #include "pycauset/core/Float16.hpp"
 #include <complex>
 #include <cstdint>
+#include <type_traits>
 
 template <typename T>
 struct MatrixTraits;
@@ -78,3 +79,18 @@ struct MatrixTraits<bool> {
     static constexpr pycauset::DataType data_type = pycauset::DataType::BIT;
 };
 
+namespace pycauset {
+
+// The element type of a visitor's or a reader's static type: every class is C<T>. Read off the type, never
+// by asking what get(0, 0) returns: that names a single value's read (key::Element) where none is made, and
+// VS 2022 fails on the key's default argument in a generic lambda.
+template <typename C>
+struct ElementOf;
+template <template <typename> class C, typename T>
+struct ElementOf<C<T>> {
+    using type = T;
+};
+template <typename C>
+using element_t = typename ElementOf<std::remove_cvref_t<C>>::type;
+
+}  // namespace pycauset

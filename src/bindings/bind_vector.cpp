@@ -77,7 +77,7 @@ PYCAUSET_DOOR(element) inline py::object vector_element_get(const VectorBase& v,
     }
     const int64_t k = static_cast<int64_t>(v.get_scalar().real());  // integer views: exact factors
     return pycauset::visit_dense_vector(v, [&](const auto& typed) -> py::object {
-        using E = pycauset::cls::element_t<decltype(typed)>;
+        using E = pycauset::element_t<decltype(typed)>;
         const E x = typed.get(i);
         if constexpr (pycauset::rules::Rules<E>::is_float) throw std::logic_error("unreachable: non-integer dtype in the exact read path");
         else return pycauset_bindings::element_to_py(pycauset::rules::Rules<E>::scale_int(x, k));  // NumPy's wrap (bool: no factor)
@@ -94,7 +94,7 @@ inline void vector_fold_value_view(VectorBase& v) {
     }
     v.ensure_unique();  // first: a refused copy half way through the loop left half the values scaled
     pycauset::visit_dense_vector(v, [&](auto& typed) {
-        using E = pycauset::cls::element_t<decltype(typed)>;
+        using E = pycauset::element_t<decltype(typed)>;
         if constexpr (pycauset::rules::Rules<E>::is_bool) {
             throw std::logic_error("bool vector carries a scale factor");  // never made (as_vector)
         } else if constexpr (pycauset::rules::Rules<E>::is_int) {
@@ -115,7 +115,7 @@ inline void vector_fold_value_view(VectorBase& v) {
 PYCAUSET_DOOR(element) inline void vector_element_set(VectorBase& v, uint64_t i, const py::object& value) {
     vector_fold_value_view(v);  // a unit vector: read-only
     pycauset::visit_dense_vector(v, [&](auto& typed) {
-        typed.set(i, pycauset_bindings::py_to_element<pycauset::cls::element_t<decltype(typed)>>(value));
+        typed.set(i, pycauset_bindings::py_to_element<pycauset::element_t<decltype(typed)>>(value));
     });
 }
 
