@@ -1439,7 +1439,7 @@ void elements(const Step& step, const std::array<const MatrixBase*, N>& in, Matr
         const core::Plan held = core::Plan::loop("stream: pieces of rows", tasks.size(), widest,
                                                  band_bytes - std::min(band_bytes, bands.claim.claimed()));
         Bounds<Out> bounds(dense && Step::kMeasured ? tasks.size() : 0);
-        by_pieces(tasks, words, n, as_bits, false, false, row_cols, [&](size_t t, const access::PieceTask& p, bool* band) {
+        by_pieces(tasks, words, n, as_bits, false, row_cols, [&](size_t t, const access::PieceTask& p, bool* band) {
             std::array<io::BandAsk, N> asks;
             for (size_t q = 0; q < N; ++q)
                 if (read[q]) asks[q] = access::ask_task(S[q].r.layout(), tasks, t);
