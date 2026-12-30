@@ -205,7 +205,7 @@ sequenceDiagram
 | `MemoryPlan.cpp:179` | the call's op | the route's working memory, and the result while it fits | it is the plan's claim |
 | `MemoryPlan.cpp:313` | `access.bands` (`Access.hpp:248`), `gather.transposed_bands` (`Gather.cpp:223`), `io.stored: held rows` (`Stored.cpp:113`) | a step's band, overdraft floor | yes, taken off the governing plan's resident room (`:316-319`) |
 | `StoredRows.cpp:81` | `explicit reads` | the explicit route's two piece buffers | yes, not counted in the plan; a plan's RAM route over the same file claims its pages too (matvec) |
-| `RangeWriter.cpp:184` | `explicit writes: held stripes` | the bound's floor and the per-worker slack | yes; the plan counts `least_held` for its RAM route only |
+| `RangeWriter.cpp:184` | `explicit writes: held stripes` | the bound's floor and the per-worker slack | yes; the plan's need counts `least_held` for its RAM route only, its peak `most_held` for any result in a file |
 | `RangeWriter.cpp:293` | `explicit writes: held stripes` | the bound's growth, 256 MiB at a time | yes |
 | `RangeWriter.cpp:187` | `explicit writes` | the writer queue (up to 36 stripes) | yes |
 
@@ -285,7 +285,8 @@ sequenceDiagram
 - **The reader's and the writer's claims are beside the plan's.** `StoredRows.hpp:305` says the
   explicit route's buffers are claimed "from the plan"; they are a plain `budget::Claim`
   (`StoredRows.cpp:81`) that only lowers `room()`. The plan itself counts the writer only for its
-  RAM route with a file result (`RangeWriter::least_held`, `MemoryPlan.cpp:128-132`). So a matvec's
+  RAM route with a file result (`RangeWriter::least_held`, `with_writer`); the peak it reports names the
+  writer's stripes on every route (`Decision::writing`, `RangeWriter::most_held`). So a matvec's
   RAM-route claim (`MatVec.cpp:723`) and its StoredRows claim coexist, and the same
   holds for every RangeWriter on the explicit route.
 - **A claim under pressure.** `Claim` refuses on `room()` but grants from the room halved under

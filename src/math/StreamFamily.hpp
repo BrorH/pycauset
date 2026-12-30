@@ -357,6 +357,15 @@ void flat_walk(uint64_t total, uint64_t block, const std::array<const C*, N>& fl
     bool split = false;
     for (size_t q = 0; q < N; ++q)  // (every operand's route is asked for, whatever the others')
         if ((route[q] = io::explicit_route(m[q], flat[q]))) split = true;
+    if (!split) {  // every operand in memory or in its mapping: one piece, nothing read ahead (no walk to set up)
+        ParallelFor(0, (total + block - 1) / block, [&](size_t t) {
+            const uint64_t k0 = t * block, k1 = std::min(total, k0 + block);
+            std::array<const C*, N> x;
+            for (size_t q = 0; q < N; ++q) x[q] = flat[q] ? flat[q] + k0 : nullptr;
+            body(t, k0, k1, x);
+        });
+        return;
+    }
     const io::Pieces pieces = flat_pieces(total, block, sizeof(C), split);
     walk.reserve(N);
     for (size_t q = 0; q < N; ++q) {

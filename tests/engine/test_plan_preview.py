@@ -133,3 +133,20 @@ def test_inverse_at_full_size_previewed(sparse_files):
     # About 5.2 matrices of traffic (3.2 read, 2.0 written; 9.6 before: the fix-up, groups of half
     # the slabs and A's columns counted a slab's width at a time).
     assert d["read"] <= 3.3 * bytes_ and d["write"] <= 2.05 * bytes_, d["text"]
+
+
+def test_the_writers_stripes_are_in_the_peak(sparse_files):
+    """An addition of two 23.3 GB files whose result goes to a file holds the file writer's stripes (8 MB each: one
+    open per worker, a queue of 32 and 4 being written) beside its reads: planned at 0.27 GB, two 16.2 GB files grew
+    the process by 0.65 GB on Bror's PC. A result in memory has no writer, and the peak never passes the room."""
+    n, stripe = 54_000, 8 << 20
+    a, b = pc.empty((n, n), storage="disk"), pc.empty((n, n), storage="disk")
+    d = nat._plan_preview(lambda: nat.materialize(a + b), 4 * 10**9)
+    (out,) = _store(d, "result")
+    assert not out["kept"] and all(not s["kept"] for s in _store(d, "operand")), d["text"]
+    assert d["work"] + 37 * stripe <= d["peak"] <= d["work"] + (36 + 1024) * stripe, d["text"]
+    assert "the file writer's" in d["text"]
+    tight = nat._plan_preview(lambda: nat.materialize(a + b), 400 * MB)
+    assert tight["peak"] <= 400 * MB, tight["text"]
+    roomy = nat._plan_preview(lambda: nat.materialize(a + b), 10**11)
+    assert roomy["peak"] == roomy["work"] + sum(s["bytes"] for s in roomy["storages"] if s["kept"]), roomy["text"]

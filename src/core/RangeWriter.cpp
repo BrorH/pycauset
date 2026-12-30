@@ -80,6 +80,12 @@ uint64_t RangeWriter::least_held(uint64_t bytes) {
     return std::min<uint64_t>(stripes, std::max<size_t>(ThreadPool::get_num_threads(), 1) + 2) * kStripe;
 }
 
+uint64_t RangeWriter::most_held(uint64_t bytes) {
+    const uint64_t stripes = (bytes + kStripe - 1) / kStripe;
+    if (bytes < explicit_read_min_bytes() || explicit_writes_mode() == ExplicitWrites::Off) return 0;  // (the mapping's)
+    return std::min<uint64_t>(stripes, std::max<size_t>(ThreadPool::get_num_threads(), 1) + kQueue + kWriters) * kStripe;
+}
+
 void set_explicit_writes(ExplicitWrites mode) { g_mode.store(static_cast<int>(mode)); }
 ExplicitWrites explicit_writes_mode() { return static_cast<ExplicitWrites>(g_mode.load()); }
 uint64_t explicit_write_bytes() { return g_written.load(std::memory_order_relaxed); }

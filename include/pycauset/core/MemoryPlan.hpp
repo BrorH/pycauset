@@ -173,7 +173,8 @@ struct Decision {
     PartPick parts[4];
     int n_parts = 1;
     uint64_t work = 0;   // the working memory claimed (the largest part's)
-    uint64_t peak = 0;   // work and every kept storage
+    uint64_t writing = 0;  // the file writer's stripes, a result in a file (RangeWriter::most_held, as the room goes)
+    uint64_t peak = 0;   // work, every kept storage and `writing`
     double read = 0, write = 0;
     double arithmetic = 0;  // the parts' together
     std::vector<Storage> storages;
