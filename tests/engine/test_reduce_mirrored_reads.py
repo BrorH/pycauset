@@ -156,12 +156,12 @@ def test_antisymmetric_whole_reductions_read_the_stored_half_once(op):
     assert g["faults"] <= 1.1 * g["stored_pages"]
 
 
-# Whole rows in RAM keep a band's height where they cross the stored order (StreamFamily.hpp tile_rows): in tiles of a
-# cache's size every tile went over the stored rows again (7-22 reads of each page; 1-2.5 in bands).
+# The running sums read the rows of mirrored storage in bands in RAM too (StreamFamily.hpp along_rows): in tiles of a
+# cache's size every tile went over the stored rows again (23 reads of each page here; 3 in bands).
 @pytest.mark.skipif(not nat._debug_read_gate_supported(), reason="Linux and Windows only")
 @pytest.mark.parametrize("kind", ["symmetric", "antisymmetric"])
-@pytest.mark.parametrize("op", ["max", "cumsum"])
-def test_rows_of_mirrored_storage_in_ram_are_read_in_bands(kind, op):
+@pytest.mark.parametrize("op", ["cumsum", "nancumprod"])
+def test_running_sums_of_mirrored_storage_in_ram_read_in_bands(kind, op):
     m, _ = _mirrored(kind)
     nat._debug_read_gate_start([m], 1 / 8, 16)
     try:

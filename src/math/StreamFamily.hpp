@@ -134,14 +134,21 @@ template <typename C>
 const C* rows_block(const zip::Side<C>& S, Rows by, uint64_t i0, uint64_t i1, uint64_t n, C* buf) {
     if (by == Rows::Stored) return S.r.stored_rows(i0, i1, buf);
     if (by == Rows::Bulk) {
-        // (In memory the reader's whole rows: tiles, for a file's pages, hold three times the scratch.)
-        const bool paged = S.r.in_file() && S.r.tiles();
-        if (!paged && S.r.rows(i0, i1, buf)) return buf;
         if (S.r.tiles()) return S.r.block(i0, i1, 0, n, buf), buf;
+        if (S.r.rows(i0, i1, buf)) return buf;
     }
     zip::Lazy<C> one(1);
     for (uint64_t i = i0; i < i1; ++i) fill_row(S, i, 0, n, one, buf + (i - i0) * n);
     return buf;
+}
+
+// The same for a walk that keeps only running values: in memory the reader's whole rows (mirror tiles, for a file's
+// pages, hold three times the scratch).
+template <typename C>
+const C* rows_read(const zip::Side<C>& S, Rows by, uint64_t i0, uint64_t i1, uint64_t n, C* buf) {
+    const bool paged = S.r.in_file() && S.r.tiles();
+    if (by == Rows::Bulk && !paged && S.r.rows(i0, i1, buf)) return buf;
+    return rows_block(S, by, i0, i1, n, buf);
 }
 
 // Rows of a band: a bulk read's page runs, else kBandBytes, at most `most` rows or `values` values,
@@ -152,13 +159,12 @@ uint64_t band_rows(Rows by, uint64_t rows, uint64_t n, uint64_t most, uint64_t v
     return values::walk_tile(rows, std::clamp<uint64_t>(kBandBytes / (n * sizeof(C)), 1, std::max(most, values / n)));
 }
 
-// Rows of a tile of whole rows, tiles side by side: a band's for a file and for rows that cross the stored order
-// (a mirrored matrix's: every tile goes over the stored rows again, 7-22 reads of a page in cache-sized tiles, 1-5
-// in bands); else in memory about a 64th of the work (`cost`: a row's) for a bulk read (its buffer stays in a
-// cache; a page run's rows were 2-5x slower) and for rows that cost less than their values (counted bits).
+// Rows of a tile of whole rows, tiles side by side: a band's; in memory, which has no pages to read once, about
+// a 64th of the work (`cost`: a row's) for a bulk read (its buffer stays in a cache; a page run's rows were 2-5x
+// slower) and for rows that cost less than their values (counted bits).
 template <typename C>
 uint64_t tile_rows(const zip::Side<C>& S, Rows by, uint64_t rows, uint64_t n, uint64_t cost) {
-    if (S.r.in_file() || (by == Rows::Bulk ? S.r.tiles() : cost == n)) return band_rows<C>(by, rows, n, 32, kBlock);
+    if (S.r.in_file() || (by != Rows::Bulk && cost == n)) return band_rows<C>(by, rows, n, 32, kBlock);
     return std::clamp<uint64_t>(std::max(kBlock, rows * cost / 64) / cost, 1, std::max<uint64_t>(rows, 1));
 }
 
@@ -469,7 +475,10 @@ void each_tile(const zip::Side<C>& S, uint64_t rows, uint64_t tile, uint64_t cos
 // into the running value only.
 template <typename Step, typename C, typename Sink>
 void along_rows(const Step& step, const zip::Side<C>& S, Rows by, uint64_t rows, uint64_t n, ResultClass c, Sink& dst) {
-    const uint64_t tile = tile_rows(S, by, rows, n, n), piece = std::min(n, kPiece);
+    // Rows that cross the stored order (a mirrored matrix's) keep bands in memory too: this walk writes a row for each it
+    // reads, and tiles of a cache's size visit each page 23-43 times, bands 3-7 (the read gate, one thread).
+    const uint64_t tile = S.r.tiles() ? band_rows<C>(by, rows, n, 32, kBlock) : tile_rows(S, by, rows, n, n);
+    const uint64_t piece = std::min(n, kPiece);
     // Whole rows side by side into whole rows side by side, a cache's worth at a time.
     const bool blocks = c.structure == Structure::DENSE && n <= kPiece && !S.r.zeros_known() &&
                         (by != Rows::Single || (n <= kShortRow && !S.r.bit_triangle()));
@@ -805,7 +814,7 @@ typename Step::State one_total(const Step& step, const MatrixBase& a, zip::Side<
             packed.rows(i0, i1, [&](const zip::Side<C>& mine, uint64_t r0, uint64_t r1) { return X = &mine, some(r0, r1, nullptr); });
         } else {
             const core::PoolScratch<C> buf(bulk ? (i1 - i0) * n : 0);
-            some(i0, i1, bulk ? rows_block(S, by, i0, i1, n, buf.get()) : nullptr);
+            some(i0, i1, bulk ? rows_read(S, by, i0, i1, n, buf.get()) : nullptr);
         }
         if (!kPlaced && finished(st)) stop.store(true, std::memory_order_relaxed);
         part[t] = st;
@@ -875,7 +884,7 @@ void row_totals(const Step& step, const MatrixBase& a, zip::Side<C>& S, uint64_t
         zip::Scratch<C> sc(n, n, 1);
         for (uint64_t r0 = i0; r0 < i1;) {
             const uint64_t r1 = read ? std::min(i1, r0 + read) : i1;
-            const C* x = read ? rows_block(S, by, r0, r1, n, buf.get()) : nullptr;
+            const C* x = read ? rows_read(S, by, r0, r1, n, buf.get()) : nullptr;
             totals(S, r0, r1, x, sc);
             r0 = r1;
         }
@@ -1204,7 +1213,7 @@ void column_totals(const Step& step, const MatrixBase& a, zip::Side<C>& S, uint6
         const auto values = [&](uint64_t ra, uint64_t rb, uint64_t ca, uint64_t cb, const C* x) {
             uint64_t stride = n;
             if (flat && !x) x = flat + ra * n;
-            else if (bulk && !x) x = rows_block(S, by, ra, rb, n, buf.get());
+            else if (bulk && !x) x = rows_read(S, by, ra, rb, n, buf.get());
             if (C v{}; x) {
                 x += ca;
             } else if (one_constant(S, ra, rb, ca, cb, one, v)) {
