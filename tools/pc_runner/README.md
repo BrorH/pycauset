@@ -21,13 +21,12 @@ GitHub's runner. GitHub's Windows runner then tests that build, and so does the 
 
 ## Setting it up (once)
 
-1. Installed for all users: Git, Python 3.12 with the `py` launcher, sccache on the PATH,
-   PowerShell 7, and Visual Studio's C++ tools.
+1. Git and Visual Studio's C++ tools, installed for all users.
 2. GitHub, Settings > Actions > General: require approval for **all external contributors**.
 3. A fine-grained token for this repository alone with **Administration: read-only**, saved as the
    Actions secret `PC_RUNNER_READ`. Without it every job goes to GitHub's runner.
-4. Settings > Actions > Runners > New self-hosted runner (Windows, x64): download the zip and check
-   its SHA-256, then in an administrator PowerShell 7: `tools\pc_runner\setup.ps1 -Token ... -RunnerZip ...`.
+4. Settings > Actions > Runners > New self-hosted runner: copy the token after `--token` (valid for an
+   hour), then in an administrator PowerShell: `tools\pc_runner\setup.ps1 -Token ...`.
 
 To stop: disable the scheduled task `PyCauset CI`. To remove: also delete the runner on GitHub, the
 account `pycauset-ci` and `C:\pycauset-ci`.

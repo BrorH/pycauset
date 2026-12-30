@@ -435,17 +435,15 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
       - name: Build
         env:
-          CMAKE_ARGS: -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_C_COMPILER_LAUNCHER=sccache
           CMAKE_GENERATOR: Ninja
-          CMAKE_BUILD_PARALLEL_LEVEL: "16"  # (20 threads: the desktop keeps some)
+          CMAKE_BUILD_PARALLEL_LEVEL: "10"  # (units of up to ~2.4 GB, in 32 GB with a desktop open)
           SKBUILD_BUILD_DIR: build/ci
         # A Python environment of the job's own: the PC outlives it. The pins are those of the install step above.
         run: |
-          py -3.12 -m venv --clear "$env:RUNNER_TEMP\venv"
+          & $env:PC_PYTHON -m venv --clear "$env:RUNNER_TEMP\venv"
           $env:PATH = "$env:RUNNER_TEMP\venv\Scripts;$env:PATH"
           python -m pip install "scikit-build-core>=0.5" "pybind11==2.12.0" setuptools_scm "scipy-openblas64==0.3.34.481.3" ninja
           python -m pip wheel --no-build-isolation --no-deps -w dist .
-      - run: sccache --show-stats
       - uses: actions/upload-artifact@v4
         with:
           name: windows-wheel
@@ -471,7 +469,7 @@ jobs:
           path: pc-wheel
       - name: Install
         run: |
-          py -3.12 -m venv --clear "$env:RUNNER_TEMP\venv"
+          & $env:PC_PYTHON -m venv --clear "$env:RUNNER_TEMP\venv"
           $wheel = (Get-ChildItem pc-wheel\*.whl).FullName
           & "$env:RUNNER_TEMP\venv\Scripts\python" -m pip install "${wheel}[test]"
       - name: Run tests
@@ -486,7 +484,7 @@ jobs:
         if: always()
         run: |
           $failed = @(Select-String -Path "$env:RUNNER_TEMP\tests.log" -Pattern '^(FAILED|ERROR) (\S+)' | ForEach-Object { '- `' + $_.Matches[0].Groups[2].Value + '`' })
-          @("## Windows tests on the PC: $($failed.Count) failed") + $failed + '' + (Get-Content "$env:RUNNER_TEMP\tests.log" -Tail 1) >> $env:GITHUB_STEP_SUMMARY
+          @("## Windows tests on the PC: $($failed.Count) failed") + $failed + '' + (Get-Content "$env:RUNNER_TEMP\tests.log" -Tail 1) | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
 
   tests:
     # The test jobs' result under one name, `tests`, which r2's ruleset requires: a skipped matrix job

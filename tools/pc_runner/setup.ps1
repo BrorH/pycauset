@@ -3,17 +3,28 @@
   Make this PC a build machine for the repository's own pull requests. Run once, as administrator.
 .DESCRIPTION
   -Token: from GitHub, Settings > Actions > Runners > New self-hosted runner (valid for an hour).
-  -RunnerZip: the Windows x64 runner that page links, downloaded and checked against its SHA-256.
+  Downloads GitHub's runner (it updates itself) and a Python of its own, each checked against the hash below.
+  Needs Git and Visual Studio's C++ tools, installed for all users.
   Everything lives in C:\pycauset-ci. Jobs run as the local account `pycauset-ci`, which is not an
-  administrator and can write only the runner's folder, its cache and its own profile there.
+  administrator and can write only the runner's folder there.
 #>
 #Requires -RunAsAdministrator
-param([Parameter(Mandatory)][string]$Token, [Parameter(Mandatory)][string]$RunnerZip)
+param([Parameter(Mandatory)][string]$Token)
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'  # (Windows PowerShell downloads many times slower with the bar)
 $root = 'C:\pycauset-ci'; $user = 'pycauset-ci'
-foreach ($tool in 'git', 'py', 'sccache') { Get-Command $tool | Out-Null }  # (installed for all users: README.md)
 
-$password = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(24)) + 'aA1!'
+function Expand-Download([string]$Url, [string]$Sha256, [string]$To) {
+    $zip = "$To.zip"
+    Invoke-WebRequest $Url -OutFile $zip -UseBasicParsing
+    if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $Sha256) { throw "$Url does not match its known hash" }
+    Expand-Archive -Force $zip $To
+    Remove-Item $zip
+}
+
+$bytes = New-Object byte[] 24
+[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+$password = [Convert]::ToBase64String($bytes) + 'aA1!'
 $secure = ConvertTo-SecureString $password -AsPlainText -Force
 if (Get-LocalUser $user -ErrorAction SilentlyContinue) { Set-LocalUser $user -Password $secure }
 else { New-LocalUser $user -Password $secure -PasswordNeverExpires -Description 'PyCauset CI jobs' | Out-Null }
@@ -21,21 +32,24 @@ else { New-LocalUser $user -Password $secure -PasswordNeverExpires -Description 
 $group = Get-LocalGroup -SID 'S-1-5-32-559'
 if (-not (Get-LocalGroupMember $group | Where-Object Name -like "*\$user")) { Add-LocalGroupMember $group $user }
 
-New-Item -ItemType Directory -Force $root, "$root\runner", "$root\cache", "$root\hold", "$root\bin" | Out-Null
+New-Item -ItemType Directory -Force $root, "$root\runner", "$root\hold", "$root\bin" | Out-Null
 Copy-Item "$PSScriptRoot\agent.ps1", "$PSScriptRoot\only_ours.ps1" "$root\bin"
-Expand-Archive -Force $RunnerZip "$root\runner"
-Set-Content "$root\runner\.env" "ACTIONS_RUNNER_HOOK_JOB_STARTED=$root\bin\only_ours.ps1", "SCCACHE_DIR=$root\cache", 'SCCACHE_CACHE_SIZE=20G'
+Expand-Download 'https://github.com/actions/runner/releases/download/v2.338.2/actions-runner-win-x64-2.338.2.zip' `
+    'a1f17aa987fc8158bc7521d284912267a0d01b7c2c4684b33c86783b5e8221cc' "$root\runner"
+Expand-Download 'https://www.nuget.org/api/v2/package/python/3.12.10' `
+    '0eb85c2dfccccf1b17352de4c397f69194035b7d37149eacc16f1147d93de3b8' "$root\python"
+# (The policy line: a new account may run no script at all, the hook and the jobs' steps included.)
+Set-Content "$root\runner\.env" "ACTIONS_RUNNER_HOOK_JOB_STARTED=$root\bin\only_ours.ps1", "PC_PYTHON=$root\python\tools\python.exe", 'PSExecutionPolicyPreference=RemoteSigned'
 Push-Location "$root\runner"
 & .\config.cmd --unattended --replace --url https://github.com/BrorH/pycauset --token $Token --name bror-pc --labels pycauset-pc
 if ($LASTEXITCODE) { throw 'the runner could not be registered' }
 Pop-Location
 
-# Nothing under $root is writable by other accounts; the job's account writes the runner and the cache
+# Nothing under $root is writable by other accounts; the job's account writes the runner's folder
 # only, and never the hook, the agent, or the file that names the hook.
 icacls $root /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' "${user}:(OI)(CI)RX" | Out-Null
 icacls "$root\hold" /grant "${env:USERNAME}:(OI)(CI)M" | Out-Null
 icacls $root /grant "${env:USERNAME}:RX" | Out-Null
-icacls "$root\cache" /grant "${user}:(OI)(CI)M" | Out-Null
 icacls "$root\runner" /grant "${user}:(OI)(CI)M" | Out-Null
 icacls "$root\runner\.env" /inheritance:r /grant:r '*S-1-5-32-544:F' "${user}:R" | Out-Null
 
