@@ -1145,7 +1145,7 @@ bool short_row_values(const Step& step, const Side<C>& S, Rows by, uint64_t i0, 
     auto* o = dst.flat(i0 * n, len);
     bool done = stride != 0;
     if (stride) {
-        typename values::Reader<C>::BitRun r;
+        typename values::Reader<C>::BitRun r{};
         S.r.bit_run(i0, 0, r);
         const auto v0 = step.one({r.v0}), v1 = step.one({r.v1});
         for (uint64_t q = 0; q < i1 - i0; ++q) {
