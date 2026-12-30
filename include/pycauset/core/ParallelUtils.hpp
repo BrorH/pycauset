@@ -11,6 +11,7 @@
 #include <condition_variable>
 #include <functional>
 #include <future>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <type_traits>
@@ -176,16 +177,17 @@ PYCAUSET_DOOR(loop) void ParallelFor(size_t start, size_t end, Func func) {
 
 // func(i) for i in [0, count) on the pool even when there are fewer than ParallelFor's 32 items
 // (ParallelFor runs those inline, on the calling thread alone and with no check for Ctrl-C):
-// for a few heavy items, such as ranges of a row cut in one per thread. Inline only for one
-// item, one thread, or on a pool worker (as ParallelFor).
+// for a few heavy items, such as ranges of a row cut in one per thread. `most`: the threads that
+// may take items side by side (each holds memory of its own, or the disk is the limit). Inline
+// only for one item, one thread, or on a pool worker (as ParallelFor).
 template <typename Func>
-PYCAUSET_DOOR(loop) void ParallelForFew(size_t count, const Func& func) {
-    const size_t threads = std::max<size_t>(ThreadPool::get_num_threads(), 1);
-    if (count >= 32 || count < 2 || threads == 1 || ThreadPool::on_worker_thread()) {
+PYCAUSET_DOOR(loop) void ParallelForFew(size_t count, const Func& func, size_t most = std::numeric_limits<size_t>::max()) {
+    const size_t threads = std::min({std::max<size_t>(ThreadPool::get_num_threads(), 1), count, most});
+    if (threads < 2 || ThreadPool::on_worker_thread()) {
         ParallelFor(0, count, func);
         return;
     }
-    detail::parallel_for_chunks(0, count, std::min(threads, count), &detail::run_chunk<Func>, &func);
+    detail::parallel_for_chunks(0, count, threads, &detail::run_chunk<Func>, &func);
 }
 
 // memcpy of `bytes` on about one worker per 2 MiB (at most the budget), each copying one
