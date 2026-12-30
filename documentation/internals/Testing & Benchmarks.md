@@ -67,7 +67,10 @@ that changes a few sources recompiles those. Only r2 saves it: every push to r2 
 build alone on both systems, and pull requests restore that cache and never save their own (a
 PR's cache is visible to that PR only and crowded r2's out of the store: 7-12% hits on
 2026-12-25); the wheels workflow builds through pip's isolated
-build, as a user would. There is no macOS job (macOS is not supported yet).
+build, as a user would. A pull request's Windows build is compiled on the maintainer's PC while
+that is on and free, and tested on GitHub's runner, which compiles it itself otherwise; the PC runs the
+same tests too, as a check that is shown and not required (`tools/pc_runner/README.md`).
+There is no macOS job (macOS is not supported yet).
 
 **The gates before every commit** (CI runs `testpaths` with `-m "not timed"` only, so these are
 run locally; in the background, each step's output in its own file, and never while building):
