@@ -472,16 +472,18 @@ jobs:
       # re-reads and raw writes from passing the RAM-sized suites unseen. Like the atlas, it runs
       # for an engine change (tools/select_tests.py) and not in r2's cache builds; 15-23 minutes
       # on one runner on 25 December, so two measure half the cells each and `io-verdict` judges them together.
-      - name: I/O column (one read, one write per cell past the memory; half the cells, ~8 min)
+      # Four shards, as when the snapshot was made: a cell also answers for the operands built in it, and
+      # which cell builds one depends on the cells before it in its shard (eight shards: 28 false finds).
+      - name: I/O column (one read, one write per cell past the memory; half the cells, ~12 min)
         if: matrix.part == 'io'
         timeout-minutes: 25
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/io"
           pids=""
-          half=${{ matrix.shard }}; first=$((4 * ${half%/2}))  # (of 8 shards, four on each machine)
-          for k in $(seq $first $((first + 3))); do
-            python -m tests.atlas.io_column --shard $k/8 --json "$RUNNER_TEMP/io/io_shard$k.json" > "$RUNNER_TEMP/io$k.log" 2>&1 &
+          half=${{ matrix.shard }}; first=$((2 * ${half%/2}))  # (of 4 shards, two on each machine)
+          for k in $first $((first + 1)); do
+            python -m tests.atlas.io_column --shard $k/4 --json "$RUNNER_TEMP/io/io_shard$k.json" > "$RUNNER_TEMP/io$k.log" 2>&1 &
             pids="$pids $!"
           done
           ok=1
@@ -539,7 +541,7 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
-          [ "$(ls io/io_shard*.json | wc -l)" = 8 ] || { echo "not all eight shards arrived"; ls io; exit 1; }
+          [ "$(ls io/io_shard*.json | wc -l)" = 4 ] || { echo "not all four shards arrived"; ls io; exit 1; }
           base=""
           if [ -n "$BASE_REF" ] && git fetch -q --depth=1 origin "$BASE_REF" &&
              git show FETCH_HEAD:documentation/dev/atlas/io.json.gz > "$RUNNER_TEMP/io_base.json.gz" 2>/dev/null; then
