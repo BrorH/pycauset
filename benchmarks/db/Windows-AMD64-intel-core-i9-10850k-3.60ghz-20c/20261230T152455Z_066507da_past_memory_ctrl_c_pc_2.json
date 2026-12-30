@@ -1,0 +1,92 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "066507dab9f19791301d00273e6fc775e88c75ba",
+  "time": "2026-12-30T15:15:56+01:00",
+  "author_time": "2026-12-30T15:15:56+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-8mhq42",
+  "subject": "PC runs of 30 December: PR 1119 at 654d56a7 against r2 before and after PR 1105, mirrored rows, a 36.9 GB file, Ctrl-C"
+ },
+ "benchmarks": [
+  {
+   "group": "past_memory_ctrl_c_pc_2",
+   "name": "ctrlc T_sum: seconds from the signal to the stop[op=ctrlc T_sum: seconds from the signal to the stop]",
+   "fullname": "past_memory_ctrl_c_pc_2::past_memory_ctrl_c_pc_2::ctrlc T_sum: seconds from the signal to the stop[op=ctrlc T_sum: seconds from the signal to the stop]",
+   "params": {
+    "op": "ctrlc T_sum: seconds from the signal to the stop"
+   },
+   "param": "ctrlc T_sum: seconds from the signal to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.6367347240447998,
+    "max": 1.4328973293304443,
+    "mean": 1.1228180726369221,
+    "stddev": 0.42626494552988337,
+    "rounds": 3,
+    "median": 1.2988221645355225,
+    "iqr": 0.39808130264282227,
+    "q1": 0.9677784442901611,
+    "q3": 1.3658597469329834,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.6367347240447998,
+    "hd15iqr": 1.4328973293304443,
+    "ops": 0.8906162310440144,
+    "total": 3.3684542179107666,
+    "iterations": 1,
+    "data": [
+     0.6367347240447998,
+     1.2988221645355225,
+     1.4328973293304443
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-30T15:24:55.399627+00:00",
+ "version": "5.1.0",
+ "suite": "past_memory_ctrl_c_pc_2",
+ "argv": [
+  "r1119b"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "pr1119-683f2910, MSVC 19.51",
+  "pycauset": "C:\\scratch\\pr1119_683f2910",
+  "script": "cc.py",
+  "sample": "median of one process",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.147
+}

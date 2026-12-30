@@ -1,0 +1,1815 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "c85f918939f494df2702e33d8d099d166426e2fa",
+  "time": "2026-12-30T16:24:55+01:00",
+  "author_time": "2026-12-30T16:24:55+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-8mhq42",
+  "subject": "PC runs of 30 December: PR 1119 at 683f2910, rows of mirrored matrices, a 36.9 GB sum, Ctrl-C"
+ },
+ "benchmarks": [
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "and bool:32[op=and bool:32]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::and bool:32[op=and bool:32]",
+   "params": {
+    "op": "and bool:32"
+   },
+   "param": "and bool:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 706154496,
+    "numpy": true,
+    "digest": "773a43b3457232c6",
+    "numpy_seconds": 5.503333280406271e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.395666668036332e-06,
+    "max": 4.602999991523878e-06,
+    "mean": 4.496999998216914e-06,
+    "stddev": 7.099980369459767e-08,
+    "rounds": 9,
+    "median": 4.514333340921439e-06,
+    "iqr": 9.69999988834997e-08,
+    "q1": 4.447666663812318e-06,
+    "q3": 4.5446666626958175e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 4.395666668036332e-06,
+    "hd15iqr": 4.602999991523878e-06,
+    "ops": 222370.46928986118,
+    "total": 4.0472999983952226e-05,
+    "iterations": 1,
+    "data": [
+     4.4036666561927026e-06,
+     4.395666668036332e-06,
+     4.5476666612861055e-06,
+     4.514333340921439e-06,
+     4.602999991523878e-06,
+     4.474333339506605e-06,
+     4.5446666626958175e-06,
+     4.447666663812318e-06,
+     4.5419999999770275e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "or bool:32[op=or bool:32]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::or bool:32[op=or bool:32]",
+   "params": {
+    "op": "or bool:32"
+   },
+   "param": "or bool:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 706920448,
+    "numpy": true,
+    "digest": "9c5a89b2763ff73a",
+    "numpy_seconds": 5.666666644780586e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.3670000013662505e-06,
+    "max": 4.7353333381276265e-06,
+    "mean": 4.594925927381997e-06,
+    "stddev": 1.0337039412774553e-07,
+    "rounds": 9,
+    "median": 4.61866666834491e-06,
+    "iqr": 6.400000226373509e-08,
+    "q1": 4.561333335004747e-06,
+    "q3": 4.625333337268482e-06,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 4.546666665798208e-06,
+    "hd15iqr": 4.685333333327435e-06,
+    "ops": 217631.36464090066,
+    "total": 4.1354333346437975e-05,
+    "iterations": 1,
+    "data": [
+     4.3670000013662505e-06,
+     4.546666665798208e-06,
+     4.685333333327435e-06,
+     4.61866666834491e-06,
+     4.7353333381276265e-06,
+     4.593333336136614e-06,
+     4.625333337268482e-06,
+     4.561333335004747e-06,
+     4.6213333310637e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "xor bool:32[op=xor bool:32]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::xor bool:32[op=xor bool:32]",
+   "params": {
+    "op": "xor bool:32"
+   },
+   "param": "xor bool:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 706920448,
+    "numpy": true,
+    "digest": "2f4a546a989098a1",
+    "numpy_seconds": 5.926666684293498e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.455999999966783e-06,
+    "max": 4.7196666613065946e-06,
+    "mean": 4.635185188682819e-06,
+    "stddev": 7.9901521884286e-08,
+    "rounds": 9,
+    "median": 4.660333336990637e-06,
+    "iqr": 6.433333813523302e-08,
+    "q1": 4.6156666697546215e-06,
+    "q3": 4.6800000078898545e-06,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 4.580666670032466e-06,
+    "hd15iqr": 4.7196666613065946e-06,
+    "ops": 215741.1105044047,
+    "total": 4.171666669814537e-05,
+    "iterations": 1,
+    "data": [
+     4.455999999966783e-06,
+     4.580666670032466e-06,
+     4.660333336990637e-06,
+     4.699000007046076e-06,
+     4.676666673428069e-06,
+     4.6800000078898545e-06,
+     4.628666671730268e-06,
+     4.7196666613065946e-06,
+     4.6156666697546215e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "where bool:32[op=where bool:32]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::where bool:32[op=where bool:32]",
+   "params": {
+    "op": "where bool:32"
+   },
+   "param": "where bool:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 706920448,
+    "numpy": true,
+    "digest": "30d8d55434c6e11e",
+    "numpy_seconds": 1.7360000007708247e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.546799999535627e-05,
+    "max": 1.6598000001977198e-05,
+    "mean": 1.611374074046681e-05,
+    "stddev": 3.2865203581790803e-07,
+    "rounds": 9,
+    "median": 1.6220333333573458e-05,
+    "iqr": 3.766666607892432e-07,
+    "q1": 1.5924333335230283e-05,
+    "q3": 1.6300999996019527e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 1.546799999535627e-05,
+    "hd15iqr": 1.6598000001977198e-05,
+    "ops": 62058.83637488822,
+    "total": 0.0001450236666642013,
+    "iterations": 1,
+    "data": [
+     1.546799999535627e-05,
+     1.5991333336084304e-05,
+     1.591033333776674e-05,
+     1.5924333335230283e-05,
+     1.6286999998555983e-05,
+     1.6323333329637536e-05,
+     1.6300999996019527e-05,
+     1.6220333333573458e-05,
+     1.6598000001977198e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "and transposed bool:32[op=and transposed bool:32]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::and transposed bool:32[op=and transposed bool:32]",
+   "params": {
+    "op": "and transposed bool:32"
+   },
+   "param": "and transposed bool:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 706920448,
+    "numpy": true,
+    "digest": "5b254545bf7f202f",
+    "numpy_seconds": 7.403333317294407e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 9.093666655341318e-06,
+    "max": 9.455666671177217e-06,
+    "mean": 9.229111111145122e-06,
+    "stddev": 1.2000845057419867e-07,
+    "rounds": 9,
+    "median": 9.215000003071813e-06,
+    "iqr": 8.600000001024455e-08,
+    "q1": 9.14300000052511e-06,
+    "q3": 9.229000000535355e-06,
+    "iqr_outliers": 2,
+    "stddev_outliers": 3,
+    "outliers": "3;2",
+    "ld15iqr": 9.093666655341318e-06,
+    "hd15iqr": 9.229000000535355e-06,
+    "ops": 108352.79670567569,
+    "total": 8.30620000003061e-05,
+    "iterations": 1,
+    "data": [
+     9.14300000052511e-06,
+     9.093666655341318e-06,
+     9.12333334175249e-06,
+     9.455666671177217e-06,
+     9.192666669453804e-06,
+     9.229000000535355e-06,
+     9.388333334451696e-06,
+     9.215000003071813e-06,
+     9.22133332399729e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "and causal:32[op=and causal:32]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::and causal:32[op=and causal:32]",
+   "params": {
+    "op": "and causal:32"
+   },
+   "param": "and causal:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 706932736,
+    "numpy": true,
+    "digest": "25f58cc22b80edc0",
+    "numpy_seconds": 5.513333356551205e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.611333339804939e-06,
+    "max": 5.0190000062381534e-06,
+    "mean": 4.750592595007253e-06,
+    "stddev": 1.3882440643056388e-07,
+    "rounds": 9,
+    "median": 4.704000008738755e-06,
+    "iqr": 1.8899998394772383e-07,
+    "q1": 4.631000010704156e-06,
+    "q3": 4.81999999465188e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 4.611333339804939e-06,
+    "hd15iqr": 5.0190000062381534e-06,
+    "ops": 210500.05446709396,
+    "total": 4.275533335506528e-05,
+    "iterations": 1,
+    "data": [
+     4.704000008738755e-06,
+     4.745666665257886e-06,
+     4.631000010704156e-06,
+     4.81999999465188e-06,
+     4.611333339804939e-06,
+     4.7026666652527635e-06,
+     4.900333333353047e-06,
+     4.6213333310637e-06,
+     5.0190000062381534e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "or causal:32[op=or causal:32]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::or causal:32[op=or causal:32]",
+   "params": {
+    "op": "or causal:32"
+   },
+   "param": "or causal:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 706932736,
+    "numpy": true,
+    "digest": "261d3e095b1df49b",
+    "numpy_seconds": 5.48999996681232e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.6816666629941515e-06,
+    "max": 5.18033333113029e-06,
+    "mean": 4.856703702966183e-06,
+    "stddev": 1.3582018807972976e-07,
+    "rounds": 9,
+    "median": 4.823333329113666e-06,
+    "iqr": 6.733332459892466e-08,
+    "q1": 4.8026666748531475e-06,
+    "q3": 4.869999999452072e-06,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 4.78633332628912e-06,
+    "hd15iqr": 4.8896666703512895e-06,
+    "ops": 205900.96929101524,
+    "total": 4.3710333326695645e-05,
+    "iterations": 1,
+    "data": [
+     4.813000001983407e-06,
+     5.18033333113029e-06,
+     4.6816666629941515e-06,
+     4.869999999452072e-06,
+     4.8896666703512895e-06,
+     4.8026666748531475e-06,
+     4.8633333305285e-06,
+     4.823333329113666e-06,
+     4.78633332628912e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "xor causal:32[op=xor causal:32]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::xor causal:32[op=xor causal:32]",
+   "params": {
+    "op": "xor causal:32"
+   },
+   "param": "xor causal:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 706932736,
+    "numpy": true,
+    "digest": "87eab0de5aac5007",
+    "numpy_seconds": 5.893333339675641e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.666333334171213e-06,
+    "max": 5.34466666673931e-06,
+    "mean": 4.845518517497651e-06,
+    "stddev": 1.9672083385342776e-07,
+    "rounds": 9,
+    "median": 4.794333326572087e-06,
+    "iqr": 8.166667006056117e-08,
+    "q1": 4.7669999912614e-06,
+    "q3": 4.848666661321961e-06,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 4.666333334171213e-06,
+    "hd15iqr": 4.865666669502389e-06,
+    "ops": 206376.26218719425,
+    "total": 4.3609666657478856e-05,
+    "iterations": 1,
+    "data": [
+     4.7669999912614e-06,
+     5.34466666673931e-06,
+     4.666333334171213e-06,
+     4.848666661321961e-06,
+     4.729333340947051e-06,
+     4.865666669502389e-06,
+     4.794333326572087e-06,
+     4.7756666632873624e-06,
+     4.818000003676085e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "and causal bool:32[op=and causal bool:32]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::and causal bool:32[op=and causal bool:32]",
+   "params": {
+    "op": "and causal bool:32"
+   },
+   "param": "and causal bool:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 706932736,
+    "numpy": true,
+    "digest": "270281272608517c",
+    "numpy_seconds": 5.820000054275927e-07
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 7.16866667062277e-06,
+    "max": 7.778666670977448e-06,
+    "mean": 7.34581481487516e-06,
+    "stddev": 1.765981092519058e-07,
+    "rounds": 9,
+    "median": 7.305333335049605e-06,
+    "iqr": 3.833333418394096e-08,
+    "q1": 7.2809999983292074e-06,
+    "q3": 7.319333332513148e-06,
+    "iqr_outliers": 3,
+    "stddev_outliers": 2,
+    "outliers": "2;3",
+    "ld15iqr": 7.231333329400513e-06,
+    "hd15iqr": 7.319333332513148e-06,
+    "ops": 136131.93705550753,
+    "total": 6.611233333387644e-05,
+    "iterations": 1,
+    "data": [
+     7.319333332513148e-06,
+     7.778666670977448e-06,
+     7.16866667062277e-06,
+     7.305666670921103e-06,
+     7.231333329400513e-06,
+     7.294000000304853e-06,
+     7.305333335049605e-06,
+     7.4283333257578e-06,
+     7.2809999983292074e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "and bool:1000[op=and bool:1000]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::and bool:1000[op=and bool:1000]",
+   "params": {
+    "op": "and bool:1000"
+   },
+   "param": "and bool:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 713236480,
+    "numpy": true,
+    "digest": "6224487b8d3f6513",
+    "numpy_seconds": 7.0429999686894e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.5549999807262795e-05,
+    "max": 1.737000020511914e-05,
+    "mean": 1.6350000037669413e-05,
+    "stddev": 6.172925352685676e-07,
+    "rounds": 9,
+    "median": 1.6340000001946464e-05,
+    "iqr": 8.699997124494992e-07,
+    "q1": 1.5900000289548188e-05,
+    "q3": 1.6770000001997687e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 1.5549999807262795e-05,
+    "hd15iqr": 1.737000020511914e-05,
+    "ops": 61162.07936978962,
+    "total": 0.0001471500003390247,
+    "iterations": 1,
+    "data": [
+     1.6930000128922984e-05,
+     1.6770000001997687e-05,
+     1.5549999807262795e-05,
+     1.5659999917261302e-05,
+     1.602000011189375e-05,
+     1.6340000001946464e-05,
+     1.5900000289548188e-05,
+     1.660999987507239e-05,
+     1.737000020511914e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "or bool:1000[op=or bool:1000]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::or bool:1000[op=or bool:1000]",
+   "params": {
+    "op": "or bool:1000"
+   },
+   "param": "or bool:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 715800576,
+    "numpy": true,
+    "digest": "897258f8f889f511",
+    "numpy_seconds": 7.115000007615891e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.561999997647945e-05,
+    "max": 1.6989999858196823e-05,
+    "mean": 1.6250000003815835e-05,
+    "stddev": 5.433690933630758e-07,
+    "rounds": 9,
+    "median": 1.6150000010384247e-05,
+    "iqr": 9.69999746303074e-07,
+    "q1": 1.58200000441866e-05,
+    "q3": 1.6789999790489674e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 1.561999997647945e-05,
+    "hd15iqr": 1.6989999858196823e-05,
+    "ops": 61538.46152401104,
+    "total": 0.00014625000003434251,
+    "iterations": 1,
+    "data": [
+     1.6980000145849773e-05,
+     1.58200000441866e-05,
+     1.5659999917261302e-05,
+     1.561999997647945e-05,
+     1.6150000010384247e-05,
+     1.6989999858196823e-05,
+     1.6030000188038686e-05,
+     1.6789999790489674e-05,
+     1.621000010345597e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "xor bool:1000[op=xor bool:1000]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::xor bool:1000[op=xor bool:1000]",
+   "params": {
+    "op": "xor bool:1000"
+   },
+   "param": "xor bool:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 716832768,
+    "numpy": true,
+    "digest": "a298b79e26eea0eb",
+    "numpy_seconds": 7.081000003381633e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.5459999849554153e-05,
+    "max": 1.61899999511661e-05,
+    "mean": 1.588777769130603e-05,
+    "stddev": 2.414941498453643e-07,
+    "rounds": 9,
+    "median": 1.5889999849605375e-05,
+    "iqr": 3.599994670366848e-07,
+    "q1": 1.576000031491276e-05,
+    "q3": 1.6119999781949445e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 1.5459999849554153e-05,
+    "hd15iqr": 1.61899999511661e-05,
+    "ops": 62941.464780641494,
+    "total": 0.00014298999922175427,
+    "iterations": 1,
+    "data": [
+     1.6119999781949445e-05,
+     1.5979999807314017e-05,
+     1.568000006955117e-05,
+     1.576000031491276e-05,
+     1.6129999858094378e-05,
+     1.5459999849554153e-05,
+     1.61899999511661e-05,
+     1.5779999739606864e-05,
+     1.5889999849605375e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "where bool:1000[op=where bool:1000]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::where bool:1000[op=where bool:1000]",
+   "params": {
+    "op": "where bool:1000"
+   },
+   "param": "where bool:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 716832768,
+    "numpy": true,
+    "digest": "bb1225c4769341fc",
+    "numpy_seconds": 0.0005926499998167856
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00019207999976060818,
+    "max": 0.00020666999989771284,
+    "mean": 0.0001984577777976584,
+    "stddev": 4.5582611655197865e-06,
+    "rounds": 9,
+    "median": 0.00019732000000658446,
+    "iqr": 6.450000000768341e-06,
+    "q1": 0.00019577000020944978,
+    "q3": 0.00020222000021021813,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.00019207999976060818,
+    "hd15iqr": 0.00020666999989771284,
+    "ops": 5038.8551716001275,
+    "total": 0.0017861200001789256,
+    "iterations": 1,
+    "data": [
+     0.00020666999989771284,
+     0.00019820000015897677,
+     0.00019207999976060818,
+     0.00019577000020944978,
+     0.00019732000000658446,
+     0.00020222000021021813,
+     0.00019671999980346299,
+     0.00019455000001471489,
+     0.00020259000011719764
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "and transposed bool:1000[op=and transposed bool:1000]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::and transposed bool:1000[op=and transposed bool:1000]",
+   "params": {
+    "op": "and transposed bool:1000"
+   },
+   "param": "and transposed bool:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 716832768,
+    "numpy": true,
+    "digest": "8a9b7369d4c2652e",
+    "numpy_seconds": 7.043000005069189e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00014563000004272909,
+    "max": 0.00014709999995830004,
+    "mean": 0.00014640777776043655,
+    "stddev": 5.446048052450461e-07,
+    "rounds": 9,
+    "median": 0.0001465299999836134,
+    "iqr": 9.500003216089735e-07,
+    "q1": 0.00014592999978049192,
+    "q3": 0.0001468800001021009,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.00014563000004272909,
+    "hd15iqr": 0.00014709999995830004,
+    "ops": 6830.238224339935,
+    "total": 0.001317669999843929,
+    "iterations": 1,
+    "data": [
+     0.00014563000004272909,
+     0.00014633999999205116,
+     0.00014694999990751966,
+     0.00014571000028809066,
+     0.0001468800001021009,
+     0.00014709999995830004,
+     0.00014659999978903216,
+     0.0001465299999836134,
+     0.00014592999978049192
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "and causal:1000[op=and causal:1000]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::and causal:1000[op=and causal:1000]",
+   "params": {
+    "op": "and causal:1000"
+   },
+   "param": "and causal:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 716832768,
+    "numpy": true,
+    "digest": "dc57394267f34e38",
+    "numpy_seconds": 4.784999982803129e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.247000000148546e-05,
+    "max": 1.306000012846198e-05,
+    "mean": 1.2759999986479267e-05,
+    "stddev": 2.0093533120855436e-07,
+    "rounds": 9,
+    "median": 1.2720000086119398e-05,
+    "iqr": 3.000001015607264e-07,
+    "q1": 1.2629999764612876e-05,
+    "q3": 1.2929999866173602e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 1.247000000148546e-05,
+    "hd15iqr": 1.306000012846198e-05,
+    "ops": 78369.90603915506,
+    "total": 0.0001148399998783134,
+    "iterations": 1,
+    "data": [
+     1.2989999959245324e-05,
+     1.2720000086119398e-05,
+     1.2629999764612876e-05,
+     1.281000004382804e-05,
+     1.2659999993047676e-05,
+     1.2929999866173602e-05,
+     1.306000012846198e-05,
+     1.2570000035339034e-05,
+     1.247000000148546e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "or causal:1000[op=or causal:1000]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::or causal:1000[op=or causal:1000]",
+   "params": {
+    "op": "or causal:1000"
+   },
+   "param": "or causal:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 718909440,
+    "numpy": true,
+    "digest": "426a85a3a2e406ba",
+    "numpy_seconds": 4.982999998901505e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.2509999942267314e-05,
+    "max": 1.3129999933880753e-05,
+    "mean": 1.2812222121283411e-05,
+    "stddev": 2.009837039138186e-07,
+    "rounds": 9,
+    "median": 1.2879999849246815e-05,
+    "iqr": 2.8000031306873973e-07,
+    "q1": 1.266999970539473e-05,
+    "q3": 1.295000001846347e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 1.2509999942267314e-05,
+    "hd15iqr": 1.3129999933880753e-05,
+    "ops": 78050.47325387996,
+    "total": 0.0001153099990915507,
+    "iterations": 1,
+    "data": [
+     1.2969999806955456e-05,
+     1.266999970539473e-05,
+     1.2509999942267314e-05,
+     1.2679999781539663e-05,
+     1.2620000052265824e-05,
+     1.295000001846347e-05,
+     1.2900000001536682e-05,
+     1.3129999933880753e-05,
+     1.2879999849246815e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "xor causal:1000[op=xor causal:1000]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::xor causal:1000[op=xor causal:1000]",
+   "params": {
+    "op": "xor causal:1000"
+   },
+   "param": "xor causal:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 718909440,
+    "numpy": true,
+    "digest": "1433b93aa4a38ad2",
+    "numpy_seconds": 5.001999998057727e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.2739999874611385e-05,
+    "max": 1.3509999917005189e-05,
+    "mean": 1.306000000719602e-05,
+    "stddev": 2.955503258563526e-07,
+    "rounds": 9,
+    "median": 1.295000001846347e-05,
+    "iqr": 4.4999978854320943e-07,
+    "q1": 1.2799999967683107e-05,
+    "q3": 1.3249999756226317e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 1.2739999874611385e-05,
+    "hd15iqr": 1.3509999917005189e-05,
+    "ops": 76569.67836516103,
+    "total": 0.00011754000006476417,
+    "iterations": 1,
+    "data": [
+     1.3249999756226317e-05,
+     1.2739999874611385e-05,
+     1.3490000128513202e-05,
+     1.278000017919112e-05,
+     1.2939999942318537e-05,
+     1.2799999967683107e-05,
+     1.295000001846347e-05,
+     1.3080000280751847e-05,
+     1.3509999917005189e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "and causal bool:1000[op=and causal bool:1000]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::and causal bool:1000[op=and causal bool:1000]",
+   "params": {
+    "op": "and causal bool:1000"
+   },
+   "param": "and causal bool:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 718909440,
+    "numpy": true,
+    "digest": "594fb4d65e7d8e8b",
+    "numpy_seconds": 5.189000003156252e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.480000010924413e-05,
+    "max": 6.917999999132008e-05,
+    "mean": 6.655222221322927e-05,
+    "stddev": 1.2265986631831956e-06,
+    "rounds": 9,
+    "median": 6.629000017710496e-05,
+    "iqr": 9.199997293762781e-07,
+    "q1": 6.605000016861595e-05,
+    "q3": 6.696999989799223e-05,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 6.480000010924413e-05,
+    "hd15iqr": 6.704999977955595e-05,
+    "ops": 15025.794282211356,
+    "total": 0.0005989699999190634,
+    "iterations": 1,
+    "data": [
+     6.704999977955595e-05,
+     6.696999989799223e-05,
+     6.605000016861595e-05,
+     6.62200000078883e-05,
+     6.551000005856622e-05,
+     6.917999999132008e-05,
+     6.629000017710496e-05,
+     6.480000010924413e-05,
+     6.689999972877558e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "and bool:4000[op=and bool:4000]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::and bool:4000[op=and bool:4000]",
+   "params": {
+    "op": "and bool:4000"
+   },
+   "param": "and bool:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 818622464,
+    "numpy": true,
+    "digest": "3ce10cd0adc4578b",
+    "numpy_seconds": 0.0030877500012138626
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.850000136182643e-05,
+    "max": 0.00012879999849246815,
+    "mean": 9.117777800484974e-05,
+    "stddev": 2.2263241672488204e-05,
+    "rounds": 9,
+    "median": 7.859999823267572e-05,
+    "iqr": 2.0200001017656177e-05,
+    "q1": 7.639999967068434e-05,
+    "q3": 9.660000068834051e-05,
+    "iqr_outliers": 1,
+    "stddev_outliers": 3,
+    "outliers": "3;1",
+    "ld15iqr": 6.850000136182643e-05,
+    "hd15iqr": 0.00012480000077630393,
+    "ops": 10967.584666812238,
+    "total": 0.0008206000020436477,
+    "iterations": 1,
+    "data": [
+     7.330000153160654e-05,
+     6.850000136182643e-05,
+     7.639999967068434e-05,
+     7.859999823267572e-05,
+     0.00012879999849246815,
+     9.520000094198622e-05,
+     0.00012480000077630393,
+     7.840000034775585e-05,
+     9.660000068834051e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "or bool:4000[op=or bool:4000]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::or bool:4000[op=or bool:4000]",
+   "params": {
+    "op": "or bool:4000"
+   },
+   "param": "or bool:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 851480576,
+    "numpy": true,
+    "digest": "95bcb29fbb6898aa",
+    "numpy_seconds": 0.0030181000001903158
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.939999730093405e-05,
+    "max": 9.299999874201603e-05,
+    "mean": 7.907777762738988e-05,
+    "stddev": 8.754966638670598e-06,
+    "rounds": 9,
+    "median": 7.700000060140155e-05,
+    "iqr": 1.21000011858996e-05,
+    "q1": 7.259999983943999e-05,
+    "q3": 8.470000102533959e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 6.939999730093405e-05,
+    "hd15iqr": 9.299999874201603e-05,
+    "ops": 12645.777739378878,
+    "total": 0.0007116999986465089,
+    "iterations": 1,
+    "data": [
+     7.259999983943999e-05,
+     9.299999874201603e-05,
+     9.199999840348028e-05,
+     7.220000043162145e-05,
+     7.720000212430023e-05,
+     8.470000102533959e-05,
+     7.700000060140155e-05,
+     6.939999730093405e-05,
+     7.360000017797574e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "xor bool:4000[op=xor bool:4000]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::xor bool:4000[op=xor bool:4000]",
+   "params": {
+    "op": "xor bool:4000"
+   },
+   "param": "xor bool:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 851480576,
+    "numpy": true,
+    "digest": "4727d413170682cc",
+    "numpy_seconds": 0.0029979500013723737
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.969999958528206e-05,
+    "max": 9.100000170292333e-05,
+    "mean": 8.095555515157887e-05,
+    "stddev": 6.757794107327687e-06,
+    "rounds": 9,
+    "median": 8.059999890974723e-05,
+    "iqr": 7.499995263060555e-06,
+    "q1": 7.720000212430023e-05,
+    "q3": 8.469999738736078e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 6.969999958528206e-05,
+    "hd15iqr": 9.100000170292333e-05,
+    "ops": 12352.45682804137,
+    "total": 0.0007285999963642098,
+    "iterations": 1,
+    "data": [
+     8.469999738736078e-05,
+     7.809999806340784e-05,
+     6.969999958528206e-05,
+     7.720000212430023e-05,
+     7.48999991628807e-05,
+     8.059999890974723e-05,
+     9.100000170292333e-05,
+     8.399999933317304e-05,
+     8.84000000951346e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "where bool:4000[op=where bool:4000]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::where bool:4000[op=where bool:4000]",
+   "params": {
+    "op": "where bool:4000"
+   },
+   "param": "where bool:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 851488768,
+    "numpy": true,
+    "digest": "b2b0d2ef53a4faee",
+    "numpy_seconds": 0.01108725000085542
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0017641000013099983,
+    "max": 0.001822799997171387,
+    "mean": 0.001794911110967708,
+    "stddev": 2.1278652878583812e-05,
+    "rounds": 9,
+    "median": 0.0017994000008911826,
+    "iqr": 3.4199998481199145e-05,
+    "q1": 0.001774600001226645,
+    "q3": 0.001808799999707844,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 0.0017641000013099983,
+    "hd15iqr": 0.001822799997171387,
+    "ops": 557.1306533730576,
+    "total": 0.016154199998709373,
+    "iterations": 1,
+    "data": [
+     0.001774600001226645,
+     0.0018036000001302455,
+     0.001791300001059426,
+     0.001819099998101592,
+     0.001808799999707844,
+     0.0017704999991110526,
+     0.0017641000013099983,
+     0.001822799997171387,
+     0.0017994000008911826
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "and transposed bool:4000[op=and transposed bool:4000]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::and transposed bool:4000[op=and transposed bool:4000]",
+   "params": {
+    "op": "and transposed bool:4000"
+   },
+   "param": "and transposed bool:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 851533824,
+    "numpy": true,
+    "digest": "2dde85664108d662",
+    "numpy_seconds": 0.00469610000072862
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0006739999989804346,
+    "max": 0.0007393999985652044,
+    "mean": 0.0006933333336039343,
+    "stddev": 1.8750533145994294e-05,
+    "rounds": 9,
+    "median": 0.0006878000021970365,
+    "iqr": 1.2500000593718141e-05,
+    "q1": 0.0006839000016043428,
+    "q3": 0.000696400002198061,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.0006739999989804346,
+    "hd15iqr": 0.0006973000017751474,
+    "ops": 1442.3076917447743,
+    "total": 0.0062400000024354085,
+    "iterations": 1,
+    "data": [
+     0.0007393999985652044,
+     0.000696400002198061,
+     0.0006819999980507419,
+     0.000686799998220522,
+     0.0006973000017751474,
+     0.0006878000021970365,
+     0.000692400000843918,
+     0.0006839000016043428,
+     0.0006739999989804346
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "and causal:4000[op=and causal:4000]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::and causal:4000[op=and causal:4000]",
+   "params": {
+    "op": "and causal:4000"
+   },
+   "param": "and causal:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 853577728,
+    "numpy": true,
+    "digest": "513796c7d68ba56c",
+    "numpy_seconds": 0.003022499999133288
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 7.959999857121147e-05,
+    "max": 8.589999924879521e-05,
+    "mean": 8.341111040661215e-05,
+    "stddev": 2.2948009971896716e-06,
+    "rounds": 9,
+    "median": 8.410000009462237e-05,
+    "iqr": 1.9000035536009818e-06,
+    "q1": 8.319999687955715e-05,
+    "q3": 8.510000043315813e-05,
+    "iqr_outliers": 2,
+    "stddev_outliers": 3,
+    "outliers": "3;2",
+    "ld15iqr": 8.319999687955715e-05,
+    "hd15iqr": 8.589999924879521e-05,
+    "ops": 11988.810544844733,
+    "total": 0.0007506999936595093,
+    "iterations": 1,
+    "data": [
+     7.959999857121147e-05,
+     8.549999984097667e-05,
+     8.330000127898529e-05,
+     8.410000009462237e-05,
+     8.41999972180929e-05,
+     8.510000043315813e-05,
+     8.589999924879521e-05,
+     8.319999687955715e-05,
+     7.980000009411015e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "or causal:4000[op=or causal:4000]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::or causal:4000[op=or causal:4000]",
+   "params": {
+    "op": "or causal:4000"
+   },
+   "param": "or causal:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 886755328,
+    "numpy": true,
+    "digest": "76adf7fceb366686",
+    "numpy_seconds": 0.003085750000536791
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 7.90999984019436e-05,
+    "max": 9.210000280290842e-05,
+    "mean": 8.434444397506822e-05,
+    "stddev": 3.7370160031261627e-06,
+    "rounds": 9,
+    "median": 8.429999797954224e-05,
+    "iqr": 1.2000018614344299e-06,
+    "q1": 8.339999840245582e-05,
+    "q3": 8.460000026389025e-05,
+    "iqr_outliers": 4,
+    "stddev_outliers": 3,
+    "outliers": "3;4",
+    "ld15iqr": 8.339999840245582e-05,
+    "hd15iqr": 8.460000026389025e-05,
+    "ops": 11856.145501363371,
+    "total": 0.0007590999957756139,
+    "iterations": 1,
+    "data": [
+     7.90999984019436e-05,
+     9.210000280290842e-05,
+     8.460000026389025e-05,
+     8.429999797954224e-05,
+     8.449999950244091e-05,
+     8.39000022097025e-05,
+     8.689999958733097e-05,
+     8.339999840245582e-05,
+     8.029999662539922e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "xor causal:4000[op=xor causal:4000]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::xor causal:4000[op=xor causal:4000]",
+   "params": {
+    "op": "xor causal:4000"
+   },
+   "param": "xor causal:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 886767616,
+    "numpy": true,
+    "digest": "45c7a6efdfda76c2",
+    "numpy_seconds": 0.002966750000268803
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 8.009999874047935e-05,
+    "max": 8.639999941806309e-05,
+    "mean": 8.372222186557742e-05,
+    "stddev": 2.276388592134282e-06,
+    "rounds": 9,
+    "median": 8.38999985717237e-05,
+    "iqr": 3.2999996619764715e-06,
+    "q1": 8.280000110971741e-05,
+    "q3": 8.610000077169389e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 5,
+    "outliers": "5;0",
+    "ld15iqr": 8.009999874047935e-05,
+    "hd15iqr": 8.639999941806309e-05,
+    "ops": 11944.260170323458,
+    "total": 0.0007534999967901967,
+    "iterations": 1,
+    "data": [
+     8.289999823318794e-05,
+     8.610000077169389e-05,
+     8.429999797954224e-05,
+     8.38999985717237e-05,
+     8.280000110971741e-05,
+     8.610000077169389e-05,
+     8.639999941806309e-05,
+     8.090000119409524e-05,
+     8.009999874047935e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "and causal bool:4000[op=and causal bool:4000]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::and causal bool:4000[op=and causal bool:4000]",
+   "params": {
+    "op": "and causal bool:4000"
+   },
+   "param": "and causal bool:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 886767616,
+    "numpy": true,
+    "digest": "26f0371468c55b02",
+    "numpy_seconds": 0.002977600001031533
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00010630000178935006,
+    "max": 0.00015169999824138358,
+    "mean": 0.00011962222237747887,
+    "stddev": 1.450721970645866e-05,
+    "rounds": 9,
+    "median": 0.00011519999679876491,
+    "iqr": 4.999998054699972e-06,
+    "q1": 0.00011220000305911526,
+    "q3": 0.00011720000111381523,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.00010630000178935006,
+    "hd15iqr": 0.00011720000111381523,
+    "ops": 8359.65074151865,
+    "total": 0.0010766000013973098,
+    "iterations": 1,
+    "data": [
+     0.00013480000052368268,
+     0.00011519999679876491,
+     0.00015169999824138358,
+     0.00010850000035134144,
+     0.00011720000111381523,
+     0.00010630000178935006,
+     0.00011359999916749075,
+     0.00011220000305911526,
+     0.0001171000003523659
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "and bool:16000[op=and bool:16000]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::and bool:16000[op=and bool:16000]",
+   "params": {
+    "op": "and bool:16000"
+   },
+   "param": "and bool:16000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2502635520,
+    "numpy": true,
+    "digest": "054d8964b2562afd",
+    "numpy_seconds": 0.048485500001334
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0031815000002097804,
+    "max": 0.003387000000657281,
+    "mean": 0.003288539999630302,
+    "stddev": 8.460436165919899e-05,
+    "rounds": 5,
+    "median": 0.0032863999986147974,
+    "iqr": 0.00012179999976069666,
+    "q1": 0.003232999999454478,
+    "q3": 0.0033547999992151745,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0031815000002097804,
+    "hd15iqr": 0.003387000000657281,
+    "ops": 304.0863118929434,
+    "total": 0.01644269999815151,
+    "iterations": 1,
+    "data": [
+     0.0032863999986147974,
+     0.0031815000002097804,
+     0.003232999999454478,
+     0.0033547999992151745,
+     0.003387000000657281
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "or bool:16000[op=or bool:16000]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::or bool:16000[op=or bool:16000]",
+   "params": {
+    "op": "or bool:16000"
+   },
+   "param": "or bool:16000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2929836032,
+    "numpy": true,
+    "digest": "32c7823feddcdd01",
+    "numpy_seconds": 0.04749749999973574
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.003095500000199536,
+    "max": 0.00346489999719779,
+    "mean": 0.0033032399995136076,
+    "stddev": 0.00013552229637741245,
+    "rounds": 5,
+    "median": 0.0032969999992928933,
+    "iqr": 7.440000263159163e-05,
+    "q1": 0.0032921999991231132,
+    "q3": 0.003366600001754705,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.0032921999991231132,
+    "hd15iqr": 0.00346489999719779,
+    "ops": 302.7330742383984,
+    "total": 0.016516199997568037,
+    "iterations": 1,
+    "data": [
+     0.0032969999992928933,
+     0.003095500000199536,
+     0.00346489999719779,
+     0.0032921999991231132,
+     0.003366600001754705
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "xor bool:16000[op=xor bool:16000]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::xor bool:16000[op=xor bool:16000]",
+   "params": {
+    "op": "xor bool:16000"
+   },
+   "param": "xor bool:16000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2929836032,
+    "numpy": true,
+    "digest": "25187b9afa67acc3",
+    "numpy_seconds": 0.04743160000180069
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00321079999775975,
+    "max": 0.003451200002018595,
+    "mean": 0.0033353999991959427,
+    "stddev": 0.0001017544358386784,
+    "rounds": 5,
+    "median": 0.003303299999970477,
+    "iqr": 0.00014569999984814785,
+    "q1": 0.0032829999981913716,
+    "q3": 0.0034286999980395194,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.00321079999775975,
+    "hd15iqr": 0.003451200002018595,
+    "ops": 299.81411532082143,
+    "total": 0.016676999995979713,
+    "iterations": 1,
+    "data": [
+     0.0032829999981913716,
+     0.003303299999970477,
+     0.00321079999775975,
+     0.0034286999980395194,
+     0.003451200002018595
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "where bool:16000[op=where bool:16000]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::where bool:16000[op=where bool:16000]",
+   "params": {
+    "op": "where bool:16000"
+   },
+   "param": "where bool:16000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2929836032,
+    "numpy": true,
+    "digest": "defef6b599889b37",
+    "numpy_seconds": 0.17591744999845105
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.02523550000114483,
+    "max": 0.025551299997459864,
+    "mean": 0.025343839999550255,
+    "stddev": 0.00012211344194791563,
+    "rounds": 5,
+    "median": 0.02530339999793796,
+    "iqr": 5.500000042957254e-05,
+    "q1": 0.025287000000389526,
+    "q3": 0.025342000000819098,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.02523550000114483,
+    "hd15iqr": 0.025342000000819098,
+    "ops": 39.457319807012105,
+    "total": 0.12671919999775128,
+    "iterations": 1,
+    "data": [
+     0.025342000000819098,
+     0.02523550000114483,
+     0.025551299997459864,
+     0.025287000000389526,
+     0.02530339999793796
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "and transposed bool:16000[op=and transposed bool:16000]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::and transposed bool:16000[op=and transposed bool:16000]",
+   "params": {
+    "op": "and transposed bool:16000"
+   },
+   "param": "and transposed bool:16000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2930638848,
+    "numpy": true,
+    "digest": "a95ba17e5b4853b8",
+    "numpy_seconds": 0.0471671499999502
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.012081400000170106,
+    "max": 0.012615600000572158,
+    "mean": 0.012316519999876619,
+    "stddev": 0.0001973278419550417,
+    "rounds": 5,
+    "median": 0.012316300002567004,
+    "iqr": 0.00013410000246949494,
+    "q1": 0.012217599996802164,
+    "q3": 0.01235169999927166,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.012081400000170106,
+    "hd15iqr": 0.01235169999927166,
+    "ops": 81.19176520721905,
+    "total": 0.06158259999938309,
+    "iterations": 1,
+    "data": [
+     0.012316300002567004,
+     0.012217599996802164,
+     0.012081400000170106,
+     0.01235169999927166,
+     0.012615600000572158
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "and causal:16000[op=and causal:16000]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::and causal:16000[op=and causal:16000]",
+   "params": {
+    "op": "and causal:16000"
+   },
+   "param": "and causal:16000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2971971584,
+    "numpy": true,
+    "digest": "a016676efbc560c7",
+    "numpy_seconds": 0.047494250000454485
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0013776000014331657,
+    "max": 0.001548799999000039,
+    "mean": 0.0014820199998212048,
+    "stddev": 7.035362001658683e-05,
+    "rounds": 5,
+    "median": 0.0015123999983188696,
+    "iqr": 8.349999916390516e-05,
+    "q1": 0.001443900000595022,
+    "q3": 0.0015273999997589272,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.0013776000014331657,
+    "hd15iqr": 0.001548799999000039,
+    "ops": 674.7547267382646,
+    "total": 0.0074100999991060235,
+    "iterations": 1,
+    "data": [
+     0.001443900000595022,
+     0.0013776000014331657,
+     0.0015123999983188696,
+     0.001548799999000039,
+     0.0015273999997589272
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "or causal:16000[op=or causal:16000]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::or causal:16000[op=or causal:16000]",
+   "params": {
+    "op": "or causal:16000"
+   },
+   "param": "or causal:16000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 3544756224,
+    "numpy": true,
+    "digest": "149b9a5ead2d57e4",
+    "numpy_seconds": 0.04749394999998913
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0014273000015236903,
+    "max": 0.001588600000104634,
+    "mean": 0.0015117599999939558,
+    "stddev": 6.389376308909176e-05,
+    "rounds": 5,
+    "median": 0.0015143999989959411,
+    "iqr": 8.090000119409524e-05,
+    "q1": 0.001473799999075709,
+    "q3": 0.0015547000002698041,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0014273000015236903,
+    "hd15iqr": 0.001588600000104634,
+    "ops": 661.4806583081959,
+    "total": 0.007558799999969779,
+    "iterations": 1,
+    "data": [
+     0.001473799999075709,
+     0.0014273000015236903,
+     0.0015143999989959411,
+     0.001588600000104634,
+     0.0015547000002698041
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "xor causal:16000[op=xor causal:16000]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::xor causal:16000[op=xor causal:16000]",
+   "params": {
+    "op": "xor causal:16000"
+   },
+   "param": "xor causal:16000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 3544756224,
+    "numpy": true,
+    "digest": "8ced171b4548c717",
+    "numpy_seconds": 0.047490400000242516
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0014525000005960464,
+    "max": 0.001577700000780169,
+    "mean": 0.0015013000003818889,
+    "stddev": 4.917738332570106e-05,
+    "rounds": 5,
+    "median": 0.0014880000017001294,
+    "iqr": 4.850000186706893e-05,
+    "q1": 0.0014698999984830152,
+    "q3": 0.0015184000003500842,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.0014525000005960464,
+    "hd15iqr": 0.001577700000780169,
+    "ops": 666.0893890265955,
+    "total": 0.007506500001909444,
+    "iterations": 1,
+    "data": [
+     0.001577700000780169,
+     0.0014698999984830152,
+     0.0014525000005960464,
+     0.0014880000017001294,
+     0.0015184000003500842
+    ]
+   }
+  },
+  {
+   "group": "stream_family_zip_bits_pc",
+   "name": "and causal bool:16000[op=and causal bool:16000]",
+   "fullname": "stream_family_zip_bits_pc::stream_family_zip_bits_pc::and causal bool:16000[op=and causal bool:16000]",
+   "params": {
+    "op": "and causal bool:16000"
+   },
+   "param": "and causal bool:16000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 3544756224,
+    "numpy": true,
+    "digest": "b7d7ab1249c499f3",
+    "numpy_seconds": 0.04749065000032715
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0015166999983193818,
+    "max": 0.0017721000003803056,
+    "mean": 0.0016060199995990843,
+    "stddev": 0.00010493196407690158,
+    "rounds": 5,
+    "median": 0.0015714000001025852,
+    "iqr": 0.00011309999899822287,
+    "q1": 0.001528400000097463,
+    "q3": 0.0016414999990956858,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.0015166999983193818,
+    "hd15iqr": 0.0017721000003803056,
+    "ops": 622.6572522444509,
+    "total": 0.008030099997995421,
+    "iterations": 1,
+    "data": [
+     0.001528400000097463,
+     0.0015714000001025852,
+     0.0016414999990956858,
+     0.0015166999983193818,
+     0.0017721000003803056
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-30T16:11:56.312129+00:00",
+ "version": "5.1.0",
+ "suite": "stream_family_zip_bits_pc",
+ "argv": [
+  "r1094a"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "pr1119-683f2910, MSVC 19.51",
+  "pycauset": "C:\\scratch\\pr1119_683f2910",
+  "script": "p14_op.py bits",
+  "sample": "median of one process",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.215
+}

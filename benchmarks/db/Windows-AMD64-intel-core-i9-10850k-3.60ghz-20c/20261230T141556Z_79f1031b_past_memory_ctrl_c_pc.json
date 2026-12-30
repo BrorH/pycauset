@@ -1,0 +1,123 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "79f1031bba43cf46e97cf010329f0c1347fa3dc0",
+  "time": "2026-12-30T11:45:09+01:00",
+  "author_time": "2026-12-30T11:45:09+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-8mhq42",
+  "subject": "PC runs of 30 December: PR 1105's final code against r2, narrow columns, triangles and the 430-case sweep"
+ },
+ "benchmarks": [
+  {
+   "group": "past_memory_ctrl_c_pc",
+   "name": "ctrlc T_sum: seconds from the signal to the stop[op=ctrlc T_sum: seconds from the signal to the stop]",
+   "fullname": "past_memory_ctrl_c_pc::past_memory_ctrl_c_pc::ctrlc T_sum: seconds from the signal to the stop[op=ctrlc T_sum: seconds from the signal to the stop]",
+   "params": {
+    "op": "ctrlc T_sum: seconds from the signal to the stop"
+   },
+   "param": "ctrlc T_sum: seconds from the signal to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 12.243134260177612,
+    "max": 12.243134260177612,
+    "mean": 12.243134260177612,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 12.243134260177612,
+    "iqr": 0.0,
+    "q1": 12.243134260177612,
+    "q3": 12.243134260177612,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 12.243134260177612,
+    "hd15iqr": 12.243134260177612,
+    "ops": 0.08167843125372154,
+    "total": 12.243134260177612,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_memory_ctrl_c_pc",
+   "name": "ctrlc T_sum1: seconds from the signal to the stop[op=ctrlc T_sum1: seconds from the signal to the stop]",
+   "fullname": "past_memory_ctrl_c_pc::past_memory_ctrl_c_pc::ctrlc T_sum1: seconds from the signal to the stop[op=ctrlc T_sum1: seconds from the signal to the stop]",
+   "params": {
+    "op": "ctrlc T_sum1: seconds from the signal to the stop"
+   },
+   "param": "ctrlc T_sum1: seconds from the signal to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 12.217006206512451,
+    "max": 12.217006206512451,
+    "mean": 12.217006206512451,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 12.217006206512451,
+    "iqr": 0.0,
+    "q1": 12.217006206512451,
+    "q3": 12.217006206512451,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 12.217006206512451,
+    "hd15iqr": 12.217006206512451,
+    "ops": 0.08185311385590814,
+    "total": 12.217006206512451,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-30T14:15:55.683116+00:00",
+ "version": "5.1.0",
+ "suite": "past_memory_ctrl_c_pc",
+ "argv": [
+  "r1119"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "r2-800daefe, MSVC 19.51",
+  "pycauset": "C:\\scratch\\r2_800daefe",
+  "script": "cc.py",
+  "sample": "median of one process",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.147
+}
