@@ -109,7 +109,7 @@ structure::ResultStructure result_class(const structure::BinaryAlgebra& f, const
         g = {.zero = true, .parity = 1, .conj = true};  // x op 0 is x
     } else if (f.absorbs) {
         g = {.zero = true};  // f(0, k) = 0 for every k
-    } else if (zero_pattern) {
+    } else if (zero_pattern && x.rows() > 1) {  // (a 1 x 1 x has no zeros beside its value: 0 - k is not in the result, and may not fit it)
         const auto zero = ObjectFactory::create_matrix(1, 1, x.get_data_type(), Structure::DENSE, std::string());
         // (A question, not the call's result: a 1 x 1 destination (D += T of 1 x 1 operands, a
         // grid product's 1 x 1 sum) is not written by it. It took D and the call's own result
@@ -164,12 +164,17 @@ inline ReadOperand operand(const MatrixBase& m, bool mirrored, Structure result)
 // The result of `name` created (the broadcast shape, `result` dtype, class rs, in new storage) and
 // the family run into it: kernel(operands, out) with the operands as it reads them. The family
 // writes every class but an identity completely (a bool result's dense or triangular words with
-// their padding; not its bool diagonal's bytes): those are not zeroed first.
+// their padding; not its bool diagonal's bytes): those are not zeroed first. `may_fail`: the kernel may find
+// that the result fits no dtype, so it writes beside an out= matrix, not into it.
 template <size_t N, typename Kernel>
 std::unique_ptr<MatrixBase> run(const char* name, const std::array<const MatrixBase*, N>& in, DataType result,
-                                structure::ResultStructure rs, Kernel&& kernel) {
+                                structure::ResultStructure rs, Kernel&& kernel, bool may_fail = false) {
     const auto [rows, cols] = broadcast_shape(in, name);
-    const core::Plan plan = entry_plan(name, in, result_bytes_of(rows, cols, result, rs.structure));
+    uint64_t work = 0;  // what the walk holds of the operands' files
+    for (const MatrixBase* m : in) work += band_walk_bytes(*m);
+    const core::Plan plan = entry_plan(name, in, result_bytes_of(rows, cols, result, rs.structure), true, work, Work::wanted);
+    std::optional<core::Destination::Aside> aside;
+    if (may_fail) aside.emplace();
     std::unique_ptr<MatrixBase> out;
     {
         const Structure st = rs.structure;
@@ -199,9 +204,9 @@ std::unique_ptr<MatrixBase> run(const char* name, const std::array<const MatrixB
 }
 template <typename Kernel>
 std::unique_ptr<MatrixBase> run(const char* name, const MatrixBase& a, const MatrixBase& b, DataType result,
-                                structure::ResultStructure rs, Kernel&& kernel) {
+                                structure::ResultStructure rs, Kernel&& kernel, bool may_fail = false) {
     return run(name, std::array<const MatrixBase*, 2>{&a, &b}, result, rs,
-               [&](const std::array<const MatrixBase*, 2>& x, MatrixBase& out) { kernel(*x[0], *x[1], out); });
+               [&](const std::array<const MatrixBase*, 2>& x, MatrixBase& out) { kernel(*x[0], *x[1], out); }, may_fail);
 }
 
 }  // namespace pycauset::zip

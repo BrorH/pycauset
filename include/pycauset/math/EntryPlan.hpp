@@ -32,6 +32,10 @@ uint64_t result_bytes_of(uint64_t rows, uint64_t cols, Structure structure) {
 // A call's working memory: refused where the room does not hold it, or claimed as far as it goes.
 enum class Work { needed, wanted };
 
+// The most a walk that takes `a` once, in bands (values::walk_bands, map::flat_walk), holds of its file: two bands of a
+// 32nd of it, at most 64 MB each; nothing of one in memory. An entry's `work`.
+uint64_t band_walk_bytes(const MatrixBase& a);
+
 // The plan of `op` reading `in` (a pending operand by the storages it is made from) into a new
 // result of `result` bytes: past the memory a file in the backing directory, checked against its
 // disk before it is made, unless `result_file` is false (save's payload, written into the saved

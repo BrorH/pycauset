@@ -139,7 +139,7 @@ need only matrix-vector products, so they work on file-backed matrices that do n
   counter); a fork, and the exit before OpenBLAS's destructor, wait until no thread is busy and
   hold new calls (until the fork is done; at exit for good, except on the exiting thread).
   POSIX only: Windows has no fork and ends the other threads before unloading libraries.
-- **SIMD:** every real same-dtype zip functor has an AVX2 copy (`zip_span_avx2` in
+- **SIMD:** every real same-dtype zip functor has an AVX2 copy (`span_loop_avx2` in
   `ZipFamily.hpp`), beside 18 other `target` copies, chosen at run time (`cpuid`); other dtypes use compiler-vectorised loops. Bit matrices use hardware
   `popcount` (AVX-512 VPOPCNTDQ or POPCNT copies). Half-precision storage converts in spans
   (`halves_to_floats` / `floats_to_halves` in `CpuKernelsCommon.hpp`: F16C where present,

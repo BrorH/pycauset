@@ -4,7 +4,10 @@
 #include <algorithm>
 #include <vector>
 
+#include "pycauset/core/IOAccelerator.hpp"
+#include "pycauset/core/LazyRecipe.hpp"
 #include "pycauset/core/ObjectFactory.hpp"  // storage_bytes
+#include "pycauset/core/StoredRows.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"  // elementwise_rows
@@ -16,6 +19,11 @@ uint64_t result_bytes_of(uint64_t rows, uint64_t cols, DataType dtype, Structure
     // The class's own size (padding included: the claim must cover the storage it places). A
     // triangle with its diagonal: at least the result's, whichever it keeps.
     return ObjectFactory::storage_bytes(rows, cols, dtype, structure, MatrixOptions{true});
+}
+
+uint64_t band_walk_bytes(const MatrixBase& a) {
+    if (computed_when_read(a.shared_mapper()) || !core::detail::in_file(&a)) return 0;
+    return std::min(a.shared_mapper()->get_data_size() / 16, 2 * io::kStreamPieceBytes);
 }
 
 namespace {

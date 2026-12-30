@@ -414,7 +414,7 @@ classDiagram
     `cached_pair`: `eig` (`:1281`), `eigh` (`:1364`); `cached<Held>`: `links` (`CausalMatrix.cpp:36`),
     `intervals|kmax|layers` (`:57`).
   - hand-written slots on the mapper: `extremes` (a transposed integer view under the untransposed
-    key: `Reductions.cpp:529-566`), filled also while a result is written (`ZipFamily.hpp:276-300`
+    key: `Reductions.cpp:529-566`), filled also while a result is written (`StreamFamily.hpp`
     `Bounds`, `record_extremes`); `magnitudes|dtype|structure` (stored values, any view:
     `Reductions.cpp:722-760`); the algebra's records under basis keys (`DerivedAlgebra.hpp:392-402`).
   - not cached: top-k eigen (`eig_topk`, `eigvals_arnoldi`, `eig_skew`: `Decompositions.cpp:962-1161`),

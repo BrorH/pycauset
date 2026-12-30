@@ -41,8 +41,10 @@ constexpr uint64_t kInFlight = 2 * kPieceBytes;
 }  // namespace
 
 std::optional<core::ReadRoute> explicit_route(const MatrixBase* m, const void* first) {
-    if (!m || !first || !m->shared_mapper()) return std::nullopt;
-    core::ReadRoute r = core::choose_read_route(*m->shared_mapper());
+    if (!m || !first) return std::nullopt;
+    const std::shared_ptr<MemoryMapper> storage = m->shared_mapper();
+    if (!storage || storage->is_heap()) return std::nullopt;
+    core::ReadRoute r = core::choose_read_route(*storage);
     if (!r.explicit_route() || r.data != static_cast<const char*>(first)) return std::nullopt;
     return r;
 }

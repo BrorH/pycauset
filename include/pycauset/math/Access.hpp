@@ -439,3 +439,51 @@ struct BandAsk {
 PYCAUSET_DOOR(hint) BandAsk ask_band(const access::Layout& L, const access::Region& g, bool ask);
 
 }  // namespace pycauset::io
+
+namespace pycauset::access {
+
+// The square route's pieces (an operand read by mirror tiles: a transposed dense one, the symmetric
+// family under a dense result): bands of rows whose stored pages are read about
+// once a band (h rows: bands, whose claim the caller holds while they are read), each band's region (its rows
+// x the result's stored columns from its first row's) in the planner's pieces of the first such
+// operand's layout L, every band's pieces in one list in stored order. 512-square tiles read runs
+// of 512 values of each stored row: the next band's tiles read their pages again (eq(K, K) of an
+// antisymmetric int8 operand 8 reads through the read gate, flip(S) float32 5.6).
+struct Columns {
+    uint64_t j0, j1;
+};
+struct PieceTask {
+    Region g;  // the piece's band
+    Piece p;
+    size_t band;       // the band's index
+};
+template <typename Cols>
+std::vector<PieceTask> piece_tasks(const Layout& L, uint64_t rows, uint64_t n, uint64_t h, const Cols& row_cols) {
+    std::vector<PieceTask> out;
+    for (uint64_t i0 = 0, b = 0; i0 < rows; i0 += h, ++b) {
+        const Region g{i0, std::min(rows, i0 + h), row_cols(i0).j0, n};
+        for (const Piece& p : plan(L, g)) out.push_back({g, p, b});
+    }
+    return out;
+}
+// The box of logical rows x columns piece k's values lie in (a mirror piece: its band's rows x its
+// stored rows, from the first of them where folded; a direct one: its rows x the band's columns
+// from its first row's stored ones), and its columns of row i in it (each element of the band in
+// one piece).
+inline Region piece_box(const Layout& L, const PieceTask& k) {
+    // (A packed mirror piece holds rows below its stored rows' first: the rows above are other
+    // pieces' direct runs, read again a run of each stored row a piece.)
+    if (k.p.mirror) return {L.folded() ? std::max(k.g.i0, k.p.r0) : k.g.i0, k.g.i1, k.p.r0, k.p.r1};
+    return {k.p.r0, k.p.r1, L.folded() ? std::max(k.g.j0, k.p.r0) : k.g.j0, k.g.j1};
+}
+inline Columns piece_cols(const Layout& L, const PieceTask& k, uint64_t i) {
+    if (k.p.mirror) return {k.p.r0, L.folded() ? std::min(k.p.r1, i) : k.p.r1};
+    return {L.folded() ? std::max(k.g.j0, i) : k.g.j0, k.g.j1};
+}
+// Task t's own ask of an operand with layout L that is read by the same pieces (a file: a piece's columns of each band
+// row): the band's stored rows asked for by its first task, every task's asks inside them left out.
+inline io::BandAsk ask_task(const Layout& L, const std::vector<PieceTask>& tasks, size_t t) {
+    return io::ask_band(L, tasks[t].g, t == 0 || tasks[t - 1].band != tasks[t].band);
+}
+
+}  // namespace pycauset::access

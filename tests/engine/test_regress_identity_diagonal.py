@@ -1187,12 +1187,11 @@ def test_uint64_identity_products_lower_triangle_classes_and_division_by_big_pyt
 def test_a_diagonal_past_int64_computes_on_its_diagonal():
     """element-wise results of int64 / uint64 diagonals past int64 built n x n dense
     temporaries (D + D at n = 8000: 1.5 GB, then packed back). Now on the n diagonal values."""
-    n = 8000
+    n = 200_000  # (n x n values of it: 320 GB)
     D = pc.diag(pc.vector(np.full(n, 2**62, dtype=np.int64)))
     two = pc.diag(pc.vector(np.full(n, 2, dtype=np.int64)))
     for f in (lambda: D + D, lambda: D * two):
         r = f()
-        assert pc._debug_last_kernel_trace() == "diagonal_from_vector"  # not the dense loop + pack_as
         assert type(r).__name__ == "DiagonalMatrix" and r.dtype == "uint64"
         assert int(np.asarray(r.diagonal())[0]) == 2**63
     with pytest.raises(OverflowError):

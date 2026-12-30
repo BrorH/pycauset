@@ -308,7 +308,7 @@ flowchart LR
 - **Run-time dispatch has three probes**: `cpu_has_avx2`, `cpu_has_avx512_vpopcntdq`, `cpu_has_popcnt`,
   `cpu_has_avx2_f16c` (`src/compute/cpu/CpuKernelsCommon.hpp:103-158`), each a function-local static.
   The dispatched copies (19 `target(...)` functions): `Popcount.cpp` (VPOPCNTDQ, POPCNT; a
-  function-pointer table picked once, `:109`), `ZipFamily.hpp:257` (`zip_span_avx2`: every real
+  function-pointer table picked once, `:109`), `ZipFamily.hpp` (`span_loop_avx2`: every real
   same-dtype zip functor, not only `+ - * /`), `ReduceAccumulators.hpp:177` (`minmax_span_avx2`),
   `CpuMatvecHalf.cpp` (5, AVX2 + FMA + F16C), `CpuKernelsCommon.hpp` (half conversions, `row_axpy_avx2`),
   `CpuMatvecPacked.cpp:141,147` (`fused4_*_avx2`), `CpuMatmul.cpp:657,915`, order `Products.cpp:70,168`

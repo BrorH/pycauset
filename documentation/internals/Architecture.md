@@ -214,9 +214,9 @@ flowchart LR
 | **Dtype: rulebook** | per-type answers inside kernels (kind, wide type, wrapping, complex order, isnan) | `math/DtypeRules.hpp` | `rules::Rules<T>`, `float_dtype`, `float_part_bits`, `compute_dtype` | [[internals/DType System|DType System]], `documentation/dev/Dtype Exceptions.md` |
 | **Dtype: value bounds** | an integer result widened by its operands' exact range: kept extremes, or measured on the operation's own read (`measured`, `ReadProbe`); a full reduction pass first where neither is there | `math/ValueBounds.hpp/.cpp`, `math/Reductions.hpp` | `int_range`, `bounded_int_dtype`, `pending_int_bound`, `widen`, `measured` | [[internals/DType System|DType System]] §5.1 |
 | **Dtype: dispatch** | a runtime (structure, dtype) to the concrete class; which of the 83 pairs exist | `core/DTypeDispatch.hpp`, `core/ClassQuestions.hpp`, `core/Types.hpp` | `visit_dtype`, `visit_matrix`, `make_matrix`, `open_matrix`, `cls::as`, `cls::expect` | [[project/protocols/Adding Types|Adding Types]], [[internals/engine-map/Objects, lazy and derived values|Objects, lazy and derived values]] |
-| **Bits as words** | bool storage packed, unpacked, counted and combined 64 bits at a time (whether a result is bits at all is its dtype) | `core/BitWords.hpp` (the masks, the word count, one bit, bits to bytes or two values and back), `math/RawRows.hpp`, `compute/cpu/Popcount.hpp/.cpp` | `low_bits`, `words_of`, `bit_at`, `set_bit`, `put_bit`, `last_word_mask`, `unpack_bits`, `pack_bytes`, `select_words`, `values::bit_words`, `lower_bits`, `row_window`, `popcount_and`, `popcount_words` | [[internals/engine-map/Element-wise, reductions and shapes|Element-wise, reductions and shapes]] |
+| **Bits as words** | bool storage packed, unpacked, counted and combined 64 bits at a time (whether a result is bits at all is its dtype) | `core/BitWords.hpp` (the masks, the word count, one bit, bits to bytes or two values and back, up to three runs of bits into the results they pick), `math/RawRows.hpp`, `compute/cpu/Popcount.hpp/.cpp` | `low_bits`, `words_of`, `bit_at`, `set_bit`, `put_bit`, `last_word_mask`, `unpack_bits`, `pack_bytes`, `select_words`, `pick4`, `pick4_words`, `pick_bits`, `values::bit_words`, `lower_bits`, `row_window`, `popcount_and`, `popcount_words` | [[internals/engine-map/Element-wise, reductions and shapes|Element-wise, reductions and shapes]] |
 | **Operator: structure algebra** | the class of f(a), f(a, b), f(a, b, c), a @ b from the operation's declared algebra; O(1) zero results | `core/StructureResolver.hpp/.cpp`, `src/math/Pattern.hpp` | `resolve_result_structure`, `resolve_product_structure`, `pattern::unary_result`, `zero_result`, `class_under` | section 5.1, [[internals/engine-map/Element-wise, reductions and shapes|Element-wise, reductions and shapes]], `OPERATOR_LAYER.md` (why) |
-| **Operator: families** | one loop per kind of operation; the operator is a functor | `src/math/MapFamily.hpp`, `ZipFamily.hpp` + `ZipEntry.hpp`, `ReduceFamily.hpp` + `ReduceAccumulators.hpp`, `StreamFamily.hpp` | `map::unary`, `map::run`, `map::two_valued`, `zip::result_class`, `zip::run`, `zip::binary`, `zip::nary`, `reduce::run`, `each_row`, `each_column`, `stream::run` | [[project/protocols/Adding Operations|Adding Operations]], the same chapter, `STREAM_FAMILY.md` |
+| **Operator: families** | one loop per kind of operation; the operator is a functor | `src/math/MapFamily.hpp`, `ZipFamily.hpp` + `ZipEntry.hpp`, `ReduceFamily.hpp` + `ReduceAccumulators.hpp`, `StreamFamily.hpp` | `map::unary`, `map::run`, `map::two_valued`, `zip::result_class`, `zip::run`, `zip::binary`, `zip::nary`, `reduce::run`, `each_row`, `each_column`, `stream::run`, `stream::elements` | [[project/protocols/Adding Operations|Adding Operations]], the same chapter, `STREAM_FAMILY.md` |
 | **Operator: value reader** | an operand's logical values in the compute type, a row segment, a block or a bit run at a time | `src/math/Values.hpp`, `Values*.cpp`, `math/ViewRead.hpp`, `src/math/ViewReadKernels.hpp`, `math/RawRows.hpp` | `values::Reader<C>`, `read_rows`, `read_diagonal`, `raw_rows` | the same chapter |
 | **Operator: view rule** | an element's value from its stored value: `conj?(raw * factor)`, structural zeros, the Hermitian diagonal; transposition and windows are the access planner's | `math/ViewValue.hpp` | `view_value`, `view_values`, `view_changes_zero`, `hermitian_diagonal`, `compose_factors` | [[internals/engine-map/Objects, lazy and derived values|Objects, lazy and derived values]] |
 | **Operator: access planner** | where packed or transposed storage keeps a logical element, in which order a region is read, how tall a band is (a nested `Plan::step` past 64 MB) | `math/Access.hpp` (header only) | `access::layout_of`, `plan`, `piece_runs`, `read` (from held runs too), `bands`, `ask_band` | the same chapter, `ACCESS_PLANNER.md` |
@@ -270,7 +270,7 @@ class picks the style, in one shared place, so a shortcut for a class reaches ev
 | Style | What the step does | Today |
 |---|---|---|
 | No read | the answer comes from the class, a recipe or a kept value | in pieces (`zero_result`, the derived cache, the order layer's charts); not a declared style |
-| Once through | each operand front to back, one time | one general loop (`StreamFamily.hpp`) runs scan and reduce; map and zip still have their own and move onto it |
+| Once through | each operand front to back, one time | one general loop (`StreamFamily.hpp`) runs scan, reduce and zip; map still has its own and moves onto it |
 | Tiles | blocks of two operands make a block of the result | exists for dense products (`TiledGemm`, `PanelProduct`); bit products read whole operands |
 | Slabs that rewrite | thick chunks that read back and change what was written | the algorithms exist (`SlabLu`) with writers of their own; the sink can read back (`read_back`) but not rewrite |
 | Sweeps | the whole operand many times, small state in memory | exists (the Krylov solvers); the number of sweeps is not known before the call |
@@ -879,11 +879,11 @@ chapter); the chapters name each file again where it plugs in.
 | `RawRows.hpp` | bulk reads of stored values, rows x columns of any class |
 | `Access.hpp` | the access planner (header only) |
 | `MapFamily.hpp` | the map family |
-| `ZipFamily.hpp`, `ZipEntry.hpp` | the zip family and the steps every two-operand entry shares |
+| `ZipFamily.hpp`, `ZipEntry.hpp` | the zip family's functors as steps of the loop, and the steps every two-operand entry shares |
 | `ZipArithmetic.hpp` / `ZipArithmetic.cpp`, `ZipBitwise.cpp`, `ZipCompare.cpp`, `ZipDivision.cpp`, `ZipExtremum.cpp`, `ZipFloatFunctions.cpp`, `ZipShiftPower.cpp` | the zip family's operators by group |
 | `Extremum.hpp`, `PowerValues.hpp` | per-element max / min and power, shared by families |
 | `ReduceFamily.hpp`, `ReduceAccumulators.hpp` | the reduce family's accumulators and their entry |
-| `StreamFamily.hpp` | the once-through loop (running sums and products, and the reduce family's walks; map and zip move onto it) |
+| `StreamFamily.hpp` | the once-through loop (running sums and products, the reduce family's walks, the zip family's; map moves onto it) |
 | `Scans.hpp` / `Scans.cpp` | cumsum, cumprod and their nan forms |
 | `ExactSum.hpp` | exact sums (the order layer's domains) |
 | `DerivedCache.hpp`, `DerivedAlgebra.hpp` | the derived-value cache and deriving one view's value from another's |
@@ -1120,7 +1120,7 @@ date.
 - `src/math/StructureChecks.cpp`
 - `src/math/VectorProducts.cpp`
 
-**`bits.words`**: bits as 64-bit words: packed, unpacked, counted (math/RawRows, compute/cpu/Popcount); 16 files outside its own.
+**`bits.words`**: bits as 64-bit words: packed, unpacked, counted (math/RawRows, compute/cpu/Popcount); 15 files outside its own.
 
 - `include/pycauset/core/BitWords.hpp`
 - `src/bindings/bind_matrix.cpp`
@@ -1133,7 +1133,6 @@ date.
 - `src/math/Values.hpp`
 - `src/math/VectorProducts.cpp`
 - `src/math/ZipEntry.hpp`
-- `src/math/ZipFamily.hpp`
 - `src/order/families/Counts.cpp`
 - `src/order/families/Intervals.cpp`
 - `src/order/families/Products.cpp`
@@ -1163,15 +1162,13 @@ date.
 - `src/math/ElementwiseTranscendental.cpp`
 - `src/math/ScalarOps.cpp`
 
-**`op.zip`**: the zip family (math/ZipFamily, math/ZipEntry); 14 files outside its own.
+**`op.zip`**: the zip family (math/ZipFamily, math/ZipEntry); 12 files outside its own.
 
 - `src/math/BinaryFunctions.cpp`
 - `src/math/Bitwise.cpp`
 - `src/math/Compare.cpp`
 - `src/math/Elementwise.cpp`
-- `src/math/ReduceFamily.hpp`
 - `src/math/Select.cpp`
-- `src/math/StreamFamily.hpp`
 - `src/math/ZipArithmetic.cpp`
 - `src/math/ZipBitwise.cpp`
 - `src/math/ZipCompare.cpp`
@@ -1210,7 +1207,7 @@ date.
 - `src/math/StructureChecks.cpp`
 - `src/matrix/BlockMatrix.cpp`
 
-**`read.values`**: the value reader and typed row readers (math/Values, math/ViewRead); 20 files outside its own.
+**`read.values`**: the value reader and typed row readers (math/Values, math/ViewRead); 19 files outside its own.
 
 - `src/compute/cpu/CpuIterative.cpp`
 - `src/compute/cpu/CpuMatvecHalf.cpp`
@@ -1231,9 +1228,8 @@ date.
 - `src/math/StreamFamily.hpp`
 - `src/math/StructureChecks.cpp`
 - `src/math/VectorOps.cpp`
-- `src/math/ZipFamily.hpp`
 
-**`read.access`**: the access planner: where a logical element is stored (math/Access); 28 files outside its own.
+**`read.access`**: the access planner: where a logical element is stored (math/Access); 27 files outside its own.
 
 - `include/pycauset/core/Stored.hpp`
 - `include/pycauset/core/StoredRows.hpp`
@@ -1261,7 +1257,6 @@ date.
 - `src/math/StreamFamily.hpp`
 - `src/math/Values.hpp`
 - `src/math/ViewReadKernels.hpp`
-- `src/math/ZipFamily.hpp`
 - `src/order/StoredBits.cpp`
 
 **`read.stored_rows`**: the one source of the next stored rows (core/StoredRows); 19 files outside its own.
@@ -1345,7 +1340,7 @@ date.
 - `src/math/Values.hpp`
 - `src/order/RelationMatrix.cpp`
 
-**`write.sink`**: results written through the one sink (core/Stored, core/RangeWriter); 29 files outside its own.
+**`write.sink`**: results written through the one sink (core/Stored, core/RangeWriter); 27 files outside its own.
 
 - `src/bindings/bind_diagnostics.cpp`
 - `src/bindings/bind_matrix.cpp`
@@ -1362,14 +1357,12 @@ date.
 - `src/math/CausalMatrix.cpp`
 - `src/math/Conversions.cpp`
 - `src/math/Decompositions.cpp`
-- `src/math/Elementwise.cpp`
 - `src/math/Gather.cpp`
 - `src/math/Kron.cpp`
 - `src/math/LinearAlgebra.cpp`
 - `src/math/MapFamily.hpp`
 - `src/math/StreamFamily.hpp`
 - `src/math/VectorOps.cpp`
-- `src/math/ZipFamily.hpp`
 - `src/matrix/DenseBitMatrix.cpp`
 - `src/matrix/TriangularBitMatrix.cpp`
 - `src/order/families/Closure.cpp`
@@ -1422,9 +1415,9 @@ date.
 - `src/math/Decompositions.cpp`
 - `src/math/Determinant.cpp`
 - `src/math/Reductions.cpp`
-- `src/math/ZipFamily.hpp`
+- `src/math/StreamFamily.hpp`
 
-**`run.scratch`**: per-tile scratch from the buffer pool (core/BufferPool); 32 files outside its own.
+**`run.scratch`**: per-tile scratch from the buffer pool (core/BufferPool); 31 files outside its own.
 
 - `include/pycauset/core/StoredRows.hpp`
 - `include/pycauset/math/RawRows.hpp`
@@ -1451,7 +1444,6 @@ date.
 - `src/math/StructureChecks.cpp`
 - `src/math/Values.hpp`
 - `src/math/ViewReadKernels.hpp`
-- `src/math/ZipFamily.hpp`
 - `src/order/Edges.cpp`
 - `src/order/EmbeddedPoints.cpp`
 - `src/order/families/Closure.cpp`
@@ -1486,7 +1478,7 @@ date.
 - `src/order/families/Paths.cpp`
 - `src/order/families/Sweeps.cpp`
 
-**`run.threads`**: the thread pool and its loop helpers (core/ParallelUtils); 43 files outside its own.
+**`run.threads`**: the thread pool and its loop helpers (core/ParallelUtils); 42 files outside its own.
 
 - `include/pycauset/core/Stored.hpp`
 - `src/bindings/bind_matrix.cpp`
@@ -1519,7 +1511,6 @@ date.
 - `src/math/StructureChecks.cpp`
 - `src/math/VectorProducts.cpp`
 - `src/math/ViewReadKernels.hpp`
-- `src/math/ZipFamily.hpp`
 - `src/order/EmbeddedPoints.cpp`
 - `src/order/families/Closure.cpp`
 - `src/order/families/Counts.cpp`
@@ -1834,11 +1825,10 @@ its line (and the matching cell of its chapter's adoption table).
   (`Decompositions.cpp`), `compute_k`'s fallback (`CpuSolver.cpp`). They rewrite, add into or read
   back what they wrote, which the sink does not offer yet.
   `tools/doors.json` names each of them (`raw_write`).
-- **Raw writes in the operator layer.** A mirrored bool zip result's lower half
-  (`ZipFamily.hpp:862-866`), Gather's bit results (`Gather.cpp:319`, `:435`, `:1016`, `:1126`,
+- **Raw writes in the operator layer.** Gather's bit results (`Gather.cpp:319`, `:435`, `:1016`, `:1126`,
   `:1342`), the band zeroing of `triu` / `tril` after the sink wrote (`Gather.cpp:2033-2052`), the
   bool cast (`Conversions.cpp:68-70`), `pack_as` to bits (`Conversions.cpp:197-224`), the `*` NaN
-  patch (`Elementwise.cpp:485-506`), the checked int64 path of diagonals (`Elementwise.cpp`).
+  patch (`Elementwise.cpp:485-506`).
 - **Raw writes in the bindings.** NumPy import of a bool vector (`numpy_import.hpp`), the bits of
   the binding's `gather` (`write_bits`, `matrix_indexing.cpp`), `_norm_axis`
   (`bind_core.cpp:122-123`), `_points_matrix` by element `set` (`bind_order.cpp:319-329`).

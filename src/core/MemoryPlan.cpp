@@ -658,7 +658,7 @@ Candidate decide(const Model& m, const Figures& f) {
     return best;
 }
 
-Decision record_of(const Model& m, const Candidate& c) {
+Decision record_of(const Model& m, const Candidate& c, const Figures& f) {
     Decision d;
     d.n_parts = static_cast<int>(std::min<size_t>(m.parts.size(), 4));
     for (int p = 0; p < d.n_parts; ++p) {
@@ -687,7 +687,10 @@ Decision record_of(const Model& m, const Candidate& c) {
         d.read += s.read;
         d.write += s.write;
         d.storages.push_back(s);
+        if (st.kind == Store::Result && !st.free && !c.kept[i]) d.writing = sat_add(d.writing, RangeWriter::most_held(st.bytes));
     }
+    if (f.known) d.writing = std::min(d.writing, f.avail > d.peak ? f.avail - d.peak : 0);  // (it claims what is left)
+    d.peak = sat_add(d.peak, d.writing);
     return d;
 }
 
@@ -725,6 +728,10 @@ std::string Decision::text() const {
     std::snprintf(buf, sizeof buf, "; predicted read %s, written %s, peak %s", budget::human(read).c_str(),
                   budget::human(write).c_str(), budget::human(double(peak)).c_str());
     out += buf;
+    if (writing > 0) {
+        std::snprintf(buf, sizeof buf, " (the file writer's %s in it)", budget::human(double(writing)).c_str());
+        out += buf;
+    }
     if (arithmetic > 0) {
         std::snprintf(buf, sizeof buf, ", arithmetic %.3g", arithmetic);
         out += buf;
@@ -743,7 +750,7 @@ Decision Plan::preview(const Cost& cost, uint64_t room) {
         d.work = least_need(cost);
         return d;
     }
-    return record_of(m, c);
+    return record_of(m, c, f);
 }
 
 Plan::Previewing::Previewing(uint64_t room) : room_(room), saved_(t_preview) { t_preview = this; }
@@ -824,7 +831,7 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
         pick = decide(model, f);
     }
     if (t_preview && !outer) {
-        if (pick.ok) t_preview->decision_ = record_of(model, pick);
+        if (pick.ok) t_preview->decision_ = record_of(model, pick, f);
         else t_preview->decision_.refused = true, t_preview->decision_.work = least_need(cost);
         t_preview->made_ = true;
         throw Previewed{};
@@ -864,7 +871,7 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
             }
         }
     }
-    s.decision = record_of(model, pick);
+    s.decision = record_of(model, pick, f);
     const Cost& first = cost.n_parts ? *cost.parts[0].cost : cost;
     s.route = first.routes[pick.routes[0]];
     // (The passes over the call's operands: of the parts that read one; an inverse's solve reads
