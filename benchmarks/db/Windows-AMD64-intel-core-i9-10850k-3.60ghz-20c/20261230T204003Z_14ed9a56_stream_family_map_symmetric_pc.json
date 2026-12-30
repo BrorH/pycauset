@@ -1,0 +1,551 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "14ed9a56de4f93700efb0ff42e0b31babea1eb6c",
+  "time": "2026-12-30T20:23:41Z",
+  "author_time": "2026-12-30T20:23:41Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-8mhq42",
+  "subject": "Benchmark database: batch run at 31f6df3e [skip ci]"
+ },
+ "benchmarks": [
+  {
+   "group": "stream_family_map_symmetric_pc",
+   "name": "exp sym float64:4000[op=exp sym float64:4000]",
+   "fullname": "stream_family_map_symmetric_pc::stream_family_map_symmetric_pc::exp sym float64:4000[op=exp sym float64:4000]",
+   "params": {
+    "op": "exp sym float64:4000"
+   },
+   "param": "exp sym float64:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1289506816,
+    "numpy": true,
+    "digest": "f6990d75eafb699a",
+    "numpy_seconds": 0.07607300000381656
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.004917099999147467,
+    "max": 0.0054864000048837624,
+    "mean": 0.005188488888961729,
+    "stddev": 0.00023192127134054452,
+    "rounds": 9,
+    "median": 0.005163599998923019,
+    "iqr": 0.00046519999887095764,
+    "q1": 0.004944000000250526,
+    "q3": 0.005409199999121483,
+    "iqr_outliers": 0,
+    "stddev_outliers": 5,
+    "outliers": "5;0",
+    "ld15iqr": 0.004917099999147467,
+    "hd15iqr": 0.0054864000048837624,
+    "ops": 192.73434354412012,
+    "total": 0.04669640000065556,
+    "iterations": 1,
+    "data": [
+     0.005343299999367446,
+     0.004917099999147467,
+     0.005076499997812789,
+     0.004931100003886968,
+     0.004944000000250526,
+     0.005409199999121483,
+     0.005163599998923019,
+     0.0054864000048837624,
+     0.005425199997262098
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_symmetric_pc",
+   "name": "sin sym float64:4000[op=sin sym float64:4000]",
+   "fullname": "stream_family_map_symmetric_pc::stream_family_map_symmetric_pc::sin sym float64:4000[op=sin sym float64:4000]",
+   "params": {
+    "op": "sin sym float64:4000"
+   },
+   "param": "sin sym float64:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1679667200,
+    "numpy": true,
+    "digest": "8667cacf7be0450e",
+    "numpy_seconds": 0.08029530000203522
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.004977199998393189,
+    "max": 0.0057186999983969145,
+    "mean": 0.00527946666503946,
+    "stddev": 0.00025853168988713916,
+    "rounds": 9,
+    "median": 0.005287699998007156,
+    "iqr": 0.0002952999930130318,
+    "q1": 0.005103900002723094,
+    "q3": 0.005399199995736126,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 0.004977199998393189,
+    "hd15iqr": 0.0057186999983969145,
+    "ops": 189.41307208585732,
+    "total": 0.04751519998535514,
+    "iterations": 1,
+    "data": [
+     0.005310599997756071,
+     0.005148099997313693,
+     0.005103900002723094,
+     0.004977199998393189,
+     0.004979199999070261,
+     0.005590599997958634,
+     0.005287699998007156,
+     0.005399199995736126,
+     0.0057186999983969145
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_symmetric_pc",
+   "name": "add1 sym float64:4000[op=add1 sym float64:4000]",
+   "fullname": "stream_family_map_symmetric_pc::stream_family_map_symmetric_pc::add1 sym float64:4000[op=add1 sym float64:4000]",
+   "params": {
+    "op": "add1 sym float64:4000"
+   },
+   "param": "add1 sym float64:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1743826944,
+    "numpy": true,
+    "digest": "55932875306536e7",
+    "numpy_seconds": 0.022213800002646167
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.004976000003807712,
+    "max": 0.005422200003522448,
+    "mean": 0.005198377779581481,
+    "stddev": 0.00014036671334475304,
+    "rounds": 9,
+    "median": 0.005228500005614478,
+    "iqr": 0.00016250000771833584,
+    "q1": 0.005100599999423139,
+    "q3": 0.005263100007141475,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.004976000003807712,
+    "hd15iqr": 0.005422200003522448,
+    "ops": 192.36770438806192,
+    "total": 0.046785400016233325,
+    "iterations": 1,
+    "data": [
+     0.005218300000706222,
+     0.005100599999423139,
+     0.0053014999939478,
+     0.004976000003807712,
+     0.005025800004659686,
+     0.0052493999974103644,
+     0.005263100007141475,
+     0.005422200003522448,
+     0.005228500005614478
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_symmetric_pc",
+   "name": "exp sym float64:8000[op=exp sym float64:8000]",
+   "fullname": "stream_family_map_symmetric_pc::stream_family_map_symmetric_pc::exp sym float64:8000[op=exp sym float64:8000]",
+   "params": {
+    "op": "exp sym float64:8000"
+   },
+   "param": "exp sym float64:8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2507694080,
+    "numpy": true,
+    "digest": "2f975fc5e96e64a0",
+    "numpy_seconds": 0.3128530000030878
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.02201000000059139,
+    "max": 0.023533300001872703,
+    "mean": 0.02256735555662696,
+    "stddev": 0.0005486990924975577,
+    "rounds": 9,
+    "median": 0.02234209999733139,
+    "iqr": 0.00042209999810438603,
+    "q1": 0.022284900005615782,
+    "q3": 0.022707000003720168,
+    "iqr_outliers": 2,
+    "stddev_outliers": 3,
+    "outliers": "3;2",
+    "ld15iqr": 0.02201000000059139,
+    "hd15iqr": 0.022707000003720168,
+    "ops": 44.31179353251017,
+    "total": 0.20310620000964263,
+    "iterations": 1,
+    "data": [
+     0.02234209999733139,
+     0.022284900005615782,
+     0.022338299997500144,
+     0.02201000000059139,
+     0.023399699995934498,
+     0.023533300001872703,
+     0.022707000003720168,
+     0.022422000001824927,
+     0.022068900005251635
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_symmetric_pc",
+   "name": "sin sym float64:8000[op=sin sym float64:8000]",
+   "fullname": "stream_family_map_symmetric_pc::stream_family_map_symmetric_pc::sin sym float64:8000[op=sin sym float64:8000]",
+   "params": {
+    "op": "sin sym float64:8000"
+   },
+   "param": "sin sym float64:8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 4308590592,
+    "numpy": true,
+    "digest": "1531d85d3216cdf4",
+    "numpy_seconds": 0.3216695000010077
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.02182639999955427,
+    "max": 0.023256500004208647,
+    "mean": 0.022563088889809377,
+    "stddev": 0.0005019105403838458,
+    "rounds": 9,
+    "median": 0.02263390000007348,
+    "iqr": 0.0007524000102421269,
+    "q1": 0.02221569999528583,
+    "q3": 0.02296810000552796,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.02182639999955427,
+    "hd15iqr": 0.023256500004208647,
+    "ops": 44.320172866563944,
+    "total": 0.2030678000082844,
+    "iterations": 1,
+    "data": [
+     0.02270210000278894,
+     0.023256500004208647,
+     0.02221569999528583,
+     0.022511700000904966,
+     0.023053400000208057,
+     0.02263390000007348,
+     0.02296810000552796,
+     0.021899999999732245,
+     0.02182639999955427
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_symmetric_pc",
+   "name": "add1 sym float64:8000[op=add1 sym float64:8000]",
+   "fullname": "stream_family_map_symmetric_pc::stream_family_map_symmetric_pc::add1 sym float64:8000[op=add1 sym float64:8000]",
+   "params": {
+    "op": "add1 sym float64:8000"
+   },
+   "param": "add1 sym float64:8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 4308590592,
+    "numpy": true,
+    "digest": "a8d80a07b5053129",
+    "numpy_seconds": 0.09402229999977862
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.021428300002298784,
+    "max": 0.022514999996928964,
+    "mean": 0.021993755554528132,
+    "stddev": 0.00032185834152667907,
+    "rounds": 9,
+    "median": 0.02195919999940088,
+    "iqr": 0.00039180000021588057,
+    "q1": 0.021802499999466818,
+    "q3": 0.0221942999996827,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.021428300002298784,
+    "hd15iqr": 0.022514999996928964,
+    "ops": 45.46745086443945,
+    "total": 0.19794379999075318,
+    "iterations": 1,
+    "data": [
+     0.022141599998576567,
+     0.021715599999879487,
+     0.0221942999996827,
+     0.021802499999466818,
+     0.022514999996928964,
+     0.02195199999550823,
+     0.02195919999940088,
+     0.021428300002298784,
+     0.02223529999901075
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_symmetric_pc",
+   "name": "exp dense float64:8000[op=exp dense float64:8000]",
+   "fullname": "stream_family_map_symmetric_pc::stream_family_map_symmetric_pc::exp dense float64:8000[op=exp dense float64:8000]",
+   "params": {
+    "op": "exp dense float64:8000"
+   },
+   "param": "exp dense float64:8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 4308590592,
+    "numpy": true,
+    "digest": "12e526944e91f58d",
+    "numpy_seconds": 0.3136293999996269
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.043201100001169834,
+    "max": 0.04624650000187103,
+    "mean": 0.04462010000133887,
+    "stddev": 0.000959752847044418,
+    "rounds": 9,
+    "median": 0.04434100000071339,
+    "iqr": 0.001295300004130695,
+    "q1": 0.04405150000093272,
+    "q3": 0.045346800005063415,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.043201100001169834,
+    "hd15iqr": 0.04624650000187103,
+    "ops": 22.411424447053996,
+    "total": 0.4015809000120498,
+    "iterations": 1,
+    "data": [
+     0.0443340000056196,
+     0.04562179999629734,
+     0.043201100001169834,
+     0.045346800005063415,
+     0.043786599999293685,
+     0.04405150000093272,
+     0.04624650000187103,
+     0.04465160000108881,
+     0.04434100000071339
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_symmetric_pc",
+   "name": "exp sym float64:12000[op=exp sym float64:12000]",
+   "fullname": "stream_family_map_symmetric_pc::stream_family_map_symmetric_pc::exp sym float64:12000[op=exp sym float64:12000]",
+   "params": {
+    "op": "exp sym float64:12000"
+   },
+   "param": "exp sym float64:12000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 4753227776,
+    "numpy": true,
+    "digest": "aac84f80fe4194b8",
+    "numpy_seconds": 0.6792468000057852
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.04735939999955008,
+    "max": 0.04937439999775961,
+    "mean": 0.04806211111200456,
+    "stddev": 0.0006896270426574669,
+    "rounds": 9,
+    "median": 0.04781619999994291,
+    "iqr": 0.000872299999173265,
+    "q1": 0.04757960000279127,
+    "q3": 0.04845190000196453,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.04735939999955008,
+    "hd15iqr": 0.04937439999775961,
+    "ops": 20.806410223420837,
+    "total": 0.43255900000804104,
+    "iterations": 1,
+    "data": [
+     0.04886560000159079,
+     0.04937439999775961,
+     0.04845190000196453,
+     0.04735939999955008,
+     0.04781619999994291,
+     0.047447199998714495,
+     0.04791680000198539,
+     0.04774790000374196,
+     0.04757960000279127
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_symmetric_pc",
+   "name": "sin sym float64:12000[op=sin sym float64:12000]",
+   "fullname": "stream_family_map_symmetric_pc::stream_family_map_symmetric_pc::sin sym float64:12000[op=sin sym float64:12000]",
+   "params": {
+    "op": "sin sym float64:12000"
+   },
+   "param": "sin sym float64:12000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 8800907264,
+    "numpy": true,
+    "digest": "ad0ee19e1b78b074",
+    "numpy_seconds": 0.7098379000017303
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.04814479999913601,
+    "max": 0.056302500001038425,
+    "mean": 0.050159333333592966,
+    "stddev": 0.002515414574166783,
+    "rounds": 9,
+    "median": 0.049346300002071075,
+    "iqr": 0.001861999997345265,
+    "q1": 0.04860010000265902,
+    "q3": 0.050462100000004284,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.04814479999913601,
+    "hd15iqr": 0.05129730000044219,
+    "ops": 19.936469118306142,
+    "total": 0.4514340000023367,
+    "iterations": 1,
+    "data": [
+     0.050462100000004284,
+     0.05129730000044219,
+     0.056302500001038425,
+     0.049801200002548285,
+     0.049346300002071075,
+     0.04814479999913601,
+     0.04904369999712799,
+     0.04860010000265902,
+     0.04843599999730941
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_symmetric_pc",
+   "name": "add1 sym float64:12000[op=add1 sym float64:12000]",
+   "fullname": "stream_family_map_symmetric_pc::stream_family_map_symmetric_pc::add1 sym float64:12000[op=add1 sym float64:12000]",
+   "params": {
+    "op": "add1 sym float64:12000"
+   },
+   "param": "add1 sym float64:12000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 8800907264,
+    "numpy": true,
+    "digest": "1b3869fa6a34b3fc",
+    "numpy_seconds": 0.19304960000590654
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.04843049999908544,
+    "max": 0.05348890000459505,
+    "mean": 0.049868677778350606,
+    "stddev": 0.0017285051787125502,
+    "rounds": 9,
+    "median": 0.048966700000164565,
+    "iqr": 0.0017767000026651658,
+    "q1": 0.048557699999946635,
+    "q3": 0.0503344000026118,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.04843049999908544,
+    "hd15iqr": 0.05154919999768026,
+    "ops": 20.052667216176484,
+    "total": 0.44881810000515543,
+    "iterations": 1,
+    "data": [
+     0.0503344000026118,
+     0.05348890000459505,
+     0.05020979999972042,
+     0.05154919999768026,
+     0.04843049999908544,
+     0.048557699999946635,
+     0.048538600000028964,
+     0.048966700000164565,
+     0.04874230000132229
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-30T20:40:03.419326+00:00",
+ "version": "5.1.0",
+ "suite": "stream_family_map_symmetric_pc",
+ "argv": [
+  "r1110c"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "pr1119-683f2910, MSVC 19.51",
+  "pycauset": "C:\\scratch\\pr1119_683f2910",
+  "script": "p11_op.py symx",
+  "sample": "median of one process",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.222
+}
