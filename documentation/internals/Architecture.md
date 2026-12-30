@@ -1967,7 +1967,7 @@ its line (and the matching cell of its chapter's adoption table).
 
 - **Read gate coverage.** It counts O(n^2) RAM cells only (`tests/atlas/reads.py:248-262`): not
   products, `kron`, `outer`, `dot`, the linear algebra, mixed pairs, vectors, grids, file storage or
-  the order families; CI runs it in the full tier only (`ci.yml:241`).
+  the order families; CI runs it in the full tier only (`ci.yml`, "Read gate").
 - **Not in the atlas.** `cond`, `solve_triangular`, full `svd`, `lu_factor`, `lu_solve`,
   `cho_factor`, `cho_solve`, `matrix_rank`, `eigvals_arnoldi`, `eigvals_skew`, `eig_skew`, every
   `CausalSet` method, sprinkling, the constructors and the `.npy` / `.npz` I/O.
