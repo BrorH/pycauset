@@ -5,7 +5,6 @@
 "src/bindings/bind_matrix.cpp",
 "src/bindings/bind_vector.cpp",
 "src/bindings/matrix_indexing.cpp",
-"src/bindings/matrix_indexing.hpp",
 "src/compute/cpu/CpuMatmul.cpp",
 "src/math/CausalMatrix.cpp",
 "src/math/Compare.cpp",
