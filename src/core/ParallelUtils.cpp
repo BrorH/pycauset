@@ -365,8 +365,7 @@ std::atomic<uint64_t> g_pool_loops{0};
 uint64_t pool_loops() { return g_pool_loops.load(std::memory_order_relaxed); }
 
 void few_on_this_thread(size_t start, size_t end, ChunkFn chunk, const void* ctx) {
-    if (pycauset::core::interruptible()) on_this_thread(start, end, chunk, ctx, false);
-    else chunk(ctx, start, end);
+    on_this_thread(start, end, chunk, ctx, false);
 }
 
 void parallel_for_chunks(size_t start, size_t end, size_t num_threads, ChunkFn chunk, const void* ctx) {

@@ -147,7 +147,7 @@ void run_chunk(const void* ctx, size_t begin, size_t end) {
 // classes) and over half of the build's compile time.
 PYCAUSET_DOOR(loop) void parallel_for_chunks(size_t start, size_t end, size_t num_threads, ChunkFn chunk, const void* ctx);
 // The loop on the thread that calls it (a few items, or a pool worker), with a check for Ctrl-C between
-// pieces of it (core/LongRun.hpp) where the call is long enough to be interrupted.
+// pieces of it (core/LongRun.hpp).
 void few_on_this_thread(size_t start, size_t end, ChunkFn chunk, const void* ctx);
 }  // namespace detail
 
@@ -169,7 +169,8 @@ PYCAUSET_DOOR(loop) void ParallelFor(size_t start, size_t end, Func func) {
     // heavy items in small numbers block them coarser (rows, not elements).
     constexpr size_t kMinParallelRange = 32;
     if (range < std::max(num_threads, kMinParallelRange) || ThreadPool::on_worker_thread()) {
-        detail::few_on_this_thread(start, end, &detail::run_chunk<Func>, &func);
+        if (core::interruptible()) return detail::few_on_this_thread(start, end, &detail::run_chunk<Func>, &func);
+        for (size_t i = start; i < end; ++i) func(i);  // (a call of microseconds)
         return;
     }
     // The rest is compiled once (ParallelUtils.cpp): only the chunk's loop knows `func`.
