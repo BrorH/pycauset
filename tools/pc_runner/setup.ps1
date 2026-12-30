@@ -16,6 +16,7 @@ $root = 'C:\pycauset-ci'; $user = 'pycauset-ci'
 
 function Expand-Download([string]$Url, [string]$Sha256, [string]$To) {
     $zip = "$To.zip"
+    Write-Host "Downloading $Url (a few minutes, with nothing shown)"
     Invoke-WebRequest $Url -OutFile $zip -UseBasicParsing
     if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $Sha256) { throw "$Url does not match its known hash" }
     Expand-Archive -Force $zip $To
