@@ -12,10 +12,12 @@ from __future__ import annotations
 import warnings
 
 import pycauset as pc
+from pycauset import _ledger as L
 
 import numpy as np
 import pytest
 
+from tests.atlas import atlas as A
 from tests.conftest import requires_lazy
 
 native = pc._native
@@ -380,3 +382,15 @@ def test_a_restriction_reads_only_around_the_chosen_rows():
         e = np.asarray(C)[np.ix_(idx, idx)]
         assert np.array_equal(got, np.triu(e, 1))
         assert 0 < m.of("C").read < 0.1 * m.of("C").bytes, (m.of("C").read, m.of("C").bytes)
+
+
+@pytest.mark.parametrize("op, dtype", [(pc.maximum, np.float64), (pc.logical_and, np.bool_), (pc.where, np.bool_)])
+def test_every_operand_of_a_flat_walk_is_read_through_the_source(op, dtype):
+    """Each of the operands, not the first alone (the walk stopped asking for routes at the first file it
+    met), and bit operands word by word (they were read through the mapping)."""
+    n = 512 if dtype == np.float64 else 4096  # 2 MiB each (smaller ones are not counted)
+    rng = np.random.default_rng(4)
+    with A.past_memory():
+        x = [pc.matrix((rng.random((n, n)) < 0.5).astype(dtype)) for _ in range(3 if op is pc.where else 2)]
+        m = L.measure(lambda: pc._native.materialize(op(*x)), **{f"op{q}": v for q, v in enumerate(x)})
+    assert all(m.of(f"op{q}").mapped == 0 and m.of(f"op{q}").explicit for q in range(len(x))), str(m)

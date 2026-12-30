@@ -285,10 +285,8 @@ template <typename C>
 const C* rows_block(const Side<C>& S, Rows by, uint64_t i0, uint64_t i1, uint64_t n, C* buf) {
     if (by == Rows::Stored) return S.r.stored_rows(i0, i1, buf);
     if (by == Rows::Bulk) {
-        // (In memory the reader's whole rows: tiles, for a file's pages, hold three times the scratch.)
-        const bool paged = S.r.in_file() && S.r.tiles();
-        if (!paged && S.r.rows(i0, i1, buf)) return buf;
         if (S.r.tiles()) return S.r.block(i0, i1, 0, n, buf), buf;
+        if (S.r.rows(i0, i1, buf)) return buf;
     }
     if (const uint64_t stride = S.bits ? S.r.bit_storage().stride : 0) {  // (dense bits: whole rows of words)
         typename values::Reader<C>::BitRun r;
@@ -302,6 +300,15 @@ const C* rows_block(const Side<C>& S, Rows by, uint64_t i0, uint64_t i1, uint64_
     Lazy<C> one(1);
     for (uint64_t i = i0; i < i1; ++i) fill_row(S, i, 0, n, one, buf + (i - i0) * n);
     return buf;
+}
+
+// The same for a walk that keeps only running values: in memory the reader's whole rows (mirror tiles, for a file's
+// pages, hold three times the scratch).
+template <typename C>
+const C* rows_read(const Side<C>& S, Rows by, uint64_t i0, uint64_t i1, uint64_t n, C* buf) {
+    const bool paged = S.r.in_file() && S.r.tiles();
+    if (by == Rows::Bulk && !paged && S.r.rows(i0, i1, buf)) return buf;
+    return rows_block(S, by, i0, i1, n, buf);
 }
 
 // Rows of a band: a bulk read's page runs, else kBandBytes, at most `most` rows or `values` values,
@@ -686,7 +693,10 @@ void each_tile(const Side<C>& S, uint64_t rows, uint64_t tile, uint64_t cost, ui
 // into the running value only.
 template <typename Step, typename C, typename Sink>
 void along_rows(const Step& step, const Side<C>& S, Rows by, uint64_t rows, uint64_t n, ResultClass c, Sink& dst) {
-    const uint64_t tile = tile_rows(S, by, rows, n, n), piece = std::min(n, kPiece);
+    // Rows that cross the stored order (a mirrored matrix's) keep bands in memory too: this walk writes a row for each it
+    // reads, and tiles of a cache's size visit each page 23-43 times, bands 3-7 (the read gate, one thread).
+    const uint64_t tile = S.r.tiles() ? band_rows<C>(by, rows, n, 32, kBlock) : tile_rows(S, by, rows, n, n);
+    const uint64_t piece = std::min(n, kPiece);
     // Whole rows side by side into whole rows side by side, a cache's worth at a time.
     const bool blocks = c.structure == Structure::DENSE && n <= kPiece && !S.r.zeros_known() &&
                         (by != Rows::Single || (n <= kShortRow && !S.r.bit_triangle()));
@@ -1966,7 +1976,7 @@ struct PartRows {
 // times as long, and one stream of 64 MB 1.2 (the buffers do not grow with the threads: the disk is the limit).
 template <typename C>
 struct PackedRows {
-    static constexpr uint64_t kSide = 2;
+    static constexpr uint64_t kSide = 2;  // (parts side by side: ParallelForFew's `most`)
     const MatrixBase& a;
     const access::Layout& L;
     uint64_t piece = 0;
@@ -1975,14 +1985,6 @@ struct PackedRows {
         if (allowed && L.stored_rows() == a.rows()) route = S.r.band_route();
         if (route) piece = std::min(io::kStreamPieceBytes / kSide, route->size / 32);
         if (piece < io::kScanPieceBytes / 2) route.reset();  // (a small file: the band walk)
-    }
-    // body(t) for each of `parts` parts, kSide at a time, in order.
-    template <typename Body>
-    void each(uint64_t parts, const Body& body) const {
-        std::atomic<uint64_t> next{0};
-        ParallelForFew(kSide, [&](size_t) {
-            for (uint64_t t; (t = next.fetch_add(1, std::memory_order_relaxed)) < parts;) body(t);
-        });
     }
     // Rows [i0, i1) in pieces: f(X, r0, r1) while it returns true, X the operand with those rows held.
     template <typename F>
@@ -2073,7 +2075,7 @@ typename Step::State one_total(const Step& step, const MatrixBase& a, Side<C>& S
             packed.rows(i0, i1, [&](const Side<C>& mine, uint64_t r0, uint64_t r1) { return X = &mine, some(r0, r1, nullptr); });
         } else {
             const core::PoolScratch<C> buf(bulk ? (i1 - i0) * n : 0);
-            some(i0, i1, bulk ? rows_block(S, by, i0, i1, n, buf.get()) : nullptr);
+            some(i0, i1, bulk ? rows_read(S, by, i0, i1, n, buf.get()) : nullptr);
         }
         if (!kPlaced && finished(st)) stop.store(true, std::memory_order_relaxed);
         part[t] = st;
@@ -2087,7 +2089,7 @@ typename Step::State one_total(const Step& step, const MatrixBase& a, Side<C>& S
         if (!stop.load(std::memory_order_relaxed)) ParallelFor(first, last, one_part);
         return !stop.load(std::memory_order_relaxed);  // (stopped: the walk reads no later band)
     };
-    if (packed.route) packed.each(parts, one_part);
+    if (packed.route) ParallelForFew(parts, one_part, packed.kSide);
     else if (file.on) run_parts(0, pt.tiles);
     else values::walk_bands(rows, pt.tile, run_parts, S.r);
     return merge_parts(part, 0, part.size());
@@ -2124,11 +2126,11 @@ void row_totals(const Step& step, const MatrixBase& a, Side<C>& S, uint64_t rows
     };
     const uint64_t part = (rows + 63) / 64, parts = (rows + part - 1) / part;  // (a file's)
     if (const PackedRows<C> packed(a, S, by == Rows::Single && !lower); packed.route)
-        return packed.each(parts, [&](uint64_t t) {
+        return ParallelForFew(parts, [&](size_t t) {
             Scratch<C> sc(n, n);
             packed.rows(t * part, std::min(rows, (t + 1) * part),
                         [&](const Side<C>& X, uint64_t r0, uint64_t r1) { return totals(X, r0, r1, nullptr, sc); });
-        });
+        }, packed.kSide);
     if (const PartRows<C> file(a, S, true); file.on) {
         const core::Plan held = core::Plan::loop("stream: parts", parts, file.scratch_bytes(1) + scratch_bytes<C>(n, n));
         return ParallelForFew(parts, [&](size_t t) {
@@ -2143,7 +2145,7 @@ void row_totals(const Step& step, const MatrixBase& a, Side<C>& S, uint64_t rows
         Scratch<C> sc(n, n);
         for (uint64_t r0 = i0; r0 < i1;) {
             const uint64_t r1 = read ? std::min(i1, r0 + read) : i1;
-            const C* x = read ? rows_block(S, by, r0, r1, n, buf.get()) : nullptr;
+            const C* x = read ? rows_read(S, by, r0, r1, n, buf.get()) : nullptr;
             totals(S, r0, r1, x, sc);
             r0 = r1;
         }
@@ -2472,7 +2474,7 @@ void column_totals(const Step& step, const MatrixBase& a, Side<C>& S, uint64_t r
         const auto values = [&](uint64_t ra, uint64_t rb, uint64_t ca, uint64_t cb, const C* x) {
             uint64_t stride = n;
             if (flat && !x) x = flat + ra * n;
-            else if (bulk && !x) x = rows_block(S, by, ra, rb, n, buf.get());
+            else if (bulk && !x) x = rows_read(S, by, ra, rb, n, buf.get());
             if (C v{}; x) {
                 x += ca;
             } else if (one_constant(S, ra, rb, ca, cb, one, v)) {
