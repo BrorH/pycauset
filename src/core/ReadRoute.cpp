@@ -528,8 +528,12 @@ void StoredRows::Cursor::prefetch(size_t q) {
 }
 
 RowPiece StoredRows::Cursor::get(size_t p) {
-    core::check_interrupt();
     const uint64_t r0 = s_.pieces_.starts[p], r1 = s_.pieces_.starts[p + 1], pos = s_.begin_of(r0);
+    const uint64_t len = s_.end_of(r0, r1) - pos;
+    if ((unchecked_ += len) >= kCheckBytes) {
+        unchecked_ = 0;
+        core::check_interrupt();
+    }
     if (!s_.pieces_.cols.empty()) {
         if (pending_ && pending_p_ == p) {
             pending_ = false;
@@ -554,7 +558,7 @@ RowPiece StoredRows::Cursor::get(size_t p) {
         finish(buf_[cur_]);
         return RowPiece{p, r0, r1, buf_[cur_].p + buf_[cur_].delta};
     }
-    return RowPiece{p, r0, r1, read_bytes(pos, s_.end_of(r0, r1) - pos)};
+    return RowPiece{p, r0, r1, read_bytes(pos, len)};
 }
 
 // Piece p's window: its runs in the resident part copied from the mapping, the others' sectors

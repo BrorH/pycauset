@@ -381,6 +381,10 @@ public:
         size_t pending_p_ = 0;
         Op* ops_ = nullptr;
         uint64_t ahead_to_ = 0;
+        // Ctrl-C is asked for once per this many bytes handed out: a short call's pieces are a few hundred
+        // bytes each, and a clock read at every one was a quarter of the sum of 1,024 x 1,024 bits.
+        static constexpr uint64_t kCheckBytes = uint64_t{4} << 20;
+        uint64_t unchecked_ = 0;
     };
 
 private:
