@@ -226,6 +226,46 @@ def test_rows_that_are_one_stored_run(n, dtype):
         same(M + M, x + x)
 
 
+def stored_kinds(rng, dtype, n):
+    """(name, matrix, values) of every class that stores rows of this dtype."""
+    a = values(rng, dtype, (n, n))
+    up, A, pack = np.triu(a, 1), pc.matrix(a), pc._native._pack_as
+    yield "dense", A, a
+    yield "triangle", pack(A, "triangular", True), np.triu(a)
+    yield "strict", pack(A, "triangular", False), up
+    yield "diagonal", pack(A, "diagonal", False), np.diag(np.diag(a))
+    yield "identity", pc.identity(n, dtype=dtype), np.eye(n, dtype=dtype)
+    if dtype == "bool":
+        C = pc.causal_matrix(up)
+        yield "closure", C + C.T, (up | up.T).astype("int8")
+        yield "symmetric", pack(pc.matrix(up | up.T), "symmetric", False), up | up.T
+        return
+    yield "symmetric", pack(A, "symmetric", False), np.triu(a) + up.T
+    yield "antisymmetric", pc.antisymmetric(pc.matrix(up - up.T)), up - up.T
+    if dtype.startswith("complex"):
+        h = up + up.conj().T
+        yield "hermitian", pack(pc.matrix(h), "hermitian", False), h
+
+
+@pytest.mark.parametrize("n", [1, 31, 66, 130])
+@pytest.mark.parametrize("dtype", ["bool", "int32", "float32", "float64", "complex128"])
+def test_every_stored_kind_by_the_short_way_and_the_cut_one(n, dtype):
+    """How a row lies is asked once a call (Lie) and at each cut (piece_of): a kind only one of them knew would give
+    wrong values. One operand and an answer a row take the first, a dense operand beside it the second."""
+    rng = np.random.default_rng(n)
+    b = values(rng, "float64", (n, n))
+    B = pc.matrix(b)
+    for name, M, x in stored_kinds(rng, dtype, n):
+        for P, y in ((M, x), (M.T, x.T), (M * 2, x * (np.int64(2) if x.dtype == bool else x.dtype.type(2)))):
+            wide = y.astype("complex128" if dtype.startswith("complex") else "float64")
+            short = np.asarray(P.astype(wide.dtype.name))
+            cut = np.asarray(P.astype(wide.dtype.name) + B) - b
+            np.testing.assert_array_equal(short, wide, err_msg=name)
+            np.testing.assert_array_equal(cut, wide, err_msg=name)
+            np.testing.assert_array_equal(np.asarray(P + B), (wide + b).astype(np.asarray(P + B).dtype), err_msg=name)
+            np.testing.assert_array_equal(np.asarray(pc.sum(P, axis=1)), wide.sum(axis=1), err_msg=name)
+
+
 @pytest.mark.parametrize("dtype", ["int8", "uint8", "int16", "uint16", "int32", "uint32"])
 def test_an_extreme_anywhere_in_a_row_widens_the_result(dtype):
     """The pass that measures an integer's extremes compares in another signedness: both ends of the dtype count."""
