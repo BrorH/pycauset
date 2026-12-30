@@ -12,7 +12,7 @@ Run everything with `PYTHONPATH=python python -m pytest -q -p no:cacheprovider` 
 
 | Directory | What | Style |
 |---|---|---|
-| `tests/atlas/` | every op x dtype x structure x view x storage against NumPy; `pytest tests/atlas` is a gate before every commit (the gates are listed below; CI runs it too, in `ci.yml`'s Linux job on 4 shards with a subset of the past-memory column; the read gate in the full tier only); `python -m tests.atlas.large` checks the same cells at n = 1030 / 386, `python -m tests.atlas.report` writes `documentation/dev/atlas/ATLAS.md` | generated |
+| `tests/atlas/` | every op x dtype x structure x view x storage against NumPy; `pytest tests/atlas` is a gate before every commit (the gates are listed below; CI runs it too, in `ci.yml`'s `linux` job on 4 shards with a subset of the past-memory column; the read gate in the full tier only); `python -m tests.atlas.large` checks the same cells at n = 1030 / 386, `python -m tests.atlas.report` writes `documentation/dev/atlas/ATLAS.md` | generated |
 | `tests/fuzz/` | the atlas's cells drawn at random, nightly (`.github/workflows/fuzz.yml`): random sides (6-260), seeds, value profiles (full-range integers, wide floats, nan / inf), dtype and structure pairs, every operation of the atlas and every element-wise function and operator ufunc `ufuncs.py` declares; crashes and hangs are findings too. Findings are filed as issues labelled `fuzz`; `python -m tests.fuzz.fuzz --repro SEED/INDEX` replays one, `--minutes M` runs locally | NumPy oracle (the atlas's) |
 | `tests/fuzz/expr.py` | whole expressions, nightly beside the fuzz above: programs of up to eight steps over a pool of operands (the atlas's structures and views, rectangular matrices, vectors; values used by two consumers), with operators, element-wise functions, products, casts, slices, stacks, in-place operators and NumPy's surface (`cumsum`, `sort`, `kron`, ...: each drawn from the day `pycauset` has it). Every value is compared with NumPy's function on exact integers or doubles, rounded to the dtype PyCauset gave it; a wrong result is replayed step by step and the finding names the first step that differs. `python -m tests.fuzz.expr --minutes M`, `--repro SEED/INDEX`; open findings are listed in `expr.KNOWN`; `tests/fuzz/test_expr.py` is a fixed 4,000 programs | NumPy oracle, exact arithmetic |
 | `tests/fuzz/inplace.py`, `tests/fuzz/stateful.py` | the write routes. `inplace.py`: every element-wise call with `out=` or as `A op= x` against the same call without it (the output a copy of the result, the first operand or the second; the second operand often the first itself, its transpose, a row or a 1x1 window of it); a refused call must leave its operands unchanged. `stateful.py`: up to nine live objects with NumPy mirrors through random views, copies, cached reads, element / slice / mask writes, in-place operators, pickle, save and load, every object compared after every step (`DISK=1`: past the memory). `python -m tests.fuzz.inplace --cases N`, `--repro SEED/INDEX`; `python -m tests.fuzz.stateful FIRST LAST [SIDE]`; open findings are in `inplace.KNOWN`; `tests/fuzz/test_writes.py` is a fixed 3,000 calls and 60 histories | PyCauset's own plain call; NumPy mirrors |
@@ -69,7 +69,13 @@ PR's cache is visible to that PR only and crowded r2's out of the store: 7-12% h
 2026-12-25); the wheels workflow builds through pip's isolated
 build, as a user would. A pull request's Windows build is compiled on the maintainer's PC while
 that is on and free, and tested on GitHub's runner, which compiles it itself otherwise; the PC runs the
-same tests too, as a check that is shown and not required (`tools/pc_runner/README.md`).
+same tests too, as a check that is shown and not required (`tools/pc_runner/README.md`). On Linux
+one job compiles the wheel (`linux-build`) and the jobs of `linux` test it side by side, each on a
+machine of its own: the engine suite in two halves (`--shard`), the atlas with the RAM test, the I/O
+column in two halves (`io-verdict` judges them together) and, in the full tier, the read gate and the
+suite with lazy results disabled in two halves. `scope`'s `linux_parts` is that list; a new Linux
+check joins a part there, and a part that has become the longest is split further. A narrow selection
+runs on one machine.
 There is no macOS job (macOS is not supported yet).
 
 **The gates before every commit** (CI runs `testpaths` with `-m "not timed"` only, so these are
