@@ -711,6 +711,13 @@ def test_a_dense_product_takes_numpys_routine_for_its_shape(dtype, shape):
         real = np.float32 if dtype in ("float32", "complex64") else np.float64
         assert got.dtype == want.dtype
         np.testing.assert_array_equal(got.view(real), want.view(real))
+    # NumPy's own product, to rounding, where no sum overflows.
+    a, b = (rng.standard_normal(s) + (1j * rng.standard_normal(s) if dtype.startswith("complex") else 0)
+            for s in ((m, k), (k, n)))
+    a, b = a.astype(dtype), b.astype(dtype)
+    want, got = a @ b, to_np(pc.matrix(a) @ pc.matrix(b))
+    assert (got.dtype, got.shape) == (want.dtype, want.shape)
+    assert np.all(np.abs(got - want) <= 8 * np.finfo(dtype).eps * (np.abs(a) @ np.abs(b)))
 
 
 def test_catalog_323_a_real_row_times_a_complex_column():
