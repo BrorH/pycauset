@@ -481,6 +481,12 @@ jobs:
           "$env:RUNNER_TEMP\venv\Scripts\python" -m pytest
           -o pythonpath= -o faulthandler_timeout=240 -o tmp_path_retention_policy=none
           --durations=30 -q --tb=short -rfEs -m "not timed" ${{ needs.scope.outputs.windows }}
+          | Tee-Object "$env:RUNNER_TEMP\tests.log"
+      - name: What failed  # (by name at the top of the run's page: a new failure among the known ones)
+        if: always()
+        run: |
+          $failed = @(Select-String -Path "$env:RUNNER_TEMP\tests.log" -Pattern '^(FAILED|ERROR) (\S+)' | ForEach-Object { '- `' + $_.Matches[0].Groups[2].Value + '`' })
+          @("## Windows tests on the PC: $($failed.Count) failed") + $failed + '' + (Get-Content "$env:RUNNER_TEMP\tests.log" -Tail 1) >> $env:GITHUB_STEP_SUMMARY
 
   tests:
     # The test jobs' result under one name, `tests`, which r2's ruleset requires: a skipped matrix job
