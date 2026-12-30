@@ -50,8 +50,7 @@
   "src/math/LinearAlgebra.cpp | nonnegative_int_power | data | waits: Part B, in-memory handle: scratch matrix": 1,
   "src/math/MatVec.cpp | bool_symmetric_counts | data | waits: Part B, small-object rule": 1,
   "src/math/MatVec.cpp | closure_int_matvec | data | waits: Part B, small-object rule": 1,
-  "src/math/VectorOps.cpp | diagonal_of | data | waits: Part B, small-object rule": 1,
-  "src/math/ZipFamily.hpp | run | data | waits: Part B, in-memory handle: result": 1
+  "src/math/VectorOps.cpp | diagonal_of | data | waits: Part B, small-object rule": 1
  },
  "raw_read": {
   "include/pycauset/math/RawRows.hpp | raw_rows | data | waits 1: Part B, in-memory handle: operand": 2,
@@ -302,7 +301,6 @@
   "src/math/Decompositions.cpp | eigvals_compute | read_rows | held: was in the text count own_readers": 1,
   "src/math/Decompositions.cpp | imaginary_closure_as_real | read_rows | held: was in the text count own_readers": 1,
   "src/math/Decompositions.cpp | real_parts | read_rows | held: was in the text count own_readers": 1,
-  "src/math/Elementwise.cpp | checked_int64_elementwise | read_rows | held: was in the text count own_readers": 2,
   "src/math/Elementwise.cpp | elementwise_entry | read_rows | held: was in the text count own_readers": 1,
   "src/math/Gather.cpp | RowSource | Reader | held: was in the text count own_readers": 3,
   "src/math/Gather.cpp | RowSource | read_rows | held: was in the text count own_readers": 1,
@@ -374,7 +372,6 @@
   "src/core/RangeWriter.cpp | copy_into | ParallelFor | held: was in the text count own_loops": 1,
   "src/math/CausalMatrix.cpp | ranks_dense | ParallelFor | held: was in the text count own_loops": 1,
   "src/math/Decompositions.cpp | class_mean | ParallelFor | held: was in the text count own_loops": 1,
-  "src/math/Elementwise.cpp | checked_int64_elementwise | ParallelFor | held: was in the text count own_loops": 1,
   "src/math/Elementwise.cpp | make_rows | ParallelFor | held: was in the text count own_loops": 1,
   "src/math/Elementwise.cpp | make_rows | ParallelForRange | held: was in the text count own_loops": 2,
   "src/math/Gather.cpp | MaskBits | ParallelBlocks | held: was in the text count own_loops": 1,
@@ -585,9 +582,7 @@
  "hint": {
   "src/compute/ooc/TiledGemm.hpp | mirror_lower | read_soon_runs | held: was in the text count read_loops": 1,
   "src/math/Gather.cpp | stored_bit_words | read_soon_runs | held: was in the text count read_loops": 1,
-  "src/math/Reductions.cpp | sum_of_product_blocks | ask_band | held: was in the text count read_loops": 2,
-  "src/math/ZipFamily.hpp | run | ask_band | held: was in the text count read_loops": 2,
-  "src/math/ZipFamily.hpp | run_n | ask_band | held: was in the text count read_loops": 1
+  "src/math/Reductions.cpp | sum_of_product_blocks | ask_band | held: was in the text count read_loops": 2
  },
  "write_behind": {
   "src/compute/cpu/CpuMatmul.cpp | gemm_watched | write_behind_tracks | held: was in the text count write_loops": 1,

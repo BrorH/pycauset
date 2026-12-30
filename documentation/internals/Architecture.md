@@ -1478,7 +1478,7 @@ date.
 - `src/order/families/Paths.cpp`
 - `src/order/families/Sweeps.cpp`
 
-**`run.threads`**: the thread pool and its loop helpers (core/ParallelUtils); 43 files outside its own.
+**`run.threads`**: the thread pool and its loop helpers (core/ParallelUtils); 42 files outside its own.
 
 - `include/pycauset/core/Stored.hpp`
 - `src/bindings/bind_matrix.cpp`
