@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PyCauset engine explorer</title>
+<meta name="claude:search" content="An interactive map of the PyCauset engine. Click a part of the engine to see what it does in plain words, what it talks to and where to read more; see which routines use each shared layer and which bypass it, and browse the known gaps. Looks like a transit network map with a deep green header, line diagram and a colour grid.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1715);--ink:light-dark(#10201d,#e8efe9);--mute:light-dark(#566661,#9fb2ab);--line:light-dark(#dfe6e2,#24332f);--card:light-dark(#f5f8f6,#13211e);--green:#00463c;--lime:#e6f5c8;--coral:#ff6f59;--yes:light-dark(#1f8a5b,#3fbf86);--part:light-dark(#e3a21a,#f0b93a);--no:#ff6f59;--na:light-dark(#e6ebe8,#22302c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,5vw,50px)}h2{font-size:clamp(24px,3vw,34px);margin-bottom:8px}h3{font-size:19px}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.top{background:var(--green);color:#fff}
+.top p{color:var(--lime);max-width:70ch;margin:10px 0 0}
+.figs{display:flex;flex-wrap:wrap;gap:12px 36px;margin-top:22px}
+.figs div{font-size:14px;color:var(--lime)}.figs b{display:block;font:700 34px/1.1 "Inter Tight",sans-serif;color:#fff}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;gap:4px;overflow-x:auto;padding:6px max(5vw,16px)}
+nav a{flex:none;padding:10px 14px;border-radius:999px;color:var(--ink);text-decoration:none;font-weight:600;font-size:15px}
+nav a.on{background:var(--green);color:#fff}
+nav a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+.view{display:none}.view.on{display:block}
+.lede{color:var(--mute);max-width:72ch;margin:0 0 20px}
+/* the line map */
+.lanes{display:grid;gap:0;position:relative}
+.lane{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr);gap:16px;align-items:start;padding:14px 0;border-top:1px solid var(--line);position:relative}
+.lane:first-child{border-top:0}
+.lane h3{font-size:17px}.lane small{display:block;color:var(--mute);font-size:13.5px;line-height:1.4;margin-top:4px}
+.stops{display:flex;flex-wrap:wrap;gap:10px}
+.stop{display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 14px 8px 10px;border:2px solid var(--line);border-radius:999px;background:var(--bg);color:var(--ink);font:600 15px Inter,sans-serif;cursor:pointer;text-align:left}
+.stop i{width:16px;height:16px;border-radius:50%;border:4px solid var(--c);background:var(--bg);flex:none}
+.stop span{font-weight:400;color:var(--mute);font-size:13px}
+.stop:hover,.stop.on{border-color:var(--c)}
+.stop.on{background:var(--card)}
+@media(max-width:640px){.lane{grid-template-columns:1fr}}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:0;margin-top:8px;counter-reset:s}
+.steps div{padding:14px 16px 14px 0;border-top:6px solid var(--green);margin-right:10px}
+.steps b{display:block;font-family:"Inter Tight",sans-serif;font-size:17px}
+.steps p{margin:4px 0 0;color:var(--mute);font-size:14.5px}
+/* panel */
+.panel{background:var(--card);border-radius:14px;padding:20px;margin-top:18px}
+.panel .meta{color:var(--mute);font-size:14px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 0}
+.chip{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:6px 12px;font:500 14px Inter,sans-serif;cursor:pointer;min-height:36px}
+.chip:hover{border-color:var(--green)}
+code{font:13.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:18px;margin-top:14px}
+.cols h4{margin:0 0 6px;font-size:14px;color:var(--mute);font-weight:600}
+ul.links{list-style:none;padding:0;margin:0}
+ul.links li{padding:6px 0;border-top:1px solid var(--line);font-size:14.5px}
+ul.links button{all:unset;cursor:pointer;font-weight:600;color:var(--ink)}
+ul.links button:hover{text-decoration:underline}
+ul.links span{color:var(--mute)}
+svg.ego{width:100%;height:auto;display:block;margin-top:10px}
+/* health */
+.health{display:grid;gap:12px;margin-top:10px}
+.hrow{display:grid;grid-template-columns:minmax(0,260px) minmax(0,1fr);gap:14px;align-items:center;cursor:pointer;border-radius:10px;padding:6px}
+.hrow:hover{background:var(--card)}
+.hrow b{display:block;font-size:15.5px}.hrow small{color:var(--mute);font-size:13.5px}
+.bar{display:flex;height:30px;border-radius:6px;overflow:hidden;background:var(--na)}
+.bar span{display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden}
+.y{background:var(--yes)}.p{background:var(--part)}.n{background:var(--no)}.x{background:var(--na);color:var(--mute)!important}
+@media(max-width:640px){.hrow{grid-template-columns:1fr}}
+.key{display:flex;flex-wrap:wrap;gap:14px;font-size:14px;color:var(--mute);margin:8px 0 0}
+.key i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.finding{font:700 clamp(22px,3vw,30px)/1.15 "Inter Tight",sans-serif;max-width:30ch;margin:0 0 6px}
+/* routines grid */
+.tools{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0 14px}
+input,select{font:16px Inter,sans-serif;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);min-height:44px}
+input{flex:1 1 220px}
+.grid{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14.5px}
+th{text-align:left;font-weight:600;font-size:12.5px;color:var(--mute);padding:6px 4px;vertical-align:bottom}
+th.c{writing-mode:vertical-rl;transform:rotate(180deg);height:120px;width:30px;text-align:left}
+td{padding:4px;border-top:1px solid var(--line);vertical-align:middle}
+td.name{min-width:200px}
+td.name small{display:block;color:var(--mute);font-size:12.5px}
+td.c{width:30px;text-align:center}
+td.c button{width:24px;height:24px;border-radius:5px;border:0;cursor:pointer;padding:0}
+.note{position:sticky;bottom:0;background:var(--green);color:#fff;border-radius:12px;padding:14px 16px;margin-top:12px;font-size:14.5px;display:none}
+.note.on{display:block}.note code{color:var(--lime)}
+/* gaps */
+.gaps details{border-top:1px solid var(--line);padding:10px 0}
+.gaps summary{cursor:pointer;font-weight:600;font-size:17px;font-family:"Inter Tight",sans-serif;list-style:none;display:flex;justify-content:space-between;gap:10px;min-height:32px;align-items:center}
+.gaps summary span{color:#fff;background:var(--coral);border-radius:999px;font:600 13px Inter;padding:2px 10px}
+.gap{padding:10px 0 10px 14px;border-left:4px solid var(--coral);margin:10px 0}
+.gap b{display:block}.gap p{margin:4px 0 0;color:var(--mute);font-size:14.5px}
+/* what R2 delivered */
+.days{display:flex;align-items:flex-end;gap:6px;height:220px;margin-top:14px;border-bottom:1px solid var(--line)}
+.day{flex:1;display:flex;flex-direction:column-reverse;height:100%;cursor:pointer;border-radius:6px 6px 0 0;overflow:hidden;background:none;border:0;padding:0}
+.day span{display:block;width:100%}
+.day:hover,.day.on{outline:2px solid var(--coral)}
+.dlab{display:flex;gap:6px;font-size:12px;color:var(--mute)}.dlab div{flex:1;text-align:center}
+.themes{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0}
+.themes button{display:flex;gap:8px;align-items:center;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:6px 12px;font:500 14px Inter,sans-serif;cursor:pointer;min-height:36px}
+.themes button i{width:12px;height:12px;border-radius:3px}.themes button b{font-weight:700}
+.themes button.on{border-color:var(--ink);background:var(--card)}
+.prs{list-style:none;padding:0;margin:0;max-height:420px;overflow:auto}
+.prs li{display:grid;grid-template-columns:70px 1fr auto;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:14.5px}
+.prs a{color:var(--ink);font-weight:600}.prs small{color:var(--mute)}
+.scope{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:12px;margin-top:12px}
+.scope div{background:var(--card);border-radius:12px;padding:14px 16px}
+.scope b{display:block;font-family:"Inter Tight",sans-serif;font-size:16.5px}
+.scope em{font-style:normal;font-size:12.5px;font-weight:600;border-radius:999px;padding:2px 9px;color:#fff;background:var(--mute)}
+.scope em.closed{background:var(--yes)}.scope p{margin:6px 0 0;font-size:13.5px;color:var(--mute)}
+.locks{width:100%;margin-top:10px}.locks td{font-size:14px;padding:6px 4px}
+.locks td.k{font-weight:600}.locks td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.down{color:var(--yes);font-weight:700}.up{color:var(--no);font-weight:700}
+.pill{font-size:12px;font-weight:600;border-radius:999px;padding:1px 8px;border:1px solid var(--line);color:var(--mute)}
+.gs{font:600 12px Inter;border-radius:999px;padding:2px 8px;margin-left:8px;vertical-align:2px}
+.gs.new{background:var(--coral);color:#fff}.gs.changed{background:var(--part);color:#fff}.gs.closed{background:var(--yes);color:#fff}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:28px;margin-top:18px}
+.foot{color:var(--mute);font-size:13.5px}
+@media(prefers-reduced-motion:no-preference){.stop,.chip{transition:border-color .15s}}
+</style>
+</head>
+<body>
+<header class="band top"><div class="wrap">
+<h1>How the PyCauset engine fits together</h1>
+<p>Every part of the engine as a stop on one network. A call enters at the top, picks up its decisions from the shared layers in the middle, and runs on the kernels and storage below. Click any stop to see what it does, what it talks to and where to read more.</p>
+<div class="figs" id="figs"></div>
+</div></header>
+<nav><div class="wrap" id="tabs">
+<a href="#r2" data-v="r2">What R2 delivered</a>
+<a href="#overview" data-v="overview">The network</a>
+<a href="#health" data-v="health">Shared layer health</a>
+<a href="#routines" data-v="routines">Every routine</a>
+<a href="#gaps" data-v="gaps">Known gaps</a>
+</div></nav>
+<main>
+<section class="band view" id="v-r2"><div class="wrap">
+<p class="finding" id="r2find"></p>
+<p class="lede" id="r2lede"></p>
+<h2>Pull requests, day by day</h2>
+<p class="lede">Each bar is one day of merges into r2, coloured by what the work was about. Click a day or a theme to list its pull requests.</p>
+<div class="days" id="days"></div><div class="dlab" id="dlab"></div>
+<div class="themes" id="themes"></div>
+<ul class="prs" id="prs"></ul>
+<div class="two">
+<div><h2>The bypass counts</h2>
+<p class="lede">Every count of a place that still goes around a shared layer, as the checks measure it. A count can only go down (a ratchet) or is held by a compiler key. The line shows each day since the map; green means it went down.</p>
+<table class="locks" id="locks"></table></div>
+<div><h2>Known gaps that moved</h2>
+<p class="lede">The map's known gaps, compared with the map of the first day.</p>
+<div class="gaps" id="gapmoves"></div></div>
+</div>
+<h2 style="margin-top:28px">The R2 plan, group by group</h2>
+<p class="lede">The scope of R2 (R2.md, section 0) as its board issues, with how many pull requests named each one.</p>
+<div class="scope" id="scope"></div>
+<p class="foot" id="built"></p>
+</div></section>
+<section class="band view" id="v-overview"><div class="wrap">
+<h2>The network</h2>
+<p class="lede">Read it top to bottom: that is the order a call travels. The number on each stop is how many parts live there. The middle band, the shared layers, is where one decision is made once for every operation; a routine that makes that decision itself is a gap.</p>
+<div class="lanes" id="lanes"></div>
+<div class="panel" id="panel"><p class="meta">Pick a stop above, or a part below it, to see its details here.</p></div>
+<h2 style="margin-top:36px">A call, in six steps</h2>
+<div class="steps" id="steps"></div>
+</div></section>
+
+<section class="band view" id="v-health"><div class="wrap">
+<p class="finding" id="finding"></p>
+<p class="lede">For each decision the shared layers are meant to own, how many of the engine's routines leave it to the shared layer (green), use it only in part (amber) or decide it themselves (coral). Grey is a question that does not arise for that routine. Click a row to list the routines that are amber or coral.</p>
+<div class="key"><span><i class="y"></i>uses the shared layer</span><span><i class="p"></i>in part</span><span><i class="n"></i>decides it itself</span><span><i class="x"></i>does not apply</span></div>
+<div class="health" id="health"></div>
+</div></section>
+
+<section class="band view" id="v-routines"><div class="wrap">
+<h2>Every routine against every shared layer</h2>
+<p class="lede">One row per routine the surveys traced through the code. Click a square to read why it is amber or coral, with the file and line.</p>
+<div class="tools">
+<input id="q" type="search" placeholder="Search routines, e.g. solve, sum, links" aria-label="Search routines">
+<select id="grp" aria-label="Group"></select>
+<select id="col" aria-label="Show"><option value="">All rows</option></select>
+</div>
+<div class="key"><span><i class="y"></i>yes</span><span><i class="p"></i>part</span><span><i class="n"></i>no</span><span><i class="x"></i>n/a</span></div>
+<div class="grid"><table id="rt"></table></div>
+<div class="note" id="note"></div>
+</div></section>
+
+<section class="band view" id="v-gaps"><div class="wrap">
+<h2>Known gaps, by shared layer</h2>
+<p class="lede">Where the code and a shared layer's promise differ. Each one is a routine to move onto the shared piece. The same list, with every file and line, is section 9 of the engine map in the repository.</p>
+<div class="tools"><input id="gq" type="search" placeholder="Filter gaps, e.g. plan, write, NumPy" aria-label="Filter gaps"></div>
+<div class="gaps" id="gaplist"></div>
+</div></section>
+</main>
+<footer class="band foot"><div class="wrap">Built from nine surveys of the code on the r2 branch (24 December 2026) and the engine map, <code>documentation/internals/Architecture.md</code> and its chapters, which hold the same facts for agents.</div></footer>
+
+<script>
+{
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $=id=>document.getElementById(id);
+const LANES=[
+ {k:'Your code',plain:'What a physicist types: pc.matrix, A @ B, pc.solve, a CausalSet.',g:['python']},
+ {k:'Bindings',plain:'The bridge from Python into C++: arguments, NumPy arrays in and out.',g:['bindings']},
+ {k:'Entry functions',plain:'One front door per operation: it asks the shared layers, then calls a kernel.',g:['entry']},
+ {k:'Shared layers',plain:'Each decision made once, for every operation.',g:['dtype','operator','plan','reads','writes','eval','threads']},
+ {k:'Kernels',plain:'The loops and library calls that do the arithmetic.',g:['kernels','ooc','order']},
+ {k:'Objects and storage',plain:'The matrix classes, their bytes in RAM or on disk, saved files, libraries.',g:['objects','persistence','libs']},
+ {k:'Checks',plain:'Tests and CI gates that hold the layers in place.',g:['verify','tools']}
+];
+const G={python:['Python package','#2b6cb0','The public functions and the CausalSet class.'],bindings:['Bindings','#6b46c1','The pybind11 module that exposes the engine to Python.'],entry:['Entry functions','#00463c','One function per operation that decides the result and calls the work.'],
+ dtype:['Dtype layer','#c05621','Decides the number type of every result (int8, float64, complex ...).'],operator:['Operator layer','#2f855a','Decides the result shape (dense, triangular, symmetric ...) and runs one loop per kind of operation.'],
+ plan:['Memory plan','#b83280','Decides, before any work, what stays in RAM, what goes to disk and how much memory the call may use.'],reads:['Reads','#2c7a7b','Brings an operand from disk or RAM, in the right order, at disk speed.'],
+ writes:['Writes','#9b2c2c','Writes a result once, through the mapping or with explicit writes past RAM.'],eval:['Lazy and cached values','#975a16','Defers results that are cheaper to keep as a recipe, and remembers whole-matrix answers.'],
+ threads:['Threads and progress','#4a5568','The thread pool, Ctrl-C, the progress line, pooled scratch memory.'],kernels:['CPU kernels','#285e61','BLAS and LAPACK calls, matrix-vector products, bit counting.'],ooc:['Out of core','#702459','Algorithms for matrices bigger than RAM: tiled products, slab LU.'],
+ order:['Order layer','#276749','How a causal set holds its order (points, bits, edges) and answers questions about it.'],objects:['Matrix classes','#2a4365','One class per structure, for every dtype; views and copy-on-write.'],persistence:['Saving and loading','#744210','The .pycauset file format and save, load, pickle.'],
+ libs:['Libraries','#4a5568','OpenBLAS, LAPACK, Eigen, Spectra.'],verify:['Tests','#22543d','The atlas against NumPy, the read gate, the engine suites.'],tools:['Gates and tools','#553c9a','CI checks that fail when a rule is broken.']};
+const COLS=[['dtype','Result type from the shared rules'],['class','Result structure from the shared rules'],['reads','Reads through the shared reader'],['plan','Makes a memory plan first'],['sizes','Takes its pass sizes from the plan'],['writes','Writes through the shared writer'],['scratch','Uses pooled scratch memory'],['progress','Ctrl-C and progress work'],['lazy','Lazy or cached where it pays']];
+const RG={elementwise:'Element-wise',reduce:'Reductions',scan:'Scans',shape:'Shapes and indexing',product:'Products',solver:'Solvers',factorization:'Factorizations',eigen:'Eigenvalues',norm:'Norms',matfunc:'Matrix functions',order:'Causal sets',io:'Files and NumPy',other:'Other'};
+const STEPS=[['You call it','A + B, pc.solve(A, b), c.links(). Python checks the arguments and turns NumPy arrays into engine objects.'],['The bridge','The binding hands the call to C++ and, for big calls, watches for Ctrl-C and draws the progress line.'],['Decide the result','The dtype layer picks the number type, the operator layer the structure (a triangle stays a triangle).'],['Plan the memory','The memory plan decides, before any work, what fits in RAM and what goes to disk, or refuses with the numbers.'],['Do the work','A family loop or a kernel reads the operands through the shared reader and runs BLAS, exact integer or bit code.'],['Hand back','The result is written once through the shared writer and comes back as the Python object of its class.']];
+let D,byId,out={},inn={},cur=null;
+function cls(v){return v==='yes'?'y':v==='part'?'p':v==='no'?'n':'x'}
+function figs(){$('figs').innerHTML=[[D.components.length,'parts of the engine'],[D.edges.length,'connections between them'],[D.routines.length,'routines traced'],[D.gaps.filter(g=>g.s!=='closed').length,'known gaps'],[(D.prs||[]).filter(p=>p.d>=D.built.since).length,'PRs merged since the map']].map(([n,l])=>`<div><b>${n}</b>${l}</div>`).join('')}
+function lanes(){
+ const cnt={};D.components.forEach(c=>cnt[c.group]=(cnt[c.group]||0)+1);
+ $('lanes').innerHTML=LANES.map(L=>`<div class="lane"><div><h3>${esc(L.k)}</h3><small>${esc(L.plain)}</small></div><div class="stops">${L.g.filter(g=>cnt[g]).map(g=>`<button class="stop" data-g="${g}" style="--c:${G[g][1]}"><i></i>${esc(G[g][0])} <span>${cnt[g]}</span></button>`).join('')}</div></div>`).join('');
+ $('steps').innerHTML=STEPS.map(([b,p])=>`<div><b>${esc(b)}</b><p>${esc(p)}</p></div>`).join('');
+}
+function showGroup(g){
+ document.querySelectorAll('.stop').forEach(b=>b.classList.toggle('on',b.dataset.g===g));
+ const cs=D.components.filter(c=>c.group===g).sort((a,b)=>(inn[b.id]||[]).length+(out[b.id]||[]).length-(inn[a.id]||[]).length-(out[a.id]||[]).length);
+ $('panel').innerHTML=`<h3 style="color:${G[g][1]}">${esc(G[g][0])}</h3><p>${esc(G[g][2])}</p><p class="meta">${cs.length} parts, most connected first:</p><div class="chips">${cs.map(c=>`<button class="chip" data-id="${esc(c.id)}">${esc(c.name)}</button>`).join('')}</div>`;
+}
+function ego(c){
+ const I=(inn[c.id]||[]).slice(0,10),O=(out[c.id]||[]).slice(0,10),n=Math.max(I.length,O.length,1),h=Math.max(150,n*30+40),W=880;
+ const col=x=>G[(byId[x]||{}).group]?.[1]||'#888';
+ const node=(x,y,id,anchor)=>`<g class="eg" data-id="${esc(id)}" style="cursor:pointer"><circle cx="${x}" cy="${y}" r="6" fill="${col(id)}"/><text x="${anchor==='end'?x-12:x+12}" y="${y+4}" font-size="13" text-anchor="${anchor}" fill="currentColor">${esc((byId[id]||{name:id}).name.slice(0,34))}</text></g>`;
+ const ys=(k,arr)=>arr.map((_,i)=>34+(h-54)*(arr.length<2?0.5:i/(arr.length-1)));
+ const yi=ys(0,I),yo=ys(0,O),cy=h/2;
+ let s=`<svg class="ego" viewBox="0 0 ${W} ${h}" role="img" aria-label="Connections of ${esc(c.name)}">`;
+ I.forEach((e,i)=>s+=`<path d="M300 ${yi[i]} C 380 ${yi[i]}, 360 ${cy}, ${W/2-60} ${cy}" stroke="var(--line)" stroke-width="2" fill="none"/>`);
+ O.forEach((e,i)=>s+=`<path d="M${W/2+60} ${cy} C 540 ${cy}, 520 ${yo[i]}, 600 ${yo[i]}" stroke="var(--line)" stroke-width="2" fill="none"/>`);
+ I.forEach((e,i)=>s+=node(300,yi[i],e[0],'end'));O.forEach((e,i)=>s+=node(600,yo[i],e[1],'start'));
+ s+=`<rect x="${W/2-60}" y="${cy-18}" width="120" height="36" rx="18" fill="${col(c.id)}"/><text x="${W/2}" y="${cy+5}" text-anchor="middle" font-size="13" font-weight="600" fill="#fff">${esc(c.name.slice(0,16))}</text>`;
+ s+=`<text x="300" y="14" font-size="12" text-anchor="end" fill="var(--mute)">${I.length?'used by':''}</text><text x="600" y="14" font-size="12" fill="var(--mute)">${O.length?'uses':''}</text></svg>`;
+ return s;
+}
+function showComp(id,quiet){
+ const c=byId[id];if(!c)return;cur=id;
+ if(!document.querySelector('.stop.on')||document.querySelector('.stop.on').dataset.g!==c.group)document.querySelectorAll('.stop').forEach(b=>b.classList.toggle('on',b.dataset.g===c.group));
+ const li=(arr,side)=>arr.length?`<ul class="links">${arr.map(e=>{const o=byId[side?e[1]:e[0]];return `<li><button data-id="${esc(o.id)}">${esc(o.name)}</button> <span>${esc(e[2])}${e[3]?': '+esc(e[3]):''}</span></li>`}).join('')}</ul>`:'<p class="meta">none recorded</p>';
+ const g=G[c.group]||['','#888',''];
+ $('panel').innerHTML=`<p class="meta" style="color:${g[1]};font-weight:600">${esc(g[0])}</p><h3 style="font-size:24px">${esc(c.name)}</h3>
+ <p>${esc(c.plain)}</p>${c.owns?`<p class="meta"><b>Decides:</b> ${esc(c.owns)}</p>`:''}
+ ${ego(c)}
+ <div class="cols"><div><h4>Used by (${(inn[id]||[]).length})</h4>${li(inn[id]||[],0)}</div><div><h4>Uses (${(out[id]||[]).length})</h4>${li(out[id]||[],1)}</div>
+ <div><h4>Files</h4>${(c.files||[]).map(f=>`<code>${esc(f)}</code>`).join('<br>')||'<p class="meta">none</p>'}
+ ${(c.entry_points||[]).length?`<h4 style="margin-top:12px">Entry points</h4><code>${(c.entry_points||[]).slice(0,14).map(esc).join(', ')}</code>`:''}
+ <h4 style="margin-top:12px">Read more</h4>${[c.doc,...(c.read||[])].filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i).map(d=>`<code>${esc(d)}</code>`).join('<br>')||'<p class="meta">the engine map</p>'}</div></div>`;
+ if(!quiet)$('panel').scrollIntoView({block:'nearest'});
+}
+function health(){
+ const rows=COLS.map(([k,l])=>{const t={yes:0,part:0,no:0,na:0};D.routines.forEach(r=>{const v=r.c[k];t[v==='yes'?'yes':v==='part'?'part':v==='no'?'no':'na']++});return [k,l,t]});
+ const s=rows.find(r=>r[0]==='sizes')[2],p=rows.find(r=>r[0]==='plan')[2];
+ $('finding').textContent=`${p.yes+p.part} routines make a memory plan, but only ${s.yes} take their pass sizes from it.`;
+ $('health').innerHTML=rows.map(([k,l,t])=>{const T=D.routines.length,w=x=>(100*x/T).toFixed(1);const app=t.yes+t.part+t.no;
+  return `<div class="hrow" data-k="${k}" tabindex="0" role="button"><div><b>${esc(l)}</b><small>${app? Math.round(100*t.yes/app):0}% of the routines it applies to</small></div><div class="bar">${[['y',t.yes],['p',t.part],['n',t.no],['x',t.na]].map(([c,v])=>v?`<span class="${c}" style="width:${w(v)}%">${v}</span>`:'').join('')}</div></div>`}).join('');
+}
+function routines(){
+ const gs=[...new Set(D.routines.map(r=>r.g))];
+ $('grp').innerHTML='<option value="">All groups</option>'+gs.map(g=>`<option value="${esc(g)}">${esc(RG[g]||g)}</option>`).join('');
+ $('col').innerHTML='<option value="">All rows</option>'+COLS.map(([k,l])=>`<option value="${k}">Amber or coral in: ${esc(l.toLowerCase())}</option>`).join('');
+ drawR();
+}
+function drawR(){
+ const q=$('q').value.toLowerCase(),g=$('grp').value,k=$('col').value;
+ const rs=D.routines.filter(r=>(!g||r.g===g)&&(!k||r.c[k]==='part'||r.c[k]==='no')&&(!q||(r.n+' '+r.e).toLowerCase().includes(q)));
+ $('rt').innerHTML=`<thead><tr><th>Routine (${rs.length})</th>${COLS.map(([c,l])=>`<th class="c" title="${esc(l)}">${esc(l)}</th>`).join('')}</tr></thead><tbody>${rs.map(r=>{const i=D.routines.indexOf(r);return `<tr><td class="name">${esc(r.n)}<small>${esc(r.e)}</small></td>${COLS.map(([c])=>`<td class="c"><button class="${cls(r.c[c])}" data-r="${i}" data-c="${c}" aria-label="${esc(r.n)}: ${esc(c)} ${esc(r.c[c]||'n/a')}"></button></td>`).join('')}</tr>`}).join('')}</tbody>`;
+}
+function note(i,c){
+ const r=D.routines[i],l=COLS.find(x=>x[0]===c)[1],v=r.c[c]||'n/a',t=r.t[c];
+ $('note').innerHTML=`<b>${esc(r.n)}</b>, ${esc(l.toLowerCase())}: <b>${esc(v)}</b>${t?`<br>${esc(t)}`:''}<br><code>${esc(r.e)}</code>`;$('note').classList.add('on');
+}
+function gaps(){
+ const q=$('gq').value.toLowerCase(),by={};
+ D.gaps.filter(x=>x.s!=='closed').filter(x=>!q||(x.l+x.h+x.b).toLowerCase().includes(q)).forEach(x=>(by[x.l]=by[x.l]||[]).push(x));
+ $('gaplist').innerHTML=Object.entries(by).map(([l,xs])=>`<details ${q?'open':''}><summary>${esc(l)} <span>${xs.length}</span></summary>${xs.map(x=>`<div class="gap"><b>${esc(x.h)}${x.s&&x.s!=='same'?`<span class="gs ${x.s}">${x.s==='new'?'new':'narrowed'} since the map</span>`:''}</b><p>${esc(x.b.replace(/`/g,''))}</p></div>`).join('')}</details>`).join('')||'<p class="meta">No gap matches.</p>';
+}
+const TH={'Memory and disk':'#b83280','Shared layers':'#2f855a','Measurements':'#4a5568','NumPy functions':'#2b6cb0','Causal sets':'#276749','Linear algebra':'#c05621','Windows and long runs':'#6b46c1','Docs and process':'#975a16','CI and tests':'#2c7a7b','Fixes and other':'#a0aec0'};
+let sel={day:'',th:''};
+const DN=d=>new Date(d+'T12:00:00').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'});
+function spark(h){const v=h.map((x,i)=>[i,x]).filter(p=>p[1]!=null);if(v.length<2)return '';const mx=Math.max(...v.map(p=>p[1])),mn=Math.min(...v.map(p=>p[1])),W=90,H=22,sx=i=>4+i*(W-8)/(h.length-1),sy=x=>mx===mn?H/2:3+(H-6)*(mx-x)/(mx-mn);
+ return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true"><polyline fill="none" stroke="currentColor" stroke-width="2" points="${v.map(p=>sx(p[0])+','+sy(p[1])).join(' ')}"/></svg>`}
+function r2(){
+ const P=D.prs||[],since=D.built.since,recent=P.filter(p=>p.d>=since);
+ const G2=D.gaps.reduce((a,g)=>(a[g.s]=(a[g.s]||0)+1,a),{});
+ $('r2find').textContent=`${recent.length} pull requests merged into r2 since the map was drawn on ${DN(since)}.`;
+ const C=D.trend.counts,down=Object.values(C).filter(c=>{const f=c.hist.find(x=>x!=null);return f!=null&&c.now<f}),gone=down.reduce((a,c)=>a+c.hist.find(x=>x!=null)-c.now,0);
+ $('r2lede').textContent=`${down.length} bypass counts went down, a drop of ${gone} in all; ${G2.closed||0} known gaps closed, ${G2.changed||0} narrowed or rewritten, ${G2.new||0} new. ${(D.scope_state||{})[74]==='closed'?'The layers group (A) is closed; the others are open.':''}`;
+ const days=[...new Set(recent.map(p=>p.d))].sort(),mx=Math.max(...days.map(d=>recent.filter(p=>p.d===d).length));
+ $('days').innerHTML=days.map(d=>{const ps=recent.filter(p=>p.d===d);return `<button class="day${sel.day===d?' on':''}" data-day="${d}" style="height:${100*ps.length/mx}%" aria-label="${DN(d)}: ${ps.length} pull requests">${Object.keys(TH).map(t=>{const n=ps.filter(p=>p.th===t).length;return n?`<span style="height:${100*n/ps.length}%;background:${TH[t]}" title="${esc(t)}: ${n}"></span>`:''}).join('')}</button>`}).join('');
+ $('dlab').innerHTML=days.map(d=>`<div>${esc(DN(d))}<br><b>${recent.filter(p=>p.d===d).length}</b></div>`).join('');
+ $('themes').innerHTML=Object.keys(TH).map(t=>[t,recent.filter(p=>p.th===t).length]).filter(x=>x[1]).sort((a,b)=>b[1]-a[1]).map(([t,n])=>`<button data-th="${esc(t)}" class="${sel.th===t?'on':''}"><i style="background:${TH[t]}"></i>${esc(t)} <b>${n}</b></button>`).join('');
+ const ls=recent.filter(p=>(!sel.day||p.d===sel.day)&&(!sel.th||p.th===sel.th)).sort((a,b)=>b.n-a.n);
+ $('prs').innerHTML=(sel.day||sel.th?`<li><small></small><small>${ls.length} pull requests${sel.day?' on '+esc(DN(sel.day)):''}${sel.th?' about '+esc(sel.th.toLowerCase()):''}</small><small></small></li>`:'')+ls.slice(0,300).map(p=>`<li><a href="https://github.com/BrorH/pycauset/pull/${p.n}" target="_blank" rel="noopener">#${p.n}</a><span>${esc(p.t)}</span><small>${esc(DN(p.d))}</small></li>`).join('');
+ const byK={};for(const[layer,ls2]of Object.entries(D.locks))ls2.forEach(l=>l.counts.forEach(k=>{const c=C[k];if(!c||(!c.now&&!c.hist.some(x=>x)))return;(byK[k]=byK[k]||{c,l,layers:new Set()}).layers.add(layer)}));
+ const rowsA=Object.values(byK).map(o=>{const f=o.c.hist.find(x=>x!=null);return Object.assign(o,{f,d:f==null?0:o.c.now-f})}).sort((x,y)=>x.d-y.d||y.c.now-x.c.now);
+ const tr=o=>`<tr><td class="k">${esc([...o.layers].join(', '))}<br><small class="pill">${esc(o.l.how)}</small></td><td>${esc(o.l.bypass.split(':')[0].slice(0,110))}<br><small style="color:var(--mute)">${esc(o.c.name)}</small></td><td class="num">${o.f??''} → <b>${o.c.now}</b><br>${o.d<0?`<span class="down">${o.d}</span>`:o.d>0?`<span class="up">+${o.d}</span>`:''}</td><td class="${o.d<0?'down':o.d>0?'up':''}">${spark(o.c.hist.concat([o.c.now]))}</td></tr>`;
+ const moved=rowsA.filter(o=>o.d),still=rowsA.filter(o=>!o.d);
+ let rows=moved.map(tr).join('')+`<tr><td colspan="4"><details><summary style="cursor:pointer;font-weight:600">${still.length} counts did not move</summary><table class="locks">${still.map(tr).join('')}</table></details></td></tr>`;
+ $('locks').innerHTML=rows;
+ const lab={closed:'Closed',changed:'Narrowed or rewritten',new:'New'};
+ $('gapmoves').innerHTML=['closed','new','changed'].map(st=>{const xs=D.gaps.filter(g=>g.s===st);return xs.length?`<details ${st!=='changed'?'open':''}><summary>${lab[st]} <span>${xs.length}</span></summary>${xs.map(x=>`<div class="gap"><b>${esc(x.h)}<span class="gs ${st}">${esc(x.l)}</span></b><p>${esc(x.b.replace(/`/g,''))}</p></div>`).join('')}</details>`:''}).join('');
+ $('scope').innerHTML=Object.entries(D.scope).map(([n,name])=>{const ps=P.filter(p=>(p.p||[]).includes(+n)).sort((a,b)=>b.n-a.n),st=(D.scope_state||{})[n]||'';return `<div><b>${esc(name)}</b><em class="${esc(st)}">${esc(st||'?')}</em> <small style="color:var(--mute)">#${n} · ${ps.length} PRs</small>${ps.slice(0,3).map(p=>`<p><a href="https://github.com/BrorH/pycauset/pull/${p.n}" target="_blank" rel="noopener" style="color:inherit">#${p.n}</a> ${esc(p.t)}</p>`).join('')||'<p>No pull request names it yet.</p>'}</div>`}).join('');
+ $('built').textContent=`Built from r2 at ${D.built.commit} on ${D.built.date} by tools/explorer/build.py.`;
+}
+function route(){
+ const v=(location.hash||'#r2').slice(1),ok=['r2','overview','health','routines','gaps'].includes(v)?v:'r2';
+ document.querySelectorAll('.view').forEach(e=>e.classList.toggle('on',e.id==='v-'+ok));
+ document.querySelectorAll('#tabs a').forEach(a=>a.classList.toggle('on',a.dataset.v===ok));
+}
+document.addEventListener('click',e=>{
+ const dy=e.target.closest('.day');if(dy){sel.day=sel.day===dy.dataset.day?'':dy.dataset.day;r2();return}
+ const tb=e.target.closest('[data-th]');if(tb){sel.th=sel.th===tb.dataset.th?'':tb.dataset.th;r2();return}
+ const s=e.target.closest('.stop');if(s){showGroup(s.dataset.g);return}
+ const c=e.target.closest('[data-id]');if(c){if(location.hash!=='#overview'&&location.hash)location.hash='overview';showComp(c.dataset.id);return}
+ const b=e.target.closest('td.c button');if(b){note(+b.dataset.r,b.dataset.c);return}
+ const h=e.target.closest('.hrow');if(h){$('col').value=h.dataset.k;$('grp').value='';$('q').value='';drawR();location.hash='routines'}
+});
+document.addEventListener('keydown',e=>{const h=e.target.closest&&e.target.closest('.hrow');if(h&&(e.key==='Enter'||e.key===' ')){e.preventDefault();h.click()}});
+['q','grp','col'].forEach(i=>$(i).addEventListener('input',drawR));
+$('gq').addEventListener('input',gaps);
+addEventListener('hashchange',route);
+route();
+fetch('data.json').then(r=>r.json()).then(d=>{
+ D=d;byId=Object.fromEntries(D.components.map(c=>[c.id,c]));
+ D.edges.forEach(e=>{(out[e[0]]=out[e[0]]||[]).push(e);(inn[e[1]]=inn[e[1]]||[]).push(e)});
+ D.gaps=D.gaps.filter(g=>g.s!=='closed').concat(D.gaps.filter(g=>g.s==='closed'));figs();lanes();health();routines();gaps();r2();showComp('core-plan',1);
+}).catch(err=>{$('panel').textContent='The data did not load: '+err});
+}
+</script>
+</body>
+</html>
