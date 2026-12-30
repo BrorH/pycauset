@@ -1,0 +1,2203 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "79f1031bba43cf46e97cf010329f0c1347fa3dc0",
+  "time": "2026-12-30T11:45:09+01:00",
+  "author_time": "2026-12-30T11:45:09+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-8mhq42",
+  "subject": "PC runs of 30 December: PR 1105's final code against r2, narrow columns, triangles and the 430-case sweep"
+ },
+ "benchmarks": [
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "cumsum rows SymmetricMatrix int8:8000[op=cumsum rows SymmetricMatrix int8:8000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::cumsum rows SymmetricMatrix int8:8000[op=cumsum rows SymmetricMatrix int8:8000]",
+   "params": {
+    "op": "cumsum rows SymmetricMatrix int8:8000"
+   },
+   "param": "cumsum rows SymmetricMatrix int8:8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2248867840,
+    "numpy": true,
+    "digest": "54de6b0641b11936",
+    "numpy_seconds": 0.22232719999919937
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.07835250000061933,
+    "max": 0.07903480000095442,
+    "mean": 0.07867970000067241,
+    "stddev": 0.0003420045761739115,
+    "rounds": 3,
+    "median": 0.07865180000044347,
+    "iqr": 0.00034115000016754493,
+    "q1": 0.0785021500005314,
+    "q3": 0.07884330000069895,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.07835250000061933,
+    "hd15iqr": 0.07903480000095442,
+    "ops": 12.709758679703326,
+    "total": 0.23603910000201722,
+    "iterations": 1,
+    "data": [
+     0.07865180000044347,
+     0.07835250000061933,
+     0.07903480000095442
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "max rows SymmetricMatrix int8:8000[op=max rows SymmetricMatrix int8:8000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::max rows SymmetricMatrix int8:8000[op=max rows SymmetricMatrix int8:8000]",
+   "params": {
+    "op": "max rows SymmetricMatrix int8:8000"
+   },
+   "param": "max rows SymmetricMatrix int8:8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 4814012416,
+    "numpy": true,
+    "digest": "a5d80e162a253c4a",
+    "numpy_seconds": 0.003783800000746851
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00601239999923564,
+    "max": 0.006115899999713292,
+    "mean": 0.006050833332968371,
+    "stddev": 5.6657420919259574e-05,
+    "rounds": 3,
+    "median": 0.006024199999956181,
+    "iqr": 5.175000023882603e-05,
+    "q1": 0.006018299999595911,
+    "q3": 0.006070049999834737,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.00601239999923564,
+    "hd15iqr": 0.006115899999713292,
+    "ops": 165.26649222867087,
+    "total": 0.018152499998905114,
+    "iterations": 1,
+    "data": [
+     0.00601239999923564,
+     0.006115899999713292,
+     0.006024199999956181
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "cumsum rows SymmetricMatrix int8:12000[op=cumsum rows SymmetricMatrix int8:12000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::cumsum rows SymmetricMatrix int8:12000[op=cumsum rows SymmetricMatrix int8:12000]",
+   "params": {
+    "op": "cumsum rows SymmetricMatrix int8:12000"
+   },
+   "param": "cumsum rows SymmetricMatrix int8:12000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 3935645696,
+    "numpy": true,
+    "digest": "a99f49b5d6e82147",
+    "numpy_seconds": 0.5075002999983553
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.17750339999838616,
+    "max": 0.19336699999985285,
+    "mean": 0.18600599999930031,
+    "stddev": 0.007993177664249227,
+    "rounds": 3,
+    "median": 0.1871475999996619,
+    "iqr": 0.007931800000733347,
+    "q1": 0.18232549999902403,
+    "q3": 0.19025729999975738,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.17750339999838616,
+    "hd15iqr": 0.19336699999985285,
+    "ops": 5.376170661181691,
+    "total": 0.5580179999979009,
+    "iterations": 1,
+    "data": [
+     0.17750339999838616,
+     0.19336699999985285,
+     0.1871475999996619
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "max rows SymmetricMatrix int8:12000[op=max rows SymmetricMatrix int8:12000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::max rows SymmetricMatrix int8:12000[op=max rows SymmetricMatrix int8:12000]",
+   "params": {
+    "op": "max rows SymmetricMatrix int8:12000"
+   },
+   "param": "max rows SymmetricMatrix int8:12000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 9559359488,
+    "numpy": true,
+    "digest": "a87b8f88d46f9256",
+    "numpy_seconds": 0.016633299999739393
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.012526299999080948,
+    "max": 0.013280000001032022,
+    "mean": 0.012784300000324341,
+    "stddev": 0.00042940876859264774,
+    "rounds": 3,
+    "median": 0.012546600000860053,
+    "iqr": 0.0003768500009755371,
+    "q1": 0.0125364499999705,
+    "q3": 0.012913300000946037,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.012526299999080948,
+    "hd15iqr": 0.013280000001032022,
+    "ops": 78.22094287326092,
+    "total": 0.03835290000097302,
+    "iterations": 1,
+    "data": [
+     0.013280000001032022,
+     0.012526299999080948,
+     0.012546600000860053
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "cumsum rows SymmetricMatrix int16:8000[op=cumsum rows SymmetricMatrix int16:8000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::cumsum rows SymmetricMatrix int16:8000[op=cumsum rows SymmetricMatrix int16:8000]",
+   "params": {
+    "op": "cumsum rows SymmetricMatrix int16:8000"
+   },
+   "param": "cumsum rows SymmetricMatrix int16:8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2454790144,
+    "numpy": true,
+    "digest": "9e8b419464bc53b1",
+    "numpy_seconds": 0.22312260000035167
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.08056480000050215,
+    "max": 0.08520119999957387,
+    "mean": 0.08273003333306406,
+    "stddev": 0.002333291160884865,
+    "rounds": 3,
+    "median": 0.08242409999911615,
+    "iqr": 0.0023181999995358638,
+    "q1": 0.08149444999980915,
+    "q3": 0.08381264999934501,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.08056480000050215,
+    "hd15iqr": 0.08520119999957387,
+    "ops": 12.087508728227938,
+    "total": 0.24819009999919217,
+    "iterations": 1,
+    "data": [
+     0.08520119999957387,
+     0.08056480000050215,
+     0.08242409999911615
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "max rows SymmetricMatrix int16:8000[op=max rows SymmetricMatrix int16:8000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::max rows SymmetricMatrix int16:8000[op=max rows SymmetricMatrix int16:8000]",
+   "params": {
+    "op": "max rows SymmetricMatrix int16:8000"
+   },
+   "param": "max rows SymmetricMatrix int16:8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 5019836416,
+    "numpy": true,
+    "digest": "1e3fe23a6d89b859",
+    "numpy_seconds": 0.005611900000076275
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.007303500000489294,
+    "max": 0.007832500001313747,
+    "mean": 0.007521466667337033,
+    "stddev": 0.0002765073301305763,
+    "rounds": 3,
+    "median": 0.0074284000002080575,
+    "iqr": 0.00026450000041222665,
+    "q1": 0.0073659500003486755,
+    "q3": 0.007630450000760902,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.007303500000489294,
+    "hd15iqr": 0.007832500001313747,
+    "ops": 132.95279288315305,
+    "total": 0.022564400002011098,
+    "iterations": 1,
+    "data": [
+     0.007303500000489294,
+     0.007832500001313747,
+     0.0074284000002080575
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "cumsum rows SymmetricMatrix int16:12000[op=cumsum rows SymmetricMatrix int16:12000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::cumsum rows SymmetricMatrix int16:12000[op=cumsum rows SymmetricMatrix int16:12000]",
+   "params": {
+    "op": "cumsum rows SymmetricMatrix int16:12000"
+   },
+   "param": "cumsum rows SymmetricMatrix int16:12000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 4481675264,
+    "numpy": true,
+    "digest": "738ac0275e268931",
+    "numpy_seconds": 0.5057301999986521
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.19396499999857042,
+    "max": 0.19816360000004352,
+    "mean": 0.19550563333238338,
+    "stddev": 0.00231157648095125,
+    "rounds": 3,
+    "median": 0.19438829999853624,
+    "iqr": 0.002099300000736548,
+    "q1": 0.19417664999855333,
+    "q3": 0.19627594999928988,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.19396499999857042,
+    "hd15iqr": 0.19816360000004352,
+    "ops": 5.114942127012157,
+    "total": 0.5865168999971502,
+    "iterations": 1,
+    "data": [
+     0.19396499999857042,
+     0.19438829999853624,
+     0.19816360000004352
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "max rows SymmetricMatrix int16:12000[op=max rows SymmetricMatrix int16:12000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::max rows SymmetricMatrix int16:12000[op=max rows SymmetricMatrix int16:12000]",
+   "params": {
+    "op": "max rows SymmetricMatrix int16:12000"
+   },
+   "param": "max rows SymmetricMatrix int16:12000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 10058207232,
+    "numpy": true,
+    "digest": "de534a44e7bcc8ed",
+    "numpy_seconds": 0.013251700000182609
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.016892300000108662,
+    "max": 0.01751710000098683,
+    "mean": 0.01718563333391406,
+    "stddev": 0.00031414069078026147,
+    "rounds": 3,
+    "median": 0.017147500000646687,
+    "iqr": 0.00031240000043908367,
+    "q1": 0.017019900000377675,
+    "q3": 0.017332300000816758,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.016892300000108662,
+    "hd15iqr": 0.01751710000098683,
+    "ops": 58.188137764268724,
+    "total": 0.05155690000174218,
+    "iterations": 1,
+    "data": [
+     0.01751710000098683,
+     0.017147500000646687,
+     0.016892300000108662
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "cumsum rows SymmetricMatrix int32:8000[op=cumsum rows SymmetricMatrix int32:8000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::cumsum rows SymmetricMatrix int32:8000[op=cumsum rows SymmetricMatrix int32:8000]",
+   "params": {
+    "op": "cumsum rows SymmetricMatrix int32:8000"
+   },
+   "param": "cumsum rows SymmetricMatrix int32:8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2884898816,
+    "numpy": true,
+    "digest": "fcde15919d4172be",
+    "numpy_seconds": 0.21807500000068103
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.09598360000018147,
+    "max": 0.09712050000052841,
+    "mean": 0.0967047333336571,
+    "stddev": 0.0006269545465996735,
+    "rounds": 3,
+    "median": 0.09701010000026145,
+    "iqr": 0.0005684500001734705,
+    "q1": 0.09649685000022146,
+    "q3": 0.09706530000039493,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.09598360000018147,
+    "hd15iqr": 0.09712050000052841,
+    "ops": 10.340755467984524,
+    "total": 0.2901142000009713,
+    "iterations": 1,
+    "data": [
+     0.09712050000052841,
+     0.09701010000026145,
+     0.09598360000018147
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "max rows SymmetricMatrix int32:8000[op=max rows SymmetricMatrix int32:8000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::max rows SymmetricMatrix int32:8000[op=max rows SymmetricMatrix int32:8000]",
+   "params": {
+    "op": "max rows SymmetricMatrix int32:8000"
+   },
+   "param": "max rows SymmetricMatrix int32:8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 5449973760,
+    "numpy": true,
+    "digest": "343631b0447a2b6a",
+    "numpy_seconds": 0.01035290000072564
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.01295850000133214,
+    "max": 0.016627899998638895,
+    "mean": 0.014271066666575885,
+    "stddev": 0.0020454812975510346,
+    "rounds": 3,
+    "median": 0.013226799999756622,
+    "iqr": 0.0018346999986533774,
+    "q1": 0.013092650000544381,
+    "q3": 0.014927349999197759,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.01295850000133214,
+    "hd15iqr": 0.016627899998638895,
+    "ops": 70.07184700090355,
+    "total": 0.04281319999972766,
+    "iterations": 1,
+    "data": [
+     0.013226799999756622,
+     0.01295850000133214,
+     0.016627899998638895
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "cumsum rows SymmetricMatrix int32:12000[op=cumsum rows SymmetricMatrix int32:12000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::cumsum rows SymmetricMatrix int32:12000[op=cumsum rows SymmetricMatrix int32:12000]",
+   "params": {
+    "op": "cumsum rows SymmetricMatrix int32:12000"
+   },
+   "param": "cumsum rows SymmetricMatrix int32:12000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 5646868480,
+    "numpy": true,
+    "digest": "5ba976b7ae826781",
+    "numpy_seconds": 0.5129961000002368
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.22253149999960442,
+    "max": 0.23310180000044056,
+    "mean": 0.22843383333323194,
+    "stddev": 0.005392175472598577,
+    "rounds": 3,
+    "median": 0.22966819999965082,
+    "iqr": 0.005285150000418071,
+    "q1": 0.22609984999962762,
+    "q3": 0.2313850000000457,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.22253149999960442,
+    "hd15iqr": 0.23310180000044056,
+    "ops": 4.377635245218829,
+    "total": 0.6853014999996958,
+    "iterations": 1,
+    "data": [
+     0.23310180000044056,
+     0.22966819999965082,
+     0.22253149999960442
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "max rows SymmetricMatrix int32:12000[op=max rows SymmetricMatrix int32:12000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::max rows SymmetricMatrix int32:12000[op=max rows SymmetricMatrix int32:12000]",
+   "params": {
+    "op": "max rows SymmetricMatrix int32:12000"
+   },
+   "param": "max rows SymmetricMatrix int32:12000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 11067613184,
+    "numpy": true,
+    "digest": "7c6c0cc3e08636ae",
+    "numpy_seconds": 0.022959400001127506
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03037159999985306,
+    "max": 0.03202939999937371,
+    "mean": 0.031119733333374217,
+    "stddev": 0.0008406217774533515,
+    "rounds": 3,
+    "median": 0.030958200000895886,
+    "iqr": 0.0008288999997603241,
+    "q1": 0.030664900000374473,
+    "q3": 0.0314938000001348,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.03037159999985306,
+    "hd15iqr": 0.03202939999937371,
+    "ops": 32.13395144769941,
+    "total": 0.09335920000012266,
+    "iterations": 1,
+    "data": [
+     0.030958200000895886,
+     0.03037159999985306,
+     0.03202939999937371
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "cumsum rows AntiSymmetricMatrix int8:8000[op=cumsum rows AntiSymmetricMatrix int8:8000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::cumsum rows AntiSymmetricMatrix int8:8000[op=cumsum rows AntiSymmetricMatrix int8:8000]",
+   "params": {
+    "op": "cumsum rows AntiSymmetricMatrix int8:8000"
+   },
+   "param": "cumsum rows AntiSymmetricMatrix int8:8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2169303040,
+    "numpy": true,
+    "digest": "f1b42985c131dfb9",
+    "numpy_seconds": 0.20787490000111575
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0734610999988945,
+    "max": 0.07665260000067065,
+    "mean": 0.0748807333335814,
+    "stddev": 0.0016246443628301348,
+    "rounds": 3,
+    "median": 0.07452850000117905,
+    "iqr": 0.0015957500008880743,
+    "q1": 0.07399480000003678,
+    "q3": 0.07559055000092485,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.0734610999988945,
+    "hd15iqr": 0.07665260000067065,
+    "ops": 13.35457006737853,
+    "total": 0.2246422000007442,
+    "iterations": 1,
+    "data": [
+     0.07452850000117905,
+     0.07665260000067065,
+     0.0734610999988945
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "max rows AntiSymmetricMatrix int8:8000[op=max rows AntiSymmetricMatrix int8:8000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::max rows AntiSymmetricMatrix int8:8000[op=max rows AntiSymmetricMatrix int8:8000]",
+   "params": {
+    "op": "max rows AntiSymmetricMatrix int8:8000"
+   },
+   "param": "max rows AntiSymmetricMatrix int8:8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 4734414848,
+    "numpy": true,
+    "digest": "090ee51379d6df50",
+    "numpy_seconds": 0.0032228999989456497
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0053079000008438015,
+    "max": 0.0058804999989661155,
+    "mean": 0.0056215000004158355,
+    "stddev": 0.0002901784960090946,
+    "rounds": 3,
+    "median": 0.0056761000014375895,
+    "iqr": 0.000286299999061157,
+    "q1": 0.0054920000011406955,
+    "q3": 0.0057783000002018525,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.0053079000008438015,
+    "hd15iqr": 0.0058804999989661155,
+    "ops": 177.88846391995511,
+    "total": 0.016864500001247507,
+    "iterations": 1,
+    "data": [
+     0.0053079000008438015,
+     0.0058804999989661155,
+     0.0056761000014375895
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "cumsum rows AntiSymmetricMatrix int8:12000[op=cumsum rows AntiSymmetricMatrix int8:12000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::cumsum rows AntiSymmetricMatrix int8:12000[op=cumsum rows AntiSymmetricMatrix int8:12000]",
+   "params": {
+    "op": "cumsum rows AntiSymmetricMatrix int8:12000"
+   },
+   "param": "cumsum rows AntiSymmetricMatrix int8:12000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 3789430784,
+    "numpy": true,
+    "digest": "100ff7588b6ce640",
+    "numpy_seconds": 0.4887056000006851
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.17767319999984466,
+    "max": 0.17932769999970333,
+    "mean": 0.17833513333365167,
+    "stddev": 0.0008754035427598485,
+    "rounds": 3,
+    "median": 0.178004500001407,
+    "iqr": 0.0008272499999293359,
+    "q1": 0.17783885000062583,
+    "q3": 0.17866610000055516,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.17767319999984466,
+    "hd15iqr": 0.17932769999970333,
+    "ops": 5.6074200372456895,
+    "total": 0.535005400000955,
+    "iterations": 1,
+    "data": [
+     0.17932769999970333,
+     0.178004500001407,
+     0.17767319999984466
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "max rows AntiSymmetricMatrix int8:12000[op=max rows AntiSymmetricMatrix int8:12000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::max rows AntiSymmetricMatrix int8:12000[op=max rows AntiSymmetricMatrix int8:12000]",
+   "params": {
+    "op": "max rows AntiSymmetricMatrix int8:12000"
+   },
+   "param": "max rows AntiSymmetricMatrix int8:12000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 9419276288,
+    "numpy": true,
+    "digest": "7817d4766d1e6f3f",
+    "numpy_seconds": 0.01624679999986256
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.012891999998828396,
+    "max": 0.014022899998963112,
+    "mean": 0.013593566666410576,
+    "stddev": 0.0006126311648146843,
+    "rounds": 3,
+    "median": 0.01386580000144022,
+    "iqr": 0.0005654500000673579,
+    "q1": 0.013378900000134308,
+    "q3": 0.013944350000201666,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.012891999998828396,
+    "hd15iqr": 0.014022899998963112,
+    "ops": 73.56421052253927,
+    "total": 0.04078069999923173,
+    "iterations": 1,
+    "data": [
+     0.01386580000144022,
+     0.012891999998828396,
+     0.014022899998963112
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "cumsum rows AntiSymmetricMatrix int16:8000[op=cumsum rows AntiSymmetricMatrix int16:8000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::cumsum rows AntiSymmetricMatrix int16:8000[op=cumsum rows AntiSymmetricMatrix int16:8000]",
+   "params": {
+    "op": "cumsum rows AntiSymmetricMatrix int16:8000"
+   },
+   "param": "cumsum rows AntiSymmetricMatrix int16:8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2262482944,
+    "numpy": true,
+    "digest": "918cd5a3b227ec9a",
+    "numpy_seconds": 0.20429340000009688
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.07936850000078266,
+    "max": 0.08058390000041982,
+    "mean": 0.07996040000095188,
+    "stddev": 0.000608315879906369,
+    "rounds": 3,
+    "median": 0.07992880000165314,
+    "iqr": 0.0006076999998185784,
+    "q1": 0.0796486500012179,
+    "q3": 0.08025635000103648,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.07936850000078266,
+    "hd15iqr": 0.08058390000041982,
+    "ops": 12.506190564180464,
+    "total": 0.23988120000285562,
+    "iterations": 1,
+    "data": [
+     0.07936850000078266,
+     0.07992880000165314,
+     0.08058390000041982
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "max rows AntiSymmetricMatrix int16:8000[op=max rows AntiSymmetricMatrix int16:8000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::max rows AntiSymmetricMatrix int16:8000[op=max rows AntiSymmetricMatrix int16:8000]",
+   "params": {
+    "op": "max rows AntiSymmetricMatrix int16:8000"
+   },
+   "param": "max rows AntiSymmetricMatrix int16:8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 4827557888,
+    "numpy": true,
+    "digest": "82670b5d3b42e6ba",
+    "numpy_seconds": 0.005489999999554129
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.007199499999842374,
+    "max": 0.007262600000103703,
+    "mean": 0.007226499999887892,
+    "stddev": 3.2519379000365676e-05,
+    "rounds": 3,
+    "median": 0.0072173999997176,
+    "iqr": 3.155000013066456e-05,
+    "q1": 0.007208449999779987,
+    "q3": 0.007239999999910651,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.007199499999842374,
+    "hd15iqr": 0.007262600000103703,
+    "ops": 138.37957517685095,
+    "total": 0.021679499999663676,
+    "iterations": 1,
+    "data": [
+     0.007199499999842374,
+     0.007262600000103703,
+     0.0072173999997176
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "cumsum rows AntiSymmetricMatrix int16:12000[op=cumsum rows AntiSymmetricMatrix int16:12000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::cumsum rows AntiSymmetricMatrix int16:12000[op=cumsum rows AntiSymmetricMatrix int16:12000]",
+   "params": {
+    "op": "cumsum rows AntiSymmetricMatrix int16:12000"
+   },
+   "param": "cumsum rows AntiSymmetricMatrix int16:12000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 4193157120,
+    "numpy": true,
+    "digest": "48576f2f80fe3727",
+    "numpy_seconds": 0.5087282000004052
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.19467269999950076,
+    "max": 0.2024567999997089,
+    "mean": 0.19885553333309267,
+    "stddev": 0.003924502267092341,
+    "rounds": 3,
+    "median": 0.1994371000000683,
+    "iqr": 0.0038920500001040637,
+    "q1": 0.19705489999978454,
+    "q3": 0.2009469499998886,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.19467269999950076,
+    "hd15iqr": 0.2024567999997089,
+    "ops": 5.028776334450556,
+    "total": 0.596566599999278,
+    "iterations": 1,
+    "data": [
+     0.19467269999950076,
+     0.2024567999997089,
+     0.1994371000000683
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "max rows AntiSymmetricMatrix int16:12000[op=max rows AntiSymmetricMatrix int16:12000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::max rows AntiSymmetricMatrix int16:12000[op=max rows AntiSymmetricMatrix int16:12000]",
+   "params": {
+    "op": "max rows AntiSymmetricMatrix int16:12000"
+   },
+   "param": "max rows AntiSymmetricMatrix int16:12000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 9770430464,
+    "numpy": true,
+    "digest": "32e2b8457bb04a86",
+    "numpy_seconds": 0.012454499999876134
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.016949799999565585,
+    "max": 0.017293100001552375,
+    "mean": 0.017124466667155502,
+    "stddev": 0.0001717295072871762,
+    "rounds": 3,
+    "median": 0.017130500000348547,
+    "iqr": 0.00017165000099339522,
+    "q1": 0.017040149999957066,
+    "q3": 0.01721180000095046,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.016949799999565585,
+    "hd15iqr": 0.017293100001552375,
+    "ops": 58.395979240508936,
+    "total": 0.05137340000146651,
+    "iterations": 1,
+    "data": [
+     0.017293100001552375,
+     0.016949799999565585,
+     0.017130500000348547
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "cumsum rows AntiSymmetricMatrix int32:8000[op=cumsum rows AntiSymmetricMatrix int32:8000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::cumsum rows AntiSymmetricMatrix int32:8000[op=cumsum rows AntiSymmetricMatrix int32:8000]",
+   "params": {
+    "op": "cumsum rows AntiSymmetricMatrix int32:8000"
+   },
+   "param": "cumsum rows AntiSymmetricMatrix int32:8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2648743936,
+    "numpy": true,
+    "digest": "cf4e74e1e7187efe",
+    "numpy_seconds": 0.216762000000017
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.096209599998474,
+    "max": 0.09848429999874497,
+    "mean": 0.09710356666558558,
+    "stddev": 0.0012129597533264106,
+    "rounds": 3,
+    "median": 0.09661679999953776,
+    "iqr": 0.0011373500001354842,
+    "q1": 0.09641319999900588,
+    "q3": 0.09755054999914137,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.096209599998474,
+    "hd15iqr": 0.09848429999874497,
+    "ops": 10.298282898751745,
+    "total": 0.29131069999675674,
+    "iterations": 1,
+    "data": [
+     0.09848429999874497,
+     0.09661679999953776,
+     0.096209599998474
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "max rows AntiSymmetricMatrix int32:8000[op=max rows AntiSymmetricMatrix int32:8000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::max rows AntiSymmetricMatrix int32:8000[op=max rows AntiSymmetricMatrix int32:8000]",
+   "params": {
+    "op": "max rows AntiSymmetricMatrix int32:8000"
+   },
+   "param": "max rows AntiSymmetricMatrix int32:8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 5213794304,
+    "numpy": true,
+    "digest": "d95ea7838184e1c4",
+    "numpy_seconds": 0.01096999999936088
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.013110699999742792,
+    "max": 0.014065100000152597,
+    "mean": 0.013454133333046533,
+    "stddev": 0.0005304718689215276,
+    "rounds": 3,
+    "median": 0.013186599999244208,
+    "iqr": 0.0004772000002049026,
+    "q1": 0.0131486499994935,
+    "q3": 0.013625849999698403,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.013110699999742792,
+    "hd15iqr": 0.014065100000152597,
+    "ops": 74.32660099656984,
+    "total": 0.0403623999991396,
+    "iterations": 1,
+    "data": [
+     0.014065100000152597,
+     0.013110699999742792,
+     0.013186599999244208
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "cumsum rows AntiSymmetricMatrix int32:12000[op=cumsum rows AntiSymmetricMatrix int32:12000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::cumsum rows AntiSymmetricMatrix int32:12000[op=cumsum rows AntiSymmetricMatrix int32:12000]",
+   "params": {
+    "op": "cumsum rows AntiSymmetricMatrix int32:12000"
+   },
+   "param": "cumsum rows AntiSymmetricMatrix int32:12000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 5061849088,
+    "numpy": true,
+    "digest": "7f1c441444ccc54e",
+    "numpy_seconds": 0.5202255000003788
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.2291112000002613,
+    "max": 0.2365126999993663,
+    "mean": 0.23322566666623365,
+    "stddev": 0.0037694873655987294,
+    "rounds": 3,
+    "median": 0.2340530999990733,
+    "iqr": 0.0037007499995524995,
+    "q1": 0.2315821499996673,
+    "q3": 0.2352828999992198,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.2291112000002613,
+    "hd15iqr": 0.2365126999993663,
+    "ops": 4.287692749662444,
+    "total": 0.6996769999987009,
+    "iterations": 1,
+    "data": [
+     0.2340530999990733,
+     0.2365126999993663,
+     0.2291112000002613
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "max rows AntiSymmetricMatrix int32:12000[op=max rows AntiSymmetricMatrix int32:12000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::max rows AntiSymmetricMatrix int32:12000[op=max rows AntiSymmetricMatrix int32:12000]",
+   "params": {
+    "op": "max rows AntiSymmetricMatrix int32:12000"
+   },
+   "param": "max rows AntiSymmetricMatrix int32:12000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 10499768320,
+    "numpy": true,
+    "digest": "ad3d89507cd53189",
+    "numpy_seconds": 0.02409090000037395
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.029990299999553827,
+    "max": 0.031928599999446305,
+    "mean": 0.031050499999764725,
+    "stddev": 0.0009818971585865695,
+    "rounds": 3,
+    "median": 0.031232600000294042,
+    "iqr": 0.0009691499999462394,
+    "q1": 0.030611449999923934,
+    "q3": 0.031580599999870174,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.029990299999553827,
+    "hd15iqr": 0.031928599999446305,
+    "ops": 32.20560055418036,
+    "total": 0.09315149999929417,
+    "iterations": 1,
+    "data": [
+     0.029990299999553827,
+     0.031928599999446305,
+     0.031232600000294042
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "cumsum rows SymmetricMatrix int8:1000[op=cumsum rows SymmetricMatrix int8:1000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::cumsum rows SymmetricMatrix int8:1000[op=cumsum rows SymmetricMatrix int8:1000]",
+   "params": {
+    "op": "cumsum rows SymmetricMatrix int8:1000"
+   },
+   "param": "cumsum rows SymmetricMatrix int8:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 735817728,
+    "numpy": true,
+    "digest": "df7ab82d1463c173",
+    "numpy_seconds": 0.003295099999377271
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0005567000007431488,
+    "max": 0.0006498000002466142,
+    "mean": 0.0006125666671626581,
+    "stddev": 4.926767003098163e-05,
+    "rounds": 3,
+    "median": 0.000631200000498211,
+    "iqr": 4.6549999751732685e-05,
+    "q1": 0.0005939500006206799,
+    "q3": 0.0006405000003724126,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.0005567000007431488,
+    "hd15iqr": 0.0006498000002466142,
+    "ops": 1632.4753755079278,
+    "total": 0.001837700001487974,
+    "iterations": 1,
+    "data": [
+     0.0005567000007431488,
+     0.000631200000498211,
+     0.0006498000002466142
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "max rows SymmetricMatrix int8:1000[op=max rows SymmetricMatrix int8:1000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::max rows SymmetricMatrix int8:1000[op=max rows SymmetricMatrix int8:1000]",
+   "params": {
+    "op": "max rows SymmetricMatrix int8:1000"
+   },
+   "param": "max rows SymmetricMatrix int8:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 782577664,
+    "numpy": true,
+    "digest": "169b08d21b80956d",
+    "numpy_seconds": 4.070000068168156e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00011759999870264437,
+    "max": 0.00012729999980365392,
+    "mean": 0.0001231333329390812,
+    "stddev": 4.992328126123632e-06,
+    "rounds": 3,
+    "median": 0.00012450000031094532,
+    "iqr": 4.850000550504774e-06,
+    "q1": 0.00012104999950679485,
+    "q3": 0.00012590000005729962,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.00011759999870264437,
+    "hd15iqr": 0.00012729999980365392,
+    "ops": 8121.27777370193,
+    "total": 0.0003693999988172436,
+    "iterations": 1,
+    "data": [
+     0.00012729999980365392,
+     0.00011759999870264437,
+     0.00012450000031094532
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "cumsum rows SymmetricMatrix int8:2000[op=cumsum rows SymmetricMatrix int8:2000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::cumsum rows SymmetricMatrix int8:2000[op=cumsum rows SymmetricMatrix int8:2000]",
+   "params": {
+    "op": "cumsum rows SymmetricMatrix int8:2000"
+   },
+   "param": "cumsum rows SymmetricMatrix int8:2000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 808820736,
+    "numpy": true,
+    "digest": "821ee717047f7a3b",
+    "numpy_seconds": 0.013105500000165193
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0024573999999120133,
+    "max": 0.0027389000006223796,
+    "mean": 0.0026417666667839512,
+    "stddev": 0.00015974292908947627,
+    "rounds": 3,
+    "median": 0.0027289999998174608,
+    "iqr": 0.00014075000035518315,
+    "q1": 0.002593199999864737,
+    "q3": 0.00273395000021992,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.0024573999999120133,
+    "hd15iqr": 0.0027389000006223796,
+    "ops": 378.5345664980267,
+    "total": 0.007925300000351854,
+    "iterations": 1,
+    "data": [
+     0.0024573999999120133,
+     0.0027289999998174608,
+     0.0027389000006223796
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "max rows SymmetricMatrix int8:2000[op=max rows SymmetricMatrix int8:2000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::max rows SymmetricMatrix int8:2000[op=max rows SymmetricMatrix int8:2000]",
+   "params": {
+    "op": "max rows SymmetricMatrix int8:2000"
+   },
+   "param": "max rows SymmetricMatrix int8:2000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1001275392,
+    "numpy": true,
+    "digest": "226c83858f2fc70e",
+    "numpy_seconds": 0.00012650000098801684
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0005094000007375143,
+    "max": 0.0005737999999837484,
+    "mean": 0.0005467333339765901,
+    "stddev": 3.3404989414261635e-05,
+    "rounds": 3,
+    "median": 0.0005570000012085075,
+    "iqr": 3.219999962311704e-05,
+    "q1": 0.0005332000009730109,
+    "q3": 0.0005654000005961279,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.0005094000007375143,
+    "hd15iqr": 0.0005737999999837484,
+    "ops": 1829.0452362336075,
+    "total": 0.0016402000019297702,
+    "iterations": 1,
+    "data": [
+     0.0005737999999837484,
+     0.0005094000007375143,
+     0.0005570000012085075
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "cumsum rows SymmetricMatrix int8:3000[op=cumsum rows SymmetricMatrix int8:3000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::cumsum rows SymmetricMatrix int8:3000[op=cumsum rows SymmetricMatrix int8:3000]",
+   "params": {
+    "op": "cumsum rows SymmetricMatrix int8:3000"
+   },
+   "param": "cumsum rows SymmetricMatrix int8:3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 928354304,
+    "numpy": true,
+    "digest": "b6dacc87208eb2e8",
+    "numpy_seconds": 0.02960460000031162
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.008803200000329525,
+    "max": 0.009587099999407656,
+    "mean": 0.009155299999474665,
+    "stddev": 0.0003445499310178558,
+    "rounds": 5,
+    "median": 0.009199299998726929,
+    "iqr": 0.0005565000010392396,
+    "q1": 0.008815199998934986,
+    "q3": 0.009371699999974226,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.008803200000329525,
+    "hd15iqr": 0.009587099999407656,
+    "ops": 109.22634977088467,
+    "total": 0.04577649999737332,
+    "iterations": 1,
+    "data": [
+     0.009587099999407656,
+     0.009371699999974226,
+     0.009199299998726929,
+     0.008815199998934986,
+     0.008803200000329525
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "max rows SymmetricMatrix int8:3000[op=max rows SymmetricMatrix int8:3000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::max rows SymmetricMatrix int8:3000[op=max rows SymmetricMatrix int8:3000]",
+   "params": {
+    "op": "max rows SymmetricMatrix int8:3000"
+   },
+   "param": "max rows SymmetricMatrix int8:3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1361248256,
+    "numpy": true,
+    "digest": "fed13483a26dc57c",
+    "numpy_seconds": 0.00030140000126266386
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0003942000003007706,
+    "max": 0.0004322000004322035,
+    "mean": 0.000407640000412357,
+    "stddev": 1.6296717100385462e-05,
+    "rounds": 5,
+    "median": 0.0003981000008934643,
+    "iqr": 1.929999780259095e-05,
+    "q1": 0.0003972000013163779,
+    "q3": 0.00041649999911896884,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.0003942000003007706,
+    "hd15iqr": 0.0004322000004322035,
+    "ops": 2453.1449293210394,
+    "total": 0.002038200002061785,
+    "iterations": 1,
+    "data": [
+     0.00041649999911896884,
+     0.0004322000004322035,
+     0.0003942000003007706,
+     0.0003972000013163779,
+     0.0003981000008934643
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "cumsum rows SymmetricMatrix int8:5000[op=cumsum rows SymmetricMatrix int8:5000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::cumsum rows SymmetricMatrix int8:5000[op=cumsum rows SymmetricMatrix int8:5000]",
+   "params": {
+    "op": "cumsum rows SymmetricMatrix int8:5000"
+   },
+   "param": "cumsum rows SymmetricMatrix int8:5000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1313030144,
+    "numpy": true,
+    "digest": "8c019eb1abf37d2e",
+    "numpy_seconds": 0.08119960000112769
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.027661300000545452,
+    "max": 0.02967509999871254,
+    "mean": 0.0290889399992011,
+    "stddev": 0.0008133367487254843,
+    "rounds": 5,
+    "median": 0.02936549999867566,
+    "iqr": 0.00023780000083206687,
+    "q1": 0.029252499998619896,
+    "q3": 0.029490299999451963,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.029252499998619896,
+    "hd15iqr": 0.02967509999871254,
+    "ops": 34.37732691625972,
+    "total": 0.1454446999960055,
+    "iterations": 1,
+    "data": [
+     0.02936549999867566,
+     0.02967509999871254,
+     0.029490299999451963,
+     0.027661300000545452,
+     0.029252499998619896
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "max rows SymmetricMatrix int8:5000[op=max rows SymmetricMatrix int8:5000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::max rows SymmetricMatrix int8:5000[op=max rows SymmetricMatrix int8:5000]",
+   "params": {
+    "op": "max rows SymmetricMatrix int8:5000"
+   },
+   "param": "max rows SymmetricMatrix int8:5000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2315128832,
+    "numpy": true,
+    "digest": "260663d2bbefbd27",
+    "numpy_seconds": 0.0013528999988920987
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0008931000011216383,
+    "max": 0.001103899998270208,
+    "mean": 0.0009879200002615106,
+    "stddev": 0.00010061780085409834,
+    "rounds": 5,
+    "median": 0.0009571000009600539,
+    "iqr": 0.0001847000003181165,
+    "q1": 0.0009004000003187684,
+    "q3": 0.001085100000636885,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.0008931000011216383,
+    "hd15iqr": 0.001103899998270208,
+    "ops": 1012.2277104778643,
+    "total": 0.004939600001307554,
+    "iterations": 1,
+    "data": [
+     0.0009571000009600539,
+     0.001085100000636885,
+     0.0008931000011216383,
+     0.001103899998270208,
+     0.0009004000003187684
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "cumsum rows SymmetricMatrix int8:6000[op=cumsum rows SymmetricMatrix int8:6000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::cumsum rows SymmetricMatrix int8:6000[op=cumsum rows SymmetricMatrix int8:6000]",
+   "params": {
+    "op": "cumsum rows SymmetricMatrix int8:6000"
+   },
+   "param": "cumsum rows SymmetricMatrix int8:6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1576538112,
+    "numpy": true,
+    "digest": "4b3185ccba89624f",
+    "numpy_seconds": 0.11748550000083924
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.04080969999995432,
+    "max": 0.044149500001367414,
+    "mean": 0.042977580000660966,
+    "stddev": 0.001347652595548887,
+    "rounds": 5,
+    "median": 0.04317620000074385,
+    "iqr": 0.0012917000003653811,
+    "q1": 0.04273040000043693,
+    "q3": 0.04402210000080231,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.04080969999995432,
+    "hd15iqr": 0.044149500001367414,
+    "ops": 23.26794575182271,
+    "total": 0.21488790000330482,
+    "iterations": 1,
+    "data": [
+     0.04080969999995432,
+     0.044149500001367414,
+     0.04317620000074385,
+     0.04273040000043693,
+     0.04402210000080231
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "max rows SymmetricMatrix int8:6000[op=max rows SymmetricMatrix int8:6000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::max rows SymmetricMatrix int8:6000[op=max rows SymmetricMatrix int8:6000]",
+   "params": {
+    "op": "max rows SymmetricMatrix int8:6000"
+   },
+   "param": "max rows SymmetricMatrix int8:6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 3019390976,
+    "numpy": true,
+    "digest": "78839ab8c1b083fe",
+    "numpy_seconds": 0.0018589000010251766
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0019317000005685259,
+    "max": 0.0023278999997273786,
+    "mean": 0.002116040000328212,
+    "stddev": 0.00015912673536326406,
+    "rounds": 5,
+    "median": 0.0020997999999963213,
+    "iqr": 0.00021019999985583127,
+    "q1": 0.0020053000007465016,
+    "q3": 0.002215500000602333,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0019317000005685259,
+    "hd15iqr": 0.0023278999997273786,
+    "ops": 472.5808585116034,
+    "total": 0.01058020000164106,
+    "iterations": 1,
+    "data": [
+     0.0019317000005685259,
+     0.0023278999997273786,
+     0.0020997999999963213,
+     0.0020053000007465016,
+     0.002215500000602333
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "cumsum rows SymmetricMatrix int8:6200[op=cumsum rows SymmetricMatrix int8:6200]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::cumsum rows SymmetricMatrix int8:6200[op=cumsum rows SymmetricMatrix int8:6200]",
+   "params": {
+    "op": "cumsum rows SymmetricMatrix int8:6200"
+   },
+   "param": "cumsum rows SymmetricMatrix int8:6200",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1635381248,
+    "numpy": true,
+    "digest": "6ae45ba4b44d0fc6",
+    "numpy_seconds": 0.12486039999930654
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.04392740000002959,
+    "max": 0.046592999999120366,
+    "mean": 0.04510751999951026,
+    "stddev": 0.0010427960951311754,
+    "rounds": 5,
+    "median": 0.04530989999875601,
+    "iqr": 0.0010774999991554068,
+    "q1": 0.04431490000024496,
+    "q3": 0.04539239999940037,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.04392740000002959,
+    "hd15iqr": 0.046592999999120366,
+    "ops": 22.169252488517596,
+    "total": 0.2255375999975513,
+    "iterations": 1,
+    "data": [
+     0.046592999999120366,
+     0.04539239999940037,
+     0.04530989999875601,
+     0.04431490000024496,
+     0.04392740000002959
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "max rows SymmetricMatrix int8:6200[op=max rows SymmetricMatrix int8:6200]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::max rows SymmetricMatrix int8:6200[op=max rows SymmetricMatrix int8:6200]",
+   "params": {
+    "op": "max rows SymmetricMatrix int8:6200"
+   },
+   "param": "max rows SymmetricMatrix int8:6200",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 3176087552,
+    "numpy": true,
+    "digest": "ea1c814953465024",
+    "numpy_seconds": 0.0020162999990134267
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.003374600000825012,
+    "max": 0.0035943000002589542,
+    "mean": 0.0034689799995248904,
+    "stddev": 9.227652455658882e-05,
+    "rounds": 5,
+    "median": 0.0034886999983427813,
+    "iqr": 0.0001247000000148546,
+    "q1": 0.003381299999091425,
+    "q3": 0.0035059999991062796,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.003374600000825012,
+    "hd15iqr": 0.0035943000002589542,
+    "ops": 288.2691742636047,
+    "total": 0.017344899997624452,
+    "iterations": 1,
+    "data": [
+     0.0035059999991062796,
+     0.0034886999983427813,
+     0.003381299999091425,
+     0.003374600000825012,
+     0.0035943000002589542
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "cumsum rows SymmetricMatrix int16:4000[op=cumsum rows SymmetricMatrix int16:4000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::cumsum rows SymmetricMatrix int16:4000[op=cumsum rows SymmetricMatrix int16:4000]",
+   "params": {
+    "op": "cumsum rows SymmetricMatrix int16:4000"
+   },
+   "param": "cumsum rows SymmetricMatrix int16:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1186287616,
+    "numpy": true,
+    "digest": "634a04600d5fd85d",
+    "numpy_seconds": 0.053263499999957276
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.018735600000582053,
+    "max": 0.019167899999956717,
+    "mean": 0.018950219999896944,
+    "stddev": 0.00016854786261029974,
+    "rounds": 5,
+    "median": 0.01898299999993469,
+    "iqr": 0.00019220000103814527,
+    "q1": 0.018836199998986558,
+    "q3": 0.019028400000024703,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.018735600000582053,
+    "hd15iqr": 0.019167899999956717,
+    "ops": 52.769835917759174,
+    "total": 0.09475109999948472,
+    "iterations": 1,
+    "data": [
+     0.01898299999993469,
+     0.018735600000582053,
+     0.019167899999956717,
+     0.019028400000024703,
+     0.018836199998986558
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "max rows SymmetricMatrix int16:4000[op=max rows SymmetricMatrix int16:4000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::max rows SymmetricMatrix int16:4000[op=max rows SymmetricMatrix int16:4000]",
+   "params": {
+    "op": "max rows SymmetricMatrix int16:4000"
+   },
+   "param": "max rows SymmetricMatrix int16:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1955950592,
+    "numpy": true,
+    "digest": "283ff6a2eb603c26",
+    "numpy_seconds": 0.0013106999995216029
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0011986999998043757,
+    "max": 0.0013407000005827285,
+    "mean": 0.0012752200000250014,
+    "stddev": 5.274762566310881e-05,
+    "rounds": 5,
+    "median": 0.0012699000017164508,
+    "iqr": 4.059999992023222e-05,
+    "q1": 0.0012630999990506098,
+    "q3": 0.001303699998970842,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.0012630999990506098,
+    "hd15iqr": 0.0013407000005827285,
+    "ops": 784.1784162578963,
+    "total": 0.006376100000125007,
+    "iterations": 1,
+    "data": [
+     0.0012699000017164508,
+     0.001303699998970842,
+     0.0013407000005827285,
+     0.0012630999990506098,
+     0.0011986999998043757
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "cumsum rows SymmetricMatrix int32:4000[op=cumsum rows SymmetricMatrix int32:4000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::cumsum rows SymmetricMatrix int32:4000[op=cumsum rows SymmetricMatrix int32:4000]",
+   "params": {
+    "op": "cumsum rows SymmetricMatrix int32:4000"
+   },
+   "param": "cumsum rows SymmetricMatrix int32:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1357492224,
+    "numpy": true,
+    "digest": "6faac14006059295",
+    "numpy_seconds": 0.0540923999997176
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.021895100000620005,
+    "max": 0.0224091000000044,
+    "mean": 0.022116340000138734,
+    "stddev": 0.00019537954844419262,
+    "rounds": 5,
+    "median": 0.022120300000096904,
+    "iqr": 0.00017420000040146988,
+    "q1": 0.021991499999785447,
+    "q3": 0.022165700000186916,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.021895100000620005,
+    "hd15iqr": 0.0224091000000044,
+    "ops": 45.2154379971427,
+    "total": 0.11058170000069367,
+    "iterations": 1,
+    "data": [
+     0.022120300000096904,
+     0.021895100000620005,
+     0.021991499999785447,
+     0.0224091000000044,
+     0.022165700000186916
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "max rows SymmetricMatrix int32:4000[op=max rows SymmetricMatrix int32:4000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::max rows SymmetricMatrix int32:4000[op=max rows SymmetricMatrix int32:4000]",
+   "params": {
+    "op": "max rows SymmetricMatrix int32:4000"
+   },
+   "param": "max rows SymmetricMatrix int32:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2127089664,
+    "numpy": true,
+    "digest": "16eccd70897bc250",
+    "numpy_seconds": 0.002552800000557909
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.004682700000557816,
+    "max": 0.0048748999997769715,
+    "mean": 0.004748060000201804,
+    "stddev": 7.622554014802835e-05,
+    "rounds": 5,
+    "median": 0.004735399999844958,
+    "iqr": 5.5300000894931145e-05,
+    "q1": 0.004695999999967171,
+    "q3": 0.004751300000862102,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.004682700000557816,
+    "hd15iqr": 0.004751300000862102,
+    "ops": 210.61233429179447,
+    "total": 0.023740300001009018,
+    "iterations": 1,
+    "data": [
+     0.004682700000557816,
+     0.004751300000862102,
+     0.004695999999967171,
+     0.004735399999844958,
+     0.0048748999997769715
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "cumsum rows SymmetricMatrix int16:6000[op=cumsum rows SymmetricMatrix int16:6000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::cumsum rows SymmetricMatrix int16:6000[op=cumsum rows SymmetricMatrix int16:6000]",
+   "params": {
+    "op": "cumsum rows SymmetricMatrix int16:6000"
+   },
+   "param": "cumsum rows SymmetricMatrix int16:6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1770930176,
+    "numpy": true,
+    "digest": "aa6dd6c3f87507b3",
+    "numpy_seconds": 0.11722949999966659
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.04401359999974375,
+    "max": 0.04588139999941632,
+    "mean": 0.044739059999483285,
+    "stddev": 0.0007769908416193148,
+    "rounds": 5,
+    "median": 0.044613799998842296,
+    "iqr": 0.001025100000333623,
+    "q1": 0.04408069999954023,
+    "q3": 0.04510579999987385,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.04401359999974375,
+    "hd15iqr": 0.04588139999941632,
+    "ops": 22.35183305173487,
+    "total": 0.22369529999741644,
+    "iterations": 1,
+    "data": [
+     0.044613799998842296,
+     0.04588139999941632,
+     0.04510579999987385,
+     0.04401359999974375,
+     0.04408069999954023
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "max rows SymmetricMatrix int16:6000[op=max rows SymmetricMatrix int16:6000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::max rows SymmetricMatrix int16:6000[op=max rows SymmetricMatrix int16:6000]",
+   "params": {
+    "op": "max rows SymmetricMatrix int16:6000"
+   },
+   "param": "max rows SymmetricMatrix int16:6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 3213783040,
+    "numpy": true,
+    "digest": "f2b3b681a95fb0d2",
+    "numpy_seconds": 0.0031648999993194593
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.005978199998935452,
+    "max": 0.006581199999345699,
+    "mean": 0.006130699999266654,
+    "stddev": 0.00025479287675894344,
+    "rounds": 5,
+    "median": 0.006020400000124937,
+    "iqr": 8.590000106778461e-05,
+    "q1": 0.005993899998429697,
+    "q3": 0.006079799999497482,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.005978199998935452,
+    "hd15iqr": 0.006079799999497482,
+    "ops": 163.11351071160206,
+    "total": 0.030653499996333267,
+    "iterations": 1,
+    "data": [
+     0.006020400000124937,
+     0.006581199999345699,
+     0.006079799999497482,
+     0.005993899998429697,
+     0.005978199998935452
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "cumsum rows SymmetricMatrix int32:6000[op=cumsum rows SymmetricMatrix int32:6000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::cumsum rows SymmetricMatrix int32:6000[op=cumsum rows SymmetricMatrix int32:6000]",
+   "params": {
+    "op": "cumsum rows SymmetricMatrix int32:6000"
+   },
+   "param": "cumsum rows SymmetricMatrix int32:6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1936531456,
+    "numpy": true,
+    "digest": "a2a9aa4b5d89cbee",
+    "numpy_seconds": 0.12192420000064885
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.05202530000133265,
+    "max": 0.054490399999849615,
+    "mean": 0.05306882000004407,
+    "stddev": 0.0009005717330310364,
+    "rounds": 5,
+    "median": 0.05289679999987129,
+    "iqr": 0.00040860000081011094,
+    "q1": 0.05276149999917834,
+    "q3": 0.05317009999998845,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.05276149999917834,
+    "hd15iqr": 0.05317009999998845,
+    "ops": 18.84345647781823,
+    "total": 0.26534410000022035,
+    "iterations": 1,
+    "data": [
+     0.05202530000133265,
+     0.05289679999987129,
+     0.05276149999917834,
+     0.054490399999849615,
+     0.05317009999998845
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "max rows SymmetricMatrix int32:6000[op=max rows SymmetricMatrix int32:6000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::max rows SymmetricMatrix int32:6000[op=max rows SymmetricMatrix int32:6000]",
+   "params": {
+    "op": "max rows SymmetricMatrix int32:6000"
+   },
+   "param": "max rows SymmetricMatrix int32:6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 3379384320,
+    "numpy": true,
+    "digest": "d1b10a1fd118c462",
+    "numpy_seconds": 0.006044300000212388
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.01323689999844646,
+    "max": 0.014943899999707355,
+    "mean": 0.014103199999590288,
+    "stddev": 0.0007306348068204949,
+    "rounds": 5,
+    "median": 0.013906599999245373,
+    "iqr": 0.0011088000010204269,
+    "q1": 0.013659899999765912,
+    "q3": 0.014768700000786339,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.01323689999844646,
+    "hd15iqr": 0.014943899999707355,
+    "ops": 70.90589369994406,
+    "total": 0.07051599999795144,
+    "iterations": 1,
+    "data": [
+     0.014768700000786339,
+     0.01323689999844646,
+     0.013659899999765912,
+     0.013906599999245373,
+     0.014943899999707355
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "cumsum rows SymmetricMatrix float64:6000[op=cumsum rows SymmetricMatrix float64:6000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::cumsum rows SymmetricMatrix float64:6000[op=cumsum rows SymmetricMatrix float64:6000]",
+   "params": {
+    "op": "cumsum rows SymmetricMatrix float64:6000"
+   },
+   "param": "cumsum rows SymmetricMatrix float64:6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2395799552,
+    "numpy": true,
+    "digest": "abeaa939a41218d7",
+    "numpy_seconds": 0.09413239999958023
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.044969499998842366,
+    "max": 0.04706660000010743,
+    "mean": 0.04595517999987351,
+    "stddev": 0.0008192714676605582,
+    "rounds": 5,
+    "median": 0.0461395000002085,
+    "iqr": 0.0008899000004021218,
+    "q1": 0.04535519999990356,
+    "q3": 0.04624510000030568,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.044969499998842366,
+    "hd15iqr": 0.04706660000010743,
+    "ops": 21.76033256757459,
+    "total": 0.22977589999936754,
+    "iterations": 1,
+    "data": [
+     0.044969499998842366,
+     0.04706660000010743,
+     0.04535519999990356,
+     0.04624510000030568,
+     0.0461395000002085
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "max rows SymmetricMatrix float64:6000[op=max rows SymmetricMatrix float64:6000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::max rows SymmetricMatrix float64:6000[op=max rows SymmetricMatrix float64:6000]",
+   "params": {
+    "op": "max rows SymmetricMatrix float64:6000"
+   },
+   "param": "max rows SymmetricMatrix float64:6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 3550072832,
+    "numpy": true,
+    "digest": "11582d7c19a56f26",
+    "numpy_seconds": 0.01257380000060948
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.028863899999123532,
+    "max": 0.030513499999869964,
+    "mean": 0.02933911999971315,
+    "stddev": 0.0006858399247261936,
+    "rounds": 5,
+    "median": 0.02899049999905401,
+    "iqr": 0.00043250000089756213,
+    "q1": 0.028947599999810336,
+    "q3": 0.0293801000007079,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.028863899999123532,
+    "hd15iqr": 0.0293801000007079,
+    "ops": 34.08418521106894,
+    "total": 0.14669559999856574,
+    "iterations": 1,
+    "data": [
+     0.028947599999810336,
+     0.0293801000007079,
+     0.02899049999905401,
+     0.028863899999123532,
+     0.030513499999869964
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "cumsum rows SymmetricMatrix float64:8000[op=cumsum rows SymmetricMatrix float64:8000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::cumsum rows SymmetricMatrix float64:8000[op=cumsum rows SymmetricMatrix float64:8000]",
+   "params": {
+    "op": "cumsum rows SymmetricMatrix float64:8000"
+   },
+   "param": "cumsum rows SymmetricMatrix float64:8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 3701862400,
+    "numpy": true,
+    "digest": "6088f5590aa207a9",
+    "numpy_seconds": 0.1679037000012613
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0864320000000589,
+    "max": 0.09086170000045968,
+    "mean": 0.08840485999935481,
+    "stddev": 0.0017023634140615215,
+    "rounds": 5,
+    "median": 0.08863429999837535,
+    "iqr": 0.0016472999996040016,
+    "q1": 0.08722449999913806,
+    "q3": 0.08887179999874206,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0864320000000589,
+    "hd15iqr": 0.09086170000045968,
+    "ops": 11.311595312828935,
+    "total": 0.44202429999677406,
+    "iterations": 1,
+    "data": [
+     0.08863429999837535,
+     0.09086170000045968,
+     0.08722449999913806,
+     0.0864320000000589,
+     0.08887179999874206
+    ]
+   }
+  },
+  {
+   "group": "stream_family_mirrored_rows_sizes_pc",
+   "name": "max rows SymmetricMatrix float64:8000[op=max rows SymmetricMatrix float64:8000]",
+   "fullname": "stream_family_mirrored_rows_sizes_pc::stream_family_mirrored_rows_sizes_pc::max rows SymmetricMatrix float64:8000[op=max rows SymmetricMatrix float64:8000]",
+   "params": {
+    "op": "max rows SymmetricMatrix float64:8000"
+   },
+   "param": "max rows SymmetricMatrix float64:8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 5752926208,
+    "numpy": true,
+    "digest": "16edab8bb4ba6699",
+    "numpy_seconds": 0.023952000001372653
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.02865630000087549,
+    "max": 0.031544100000246544,
+    "mean": 0.03027724000021408,
+    "stddev": 0.0010818578128299833,
+    "rounds": 5,
+    "median": 0.030278700000053504,
+    "iqr": 0.0008798999988357536,
+    "q1": 0.03001360000052955,
+    "q3": 0.030893499999365304,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.03001360000052955,
+    "hd15iqr": 0.031544100000246544,
+    "ops": 33.028109563253764,
+    "total": 0.1513862000010704,
+    "iterations": 1,
+    "data": [
+     0.030278700000053504,
+     0.03001360000052955,
+     0.030893499999365304,
+     0.031544100000246544,
+     0.02865630000087549
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-30T14:15:54.906830+00:00",
+ "version": "5.1.0",
+ "suite": "stream_family_mirrored_rows_sizes_pc",
+ "argv": [
+  "r1119"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "r2-800daefe, MSVC 19.51",
+  "pycauset": "C:\\scratch\\r2_800daefe",
+  "script": "p12_op.py",
+  "sample": "median of one process",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.151
+}

@@ -246,7 +246,7 @@ bool nonfinite_entries(const MatrixBase& x, const StructuralRule& rule, std::vec
 // NumPy casts a complex128 (rules::Rules<E>::from_complex: a real dtype takes the real part).
 PYCAUSET_DOOR(element) inline void set_value(MatrixBase& m, uint64_t i, uint64_t j, std::complex<double> z) {
     visit_matrix(m, [&](auto& typed) {
-        using E = std::decay_t<decltype(typed.get(0, 0))>;
+        using E = element_t<decltype(typed)>;
         if constexpr (requires { typed.set(i, j, E{}); }) typed.set(i, j, rules::Rules<E>::from_complex(z));
         else throw std::logic_error("set_value: a class without element writes");
     });

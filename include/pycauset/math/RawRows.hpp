@@ -40,12 +40,12 @@
 
 namespace pycauset {
 
-// (Every class with a kind of its own: ClassQuestions.hpp. T is the element type its get() returns.)
+// (Every class with a kind of its own: ClassQuestions.hpp. T is its element type.)
 template <typename T, typename Src>
 inline constexpr bool has_raw_rows_v = false;
 template <typename T, typename Src>
     requires(cls::kind_v<Src> != cls::Kind::Other)
-inline constexpr bool has_raw_rows_v<T, Src> = std::is_same_v<T, std::decay_t<decltype(std::declval<const Src&>().get(0, 0))>>;
+inline constexpr bool has_raw_rows_v<T, Src> = std::is_same_v<T, element_t<Src>>;
 
 // f(k) for each set bit k of words' first nbits bits, in order (the padding past them is not read).
 template <typename F>

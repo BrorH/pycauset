@@ -58,6 +58,7 @@ jobs:
       windows: ${{ steps.s.outputs.windows }}
       atlas: ${{ steps.s.outputs.atlas }}
       judged: ${{ steps.s.outputs.judged }}
+      pc: ${{ steps.pc.outputs.free }}
     steps:
       - uses: actions/checkout@v4  # tools/select_tests.py and the test tree it chooses from
       - id: s
@@ -73,7 +74,7 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          run=true; engine=true; full=true; warm=false; atlas=true; linux=""; windows=""
+          run=true; engine=true; full=true; warm=false; atlas=true; linux=""; windows=""; compiles=false
           judged=true  # false: this run does not decide whether the PR's tests pass (the status `tests`)
           # WORKFLOW is the caller's name in a workflow_call: the batch's run is not a warm build.
           if [ "$EVENT" = push ] && [ "$REF" = refs/heads/r2 ] && [ "$WORKFLOW" = CI ]; then
@@ -95,6 +96,7 @@ jobs:
                   esac
                 done <<< "$files"
               fi
+              grep -qE '^(src|include|cmake)/|^(CMakeLists\.txt|pyproject\.toml)$' <<< "$files" && compiles=true
               # The tests these paths can affect (the whole suite, on both systems, with full-ci).
               if [ "$engine" = true ] && [ "$full" != true ] && [ -n "$files" ]; then
                 sel=$(printf '%s\n' "$files" | python3 tools/select_tests.py)
@@ -116,7 +118,21 @@ jobs:
             fi
           fi
           { echo "run=$run"; echo "engine=$engine"; echo "full=$full"; echo "warm=$warm"; echo "atlas=$atlas"; echo "judged=$judged"
-            echo "linux=$linux"; echo "windows=$windows"; } | tee -a "$GITHUB_OUTPUT"
+            echo "linux=$linux"; echo "windows=$windows"; echo "compiles=$compiles"; } | tee -a "$GITHUB_OUTPUT"
+      # The maintainer's PC compiles for Windows four times faster than the hosted runner (8 minutes against
+      # 35 on 2026-12-29). It does so for our own branches while its runner is online and idle
+      # (the job `pc-build`; tools/pc_runner/README.md), for a change to what is compiled: any other is
+      # in the compiler cache whole, about 2 minutes on GitHub's. A failed question counts as "not free".
+      - id: pc
+        if: >-
+          steps.s.outputs.engine == 'true' && steps.s.outputs.compiles == 'true' && github.event_name == 'pull_request'
+          && github.actor == 'BrorH' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ secrets.PC_RUNNER_READ }}  # (reads the runners' state, nothing else)
+        run: |
+          n=$(gh api "repos/${{ github.repository }}/actions/runners" --jq \
+            '[.runners[] | select(.status == "online" and (.busy | not) and any(.labels[]; .name == "pycauset-pc"))] | length') || n=0
+          echo "free=$([ "$n" -gt 0 ] && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
 
   lint:
     # The rule set in pyproject (pycodestyle E, pyflakes F, import order I with pycauset in
@@ -166,6 +182,9 @@ jobs:
     needs: scope
     if: needs.scope.outputs.engine == 'true'
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      actions: read  # (the PC's build, from this run)
     # No macOS job: macOS is not supported in R1 (documentation/dev/R1.md section 8, 2026-12-05).
     strategy:
       fail-fast: false
@@ -182,6 +201,28 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
+      # The wheel `pc-build` made of this same commit, if it comes. Not started within 5 minutes, failed,
+      # or gone quiet: this job compiles as if there were no PC, so the PC can only save time.
+      - name: The PC's build (Windows)
+        id: pc
+        if: runner.os == 'Windows' && needs.scope.outputs.pc == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 50); do
+            state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq \
+              '.jobs[] | select(.name == "Windows build on the PC") | .conclusion // .status') || state=unknown
+            echo "$state"
+            case "$state" in
+              success) gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" -n windows-wheel -D pc-wheel || break
+                       echo "wheel=$(ls pc-wheel/*.whl)" >> "$GITHUB_OUTPUT"; break ;;
+              failure|cancelled|skipped|timed_out) break ;;
+              queued) [ "$i" -lt 15 ] || break ;;
+            esac
+            sleep 20
+          done
+
       # Linux and Windows: a compiler cache, kept between runs (the build was 13 of the Linux
       # job's 17 minutes and 14 of the Windows job's 18; asan.yml has the reasons for the fixed
       # paths). Windows: sccache (ccache's MSVC counterpart) needs Ninja in the MSVC environment.
@@ -191,6 +232,7 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
 
       - name: Compiler cache
+        if: "!steps.pc.outputs.wheel"
         uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: test-${{ matrix.os }}
@@ -203,7 +245,12 @@ jobs:
           evict-old-files: ${{ github.event_name != 'pull_request' && 'job' || '' }}
           variant: ${{ runner.os == 'Windows' && 'sccache' || 'ccache' }}
 
+      - name: Install the PC's build with test dependencies
+        if: steps.pc.outputs.wheel
+        run: python -m pip install "${{ steps.pc.outputs.wheel }}[test]"
+
       - name: Install pycauset with test dependencies (cached compiles)
+        if: "!steps.pc.outputs.wheel"
         env:
           # Linux: the engine core builds with warnings as errors (PYCAUSET_WERROR).
           CMAKE_ARGS: >-
@@ -226,6 +273,7 @@ jobs:
       # Its own step: Windows runs steps in PowerShell, where only the last command's failure
       # fails a step.
       - name: Compiler cache statistics
+        if: "!steps.pc.outputs.wheel"
         run: ${{ runner.os == 'Windows' && 'sccache' || 'ccache' }} --show-stats
 
       - name: Instruction-set lint (no software popcount; dispatched kernel copies present)
@@ -371,6 +419,78 @@ jobs:
         # not a hard gate: shared CI runners are noisy and timing thresholds are
         # enforced locally/on a dedicated machine, not on the CI matrix.
         run: python benchmarks/parity.py --no-record  # (the batch benchmark records its runs)
+
+  pc-build:
+    # Compiles the Windows wheel on the maintainer's PC for the Windows test job above, which waits for it.
+    # Nothing is judged here and `tests` does not read it: that job compiles itself when this one gives nothing.
+    name: Windows build on the PC
+    needs: scope
+    if: needs.scope.outputs.pc == 'true'
+    runs-on: [self-hosted, pycauset-pc]
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # (setuptools_scm, as above)
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Build
+        env:
+          CMAKE_GENERATOR: Ninja
+          CMAKE_BUILD_PARALLEL_LEVEL: "10"  # (units of up to ~2.4 GB, in 32 GB with a desktop open)
+          SKBUILD_BUILD_DIR: build/ci
+        # A Python of the job's own, as the PC outlives it: a copy (GitHub empties RUNNER_TEMP), not a venv,
+        # whose python.exe only starts the real one (a test that kills its child killed the wrong process).
+        # The pins are those of the install step above.
+        run: |
+          Copy-Item -Recurse (Split-Path $env:PC_PYTHON) "$env:RUNNER_TEMP\python"
+          & "$env:RUNNER_TEMP\python\python" -m ensurepip
+          $env:PATH = "$env:RUNNER_TEMP\python;$env:RUNNER_TEMP\python\Scripts;$env:PATH"
+          python -m pip install "scikit-build-core>=0.5" "pybind11==2.12.0" setuptools_scm "scipy-openblas64==0.3.34.481.3" ninja
+          python -m pip wheel --no-build-isolation --no-deps -w dist .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-wheel
+          path: dist/*.whl
+          if-no-files-found: error
+          retention-days: 1
+
+  pc-test:
+    # The same tests on the PC: a real desktop finds what the hosted machines do not (five failures on
+    # 2026-12-30). Its result is its own check, red when a test fails, and `tests` does not read it.
+    name: Windows tests on the PC (not required)
+    needs: [scope, pc-build]
+    if: needs.pc-build.result == 'success'
+    runs-on: [self-hosted, pycauset-pc]
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-wheel
+          path: pc-wheel
+      - name: Install
+        run: |
+          Copy-Item -Recurse (Split-Path $env:PC_PYTHON) "$env:RUNNER_TEMP\python"
+          & "$env:RUNNER_TEMP\python\python" -m ensurepip
+          $wheel = (Get-ChildItem pc-wheel\*.whl).FullName
+          & "$env:RUNNER_TEMP\python\python" -m pip install "${wheel}[test]"
+      - name: Run tests
+        # Under the machine guard: a test that misbehaves is paused before it freezes the desktop.
+        run: >-
+          & "$env:RUNNER_TEMP\python\python" benchmarks/guard.py --
+          "$env:RUNNER_TEMP\python\python" -m pytest
+          -o pythonpath= -o faulthandler_timeout=240 -o tmp_path_retention_policy=none
+          --durations=30 -q --tb=short -rfEs -m "not timed" ${{ needs.scope.outputs.windows }}
+          | Tee-Object "$env:RUNNER_TEMP\tests.log"
+      - name: What failed  # (by name at the top of the run's page: a new failure among the known ones)
+        if: always()
+        run: |
+          $failed = @(Select-String -Path "$env:RUNNER_TEMP\tests.log" -Pattern '^(FAILED|ERROR) (\S+)' | ForEach-Object { '- `' + $_.Matches[0].Groups[2].Value + '`' })
+          @("## Windows tests on the PC: $($failed.Count) failed") + $failed + '' + (Get-Content "$env:RUNNER_TEMP\tests.log" -Tail 1) | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
 
   tests:
     # The test jobs' result under one name, `tests`, which r2's ruleset requires: a skipped matrix job
