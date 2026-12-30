@@ -1,0 +1,891 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "35faac29d1eaf26d8a5cc45c3a765cc37a1ee30c",
+  "time": "2026-12-29T22:42:31+01:00",
+  "author_time": "2026-12-29T22:42:31+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-jsudza",
+  "subject": "PC runs of 29 December, evening: PR 1084 and PR 1094 on Windows (#1103)"
+ },
+ "benchmarks": [
+  {
+   "group": "stream_family_reduce_threads_pc_2",
+   "name": "var tri cols 4000 threads 1[op=var tri cols 4000 threads 1]",
+   "fullname": "stream_family_reduce_threads_pc_2::stream_family_reduce_threads_pc_2::var tri cols 4000 threads 1[op=var tri cols 4000 threads 1]",
+   "params": {
+    "op": "var tri cols 4000 threads 1"
+   },
+   "param": "var tri cols 4000 threads 1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.026198900006420445,
+    "max": 0.026649599996744655,
+    "mean": 0.02649376666765117,
+    "stddev": 0.0002555001387542637,
+    "rounds": 3,
+    "median": 0.026632799999788404,
+    "iqr": 0.0002253499951621052,
+    "q1": 0.026415850003104424,
+    "q3": 0.02664119999826653,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.026198900006420445,
+    "hd15iqr": 0.026649599996744655,
+    "ops": 37.744727374722366,
+    "total": 0.0794813000029535,
+    "iterations": 1,
+    "data": [
+     0.026198900006420445,
+     0.026632799999788404,
+     0.026649599996744655
+    ]
+   }
+  },
+  {
+   "group": "stream_family_reduce_threads_pc_2",
+   "name": "prod tri cols 4000 threads 1[op=prod tri cols 4000 threads 1]",
+   "fullname": "stream_family_reduce_threads_pc_2::stream_family_reduce_threads_pc_2::prod tri cols 4000 threads 1[op=prod tri cols 4000 threads 1]",
+   "params": {
+    "op": "prod tri cols 4000 threads 1"
+   },
+   "param": "prod tri cols 4000 threads 1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.01539269999921089,
+    "max": 0.01549949999753153,
+    "mean": 0.015436233331759771,
+    "stddev": 5.6067934154791184e-05,
+    "rounds": 3,
+    "median": 0.015416499998536892,
+    "iqr": 5.339999916031957e-05,
+    "q1": 0.015404599998873891,
+    "q3": 0.015457999998034211,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.01539269999921089,
+    "hd15iqr": 0.01549949999753153,
+    "ops": 64.78264344077503,
+    "total": 0.04630869999527931,
+    "iterations": 1,
+    "data": [
+     0.01549949999753153,
+     0.015416499998536892,
+     0.01539269999921089
+    ]
+   }
+  },
+  {
+   "group": "stream_family_reduce_threads_pc_2",
+   "name": "prod dense cols 4000 threads 1[op=prod dense cols 4000 threads 1]",
+   "fullname": "stream_family_reduce_threads_pc_2::stream_family_reduce_threads_pc_2::prod dense cols 4000 threads 1[op=prod dense cols 4000 threads 1]",
+   "params": {
+    "op": "prod dense cols 4000 threads 1"
+   },
+   "param": "prod dense cols 4000 threads 1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.014784999999392312,
+    "max": 0.01485540000430774,
+    "mean": 0.014828400002443232,
+    "stddev": 3.7957347143982325e-05,
+    "rounds": 3,
+    "median": 0.014844800003629643,
+    "iqr": 3.520000245771371e-05,
+    "q1": 0.014814900001510978,
+    "q3": 0.014850100003968691,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.014784999999392312,
+    "hd15iqr": 0.01485540000430774,
+    "ops": 67.43815919689467,
+    "total": 0.044485200007329695,
+    "iterations": 1,
+    "data": [
+     0.014784999999392312,
+     0.014844800003629643,
+     0.01485540000430774
+    ]
+   }
+  },
+  {
+   "group": "stream_family_reduce_threads_pc_2",
+   "name": "var tri cols 4000 threads 2[op=var tri cols 4000 threads 2]",
+   "fullname": "stream_family_reduce_threads_pc_2::stream_family_reduce_threads_pc_2::var tri cols 4000 threads 2[op=var tri cols 4000 threads 2]",
+   "params": {
+    "op": "var tri cols 4000 threads 2"
+   },
+   "param": "var tri cols 4000 threads 2",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.013363600002776366,
+    "max": 0.01356120000127703,
+    "mean": 0.013470600002619904,
+    "stddev": 9.981562944274466e-05,
+    "rounds": 3,
+    "median": 0.013487000003806315,
+    "iqr": 9.87999992503319e-05,
+    "q1": 0.01342530000329134,
+    "q3": 0.013524100002541672,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.013363600002776366,
+    "hd15iqr": 0.01356120000127703,
+    "ops": 74.2357430111138,
+    "total": 0.04041180000785971,
+    "iterations": 1,
+    "data": [
+     0.01356120000127703,
+     0.013363600002776366,
+     0.013487000003806315
+    ]
+   }
+  },
+  {
+   "group": "stream_family_reduce_threads_pc_2",
+   "name": "prod tri cols 4000 threads 2[op=prod tri cols 4000 threads 2]",
+   "fullname": "stream_family_reduce_threads_pc_2::stream_family_reduce_threads_pc_2::prod tri cols 4000 threads 2[op=prod tri cols 4000 threads 2]",
+   "params": {
+    "op": "prod tri cols 4000 threads 2"
+   },
+   "param": "prod tri cols 4000 threads 2",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.007598399999551475,
+    "max": 0.007880600001954008,
+    "mean": 0.007714933334985592,
+    "stddev": 0.00014737629911129463,
+    "rounds": 3,
+    "median": 0.007665800003451295,
+    "iqr": 0.00014110000120126642,
+    "q1": 0.007632100001501385,
+    "q3": 0.0077732000027026515,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.007598399999551475,
+    "hd15iqr": 0.007880600001954008,
+    "ops": 129.61874802795913,
+    "total": 0.023144800004956778,
+    "iterations": 1,
+    "data": [
+     0.007665800003451295,
+     0.007880600001954008,
+     0.007598399999551475
+    ]
+   }
+  },
+  {
+   "group": "stream_family_reduce_threads_pc_2",
+   "name": "prod dense cols 4000 threads 2[op=prod dense cols 4000 threads 2]",
+   "fullname": "stream_family_reduce_threads_pc_2::stream_family_reduce_threads_pc_2::prod dense cols 4000 threads 2[op=prod dense cols 4000 threads 2]",
+   "params": {
+    "op": "prod dense cols 4000 threads 2"
+   },
+   "param": "prod dense cols 4000 threads 2",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.008554200001526624,
+    "max": 0.008741900004679337,
+    "mean": 0.008636733335151803,
+    "stddev": 9.587504219782007e-05,
+    "rounds": 3,
+    "median": 0.008614099999249447,
+    "iqr": 9.385000157635659e-05,
+    "q1": 0.008584150000388036,
+    "q3": 0.008678000001964392,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.008554200001526624,
+    "hd15iqr": 0.008741900004679337,
+    "ops": 115.7845172699689,
+    "total": 0.025910200005455408,
+    "iterations": 1,
+    "data": [
+     0.008614099999249447,
+     0.008554200001526624,
+     0.008741900004679337
+    ]
+   }
+  },
+  {
+   "group": "stream_family_reduce_threads_pc_2",
+   "name": "var tri cols 4000 threads 4[op=var tri cols 4000 threads 4]",
+   "fullname": "stream_family_reduce_threads_pc_2::stream_family_reduce_threads_pc_2::var tri cols 4000 threads 4[op=var tri cols 4000 threads 4]",
+   "params": {
+    "op": "var tri cols 4000 threads 4"
+   },
+   "param": "var tri cols 4000 threads 4",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0069605000026058406,
+    "max": 0.007356900001468603,
+    "mean": 0.007107266668754164,
+    "stddev": 0.0002173002602216979,
+    "rounds": 3,
+    "median": 0.007004400002188049,
+    "iqr": 0.000198199999431381,
+    "q1": 0.006982450002396945,
+    "q3": 0.007180650001828326,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.0069605000026058406,
+    "hd15iqr": 0.007356900001468603,
+    "ops": 140.70106647275844,
+    "total": 0.021321800006262492,
+    "iterations": 1,
+    "data": [
+     0.007004400002188049,
+     0.0069605000026058406,
+     0.007356900001468603
+    ]
+   }
+  },
+  {
+   "group": "stream_family_reduce_threads_pc_2",
+   "name": "prod tri cols 4000 threads 4[op=prod tri cols 4000 threads 4]",
+   "fullname": "stream_family_reduce_threads_pc_2::stream_family_reduce_threads_pc_2::prod tri cols 4000 threads 4[op=prod tri cols 4000 threads 4]",
+   "params": {
+    "op": "prod tri cols 4000 threads 4"
+   },
+   "param": "prod tri cols 4000 threads 4",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00410330000158865,
+    "max": 0.004204700002446771,
+    "mean": 0.004140566668259756,
+    "stddev": 5.5783988841463306e-05,
+    "rounds": 3,
+    "median": 0.004113700000743847,
+    "iqr": 5.070000042906031e-05,
+    "q1": 0.004108500001166249,
+    "q3": 0.004159200001595309,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.00410330000158865,
+    "hd15iqr": 0.004204700002446771,
+    "ops": 241.51283631433262,
+    "total": 0.012421700004779268,
+    "iterations": 1,
+    "data": [
+     0.004204700002446771,
+     0.004113700000743847,
+     0.00410330000158865
+    ]
+   }
+  },
+  {
+   "group": "stream_family_reduce_threads_pc_2",
+   "name": "prod dense cols 4000 threads 4[op=prod dense cols 4000 threads 4]",
+   "fullname": "stream_family_reduce_threads_pc_2::stream_family_reduce_threads_pc_2::prod dense cols 4000 threads 4[op=prod dense cols 4000 threads 4]",
+   "params": {
+    "op": "prod dense cols 4000 threads 4"
+   },
+   "param": "prod dense cols 4000 threads 4",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.005027200000768062,
+    "max": 0.0053397000010591,
+    "mean": 0.005222066666950316,
+    "stddev": 0.00016996412336976602,
+    "rounds": 3,
+    "median": 0.005299299999023788,
+    "iqr": 0.00015625000014551915,
+    "q1": 0.005163249999895925,
+    "q3": 0.005319500000041444,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.005027200000768062,
+    "hd15iqr": 0.0053397000010591,
+    "ops": 191.49506580006943,
+    "total": 0.01566620000085095,
+    "iterations": 1,
+    "data": [
+     0.005027200000768062,
+     0.005299299999023788,
+     0.0053397000010591
+    ]
+   }
+  },
+  {
+   "group": "stream_family_reduce_threads_pc_2",
+   "name": "var tri cols 4000 threads 6[op=var tri cols 4000 threads 6]",
+   "fullname": "stream_family_reduce_threads_pc_2::stream_family_reduce_threads_pc_2::var tri cols 4000 threads 6[op=var tri cols 4000 threads 6]",
+   "params": {
+    "op": "var tri cols 4000 threads 6"
+   },
+   "param": "var tri cols 4000 threads 6",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00490929999796208,
+    "max": 0.005045999998401385,
+    "mean": 0.0049629666658195975,
+    "stddev": 7.29282063251059e-05,
+    "rounds": 3,
+    "median": 0.0049336000010953285,
+    "iqr": 6.835000021965243e-05,
+    "q1": 0.004921449999528704,
+    "q3": 0.004989799999748357,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.00490929999796208,
+    "hd15iqr": 0.005045999998401385,
+    "ops": 201.4923869803702,
+    "total": 0.014888899997458793,
+    "iterations": 1,
+    "data": [
+     0.0049336000010953285,
+     0.005045999998401385,
+     0.00490929999796208
+    ]
+   }
+  },
+  {
+   "group": "stream_family_reduce_threads_pc_2",
+   "name": "prod tri cols 4000 threads 6[op=prod tri cols 4000 threads 6]",
+   "fullname": "stream_family_reduce_threads_pc_2::stream_family_reduce_threads_pc_2::prod tri cols 4000 threads 6[op=prod tri cols 4000 threads 6]",
+   "params": {
+    "op": "prod tri cols 4000 threads 6"
+   },
+   "param": "prod tri cols 4000 threads 6",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0029749000023002736,
+    "max": 0.003042699994693976,
+    "mean": 0.003019999998893278,
+    "stddev": 3.9058030784565196e-05,
+    "rounds": 3,
+    "median": 0.0030423999996855855,
+    "iqr": 3.3899996196851134e-05,
+    "q1": 0.0030086500009929296,
+    "q3": 0.0030425499971897807,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.0029749000023002736,
+    "hd15iqr": 0.003042699994693976,
+    "ops": 331.1258279359153,
+    "total": 0.009059999996679835,
+    "iterations": 1,
+    "data": [
+     0.003042699994693976,
+     0.0030423999996855855,
+     0.0029749000023002736
+    ]
+   }
+  },
+  {
+   "group": "stream_family_reduce_threads_pc_2",
+   "name": "prod dense cols 4000 threads 6[op=prod dense cols 4000 threads 6]",
+   "fullname": "stream_family_reduce_threads_pc_2::stream_family_reduce_threads_pc_2::prod dense cols 4000 threads 6[op=prod dense cols 4000 threads 6]",
+   "params": {
+    "op": "prod dense cols 4000 threads 6"
+   },
+   "param": "prod dense cols 4000 threads 6",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0041952999963541515,
+    "max": 0.004725699996924959,
+    "mean": 0.004441166662824496,
+    "stddev": 0.0002673057678775222,
+    "rounds": 3,
+    "median": 0.0044024999951943755,
+    "iqr": 0.0002652000002854038,
+    "q1": 0.0042988999957742635,
+    "q3": 0.004564099996059667,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.0041952999963541515,
+    "hd15iqr": 0.004725699996924959,
+    "ops": 225.16606016402443,
+    "total": 0.013323499988473486,
+    "iterations": 1,
+    "data": [
+     0.0041952999963541515,
+     0.0044024999951943755,
+     0.004725699996924959
+    ]
+   }
+  },
+  {
+   "group": "stream_family_reduce_threads_pc_2",
+   "name": "var tri cols 4000 threads 10[op=var tri cols 4000 threads 10]",
+   "fullname": "stream_family_reduce_threads_pc_2::stream_family_reduce_threads_pc_2::var tri cols 4000 threads 10[op=var tri cols 4000 threads 10]",
+   "params": {
+    "op": "var tri cols 4000 threads 10"
+   },
+   "param": "var tri cols 4000 threads 10",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0037354000014602207,
+    "max": 0.0038702000019839033,
+    "mean": 0.003819500001554843,
+    "stddev": 7.334459774612492e-05,
+    "rounds": 3,
+    "median": 0.003852900001220405,
+    "iqr": 6.740000026184134e-05,
+    "q1": 0.003794150001340313,
+    "q3": 0.0038615500016021542,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.0037354000014602207,
+    "hd15iqr": 0.0038702000019839033,
+    "ops": 261.8143735025317,
+    "total": 0.011458500004664529,
+    "iterations": 1,
+    "data": [
+     0.0037354000014602207,
+     0.003852900001220405,
+     0.0038702000019839033
+    ]
+   }
+  },
+  {
+   "group": "stream_family_reduce_threads_pc_2",
+   "name": "prod tri cols 4000 threads 10[op=prod tri cols 4000 threads 10]",
+   "fullname": "stream_family_reduce_threads_pc_2::stream_family_reduce_threads_pc_2::prod tri cols 4000 threads 10[op=prod tri cols 4000 threads 10]",
+   "params": {
+    "op": "prod tri cols 4000 threads 10"
+   },
+   "param": "prod tri cols 4000 threads 10",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.002318899998499546,
+    "max": 0.002425599996058736,
+    "mean": 0.002377599996786254,
+    "stddev": 5.414877518431148e-05,
+    "rounds": 3,
+    "median": 0.0023882999958004802,
+    "iqr": 5.33499987795949e-05,
+    "q1": 0.0023535999971500132,
+    "q3": 0.002406949995929608,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.002318899998499546,
+    "hd15iqr": 0.002425599996058736,
+    "ops": 420.5921943773875,
+    "total": 0.0071327999903587624,
+    "iterations": 1,
+    "data": [
+     0.0023882999958004802,
+     0.002318899998499546,
+     0.002425599996058736
+    ]
+   }
+  },
+  {
+   "group": "stream_family_reduce_threads_pc_2",
+   "name": "prod dense cols 4000 threads 10[op=prod dense cols 4000 threads 10]",
+   "fullname": "stream_family_reduce_threads_pc_2::stream_family_reduce_threads_pc_2::prod dense cols 4000 threads 10[op=prod dense cols 4000 threads 10]",
+   "params": {
+    "op": "prod dense cols 4000 threads 10"
+   },
+   "param": "prod dense cols 4000 threads 10",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0035501000020303763,
+    "max": 0.003649600002972875,
+    "mean": 0.003610100000514649,
+    "stddev": 5.282281632675639e-05,
+    "rounds": 3,
+    "median": 0.0036305999965406954,
+    "iqr": 4.975000047124922e-05,
+    "q1": 0.003590349999285536,
+    "q3": 0.003640099999756785,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.0035501000020303763,
+    "hd15iqr": 0.003649600002972875,
+    "ops": 277.00063706197665,
+    "total": 0.010830300001543947,
+    "iterations": 1,
+    "data": [
+     0.003649600002972875,
+     0.0036305999965406954,
+     0.0035501000020303763
+    ]
+   }
+  },
+  {
+   "group": "stream_family_reduce_threads_pc_2",
+   "name": "var tri cols 4000 threads 14[op=var tri cols 4000 threads 14]",
+   "fullname": "stream_family_reduce_threads_pc_2::stream_family_reduce_threads_pc_2::var tri cols 4000 threads 14[op=var tri cols 4000 threads 14]",
+   "params": {
+    "op": "var tri cols 4000 threads 14"
+   },
+   "param": "var tri cols 4000 threads 14",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00356659999670228,
+    "max": 0.003809900001215283,
+    "mean": 0.003663566666849268,
+    "stddev": 0.00012894387810630025,
+    "rounds": 3,
+    "median": 0.003614200002630241,
+    "iqr": 0.00012165000225650147,
+    "q1": 0.0035903999996662606,
+    "q3": 0.003712050001922762,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.00356659999670228,
+    "hd15iqr": 0.003809900001215283,
+    "ops": 272.95804633467134,
+    "total": 0.010990700000547804,
+    "iterations": 1,
+    "data": [
+     0.00356659999670228,
+     0.003614200002630241,
+     0.003809900001215283
+    ]
+   }
+  },
+  {
+   "group": "stream_family_reduce_threads_pc_2",
+   "name": "prod tri cols 4000 threads 14[op=prod tri cols 4000 threads 14]",
+   "fullname": "stream_family_reduce_threads_pc_2::stream_family_reduce_threads_pc_2::prod tri cols 4000 threads 14[op=prod tri cols 4000 threads 14]",
+   "params": {
+    "op": "prod tri cols 4000 threads 14"
+   },
+   "param": "prod tri cols 4000 threads 14",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0023014999969745986,
+    "max": 0.0024018999974941835,
+    "mean": 0.0023374333298609904,
+    "stddev": 5.595224231353858e-05,
+    "rounds": 3,
+    "median": 0.0023088999951141886,
+    "iqr": 5.020000025979243e-05,
+    "q1": 0.0023051999960443936,
+    "q3": 0.002355399996304186,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.0023014999969745986,
+    "hd15iqr": 0.0024018999974941835,
+    "ops": 427.81968889759565,
+    "total": 0.007012299989582971,
+    "iterations": 1,
+    "data": [
+     0.0024018999974941835,
+     0.0023014999969745986,
+     0.0023088999951141886
+    ]
+   }
+  },
+  {
+   "group": "stream_family_reduce_threads_pc_2",
+   "name": "prod dense cols 4000 threads 14[op=prod dense cols 4000 threads 14]",
+   "fullname": "stream_family_reduce_threads_pc_2::stream_family_reduce_threads_pc_2::prod dense cols 4000 threads 14[op=prod dense cols 4000 threads 14]",
+   "params": {
+    "op": "prod dense cols 4000 threads 14"
+   },
+   "param": "prod dense cols 4000 threads 14",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0036191999970469624,
+    "max": 0.003679300003568642,
+    "mean": 0.0036442000006597177,
+    "stddev": 3.1297127429101724e-05,
+    "rounds": 3,
+    "median": 0.0036341000013635494,
+    "iqr": 3.005000326083973e-05,
+    "q1": 0.003626649999205256,
+    "q3": 0.0036567000024660956,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.0036191999970469624,
+    "hd15iqr": 0.003679300003568642,
+    "ops": 274.40864931095103,
+    "total": 0.010932600001979154,
+    "iterations": 1,
+    "data": [
+     0.0036341000013635494,
+     0.0036191999970469624,
+     0.003679300003568642
+    ]
+   }
+  },
+  {
+   "group": "stream_family_reduce_threads_pc_2",
+   "name": "var tri cols 4000 threads 20[op=var tri cols 4000 threads 20]",
+   "fullname": "stream_family_reduce_threads_pc_2::stream_family_reduce_threads_pc_2::var tri cols 4000 threads 20[op=var tri cols 4000 threads 20]",
+   "params": {
+    "op": "var tri cols 4000 threads 20"
+   },
+   "param": "var tri cols 4000 threads 20",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.003816600001300685,
+    "max": 0.004360400002042297,
+    "mean": 0.00408413333449668,
+    "stddev": 0.0002720051719146,
+    "rounds": 3,
+    "median": 0.004075400000147056,
+    "iqr": 0.0002719000003708061,
+    "q1": 0.0039460000007238705,
+    "q3": 0.0042179000010946766,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.003816600001300685,
+    "hd15iqr": 0.004360400002042297,
+    "ops": 244.84998850392282,
+    "total": 0.012252400003490038,
+    "iterations": 1,
+    "data": [
+     0.003816600001300685,
+     0.004075400000147056,
+     0.004360400002042297
+    ]
+   }
+  },
+  {
+   "group": "stream_family_reduce_threads_pc_2",
+   "name": "prod tri cols 4000 threads 20[op=prod tri cols 4000 threads 20]",
+   "fullname": "stream_family_reduce_threads_pc_2::stream_family_reduce_threads_pc_2::prod tri cols 4000 threads 20[op=prod tri cols 4000 threads 20]",
+   "params": {
+    "op": "prod tri cols 4000 threads 20"
+   },
+   "param": "prod tri cols 4000 threads 20",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.002326199995877687,
+    "max": 0.0026189999989583157,
+    "mean": 0.002445566664391663,
+    "stddev": 0.00015370544471339593,
+    "rounds": 3,
+    "median": 0.002391499998338986,
+    "iqr": 0.0001464000015403144,
+    "q1": 0.0023588499971083365,
+    "q3": 0.002505249998648651,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.002326199995877687,
+    "hd15iqr": 0.0026189999989583157,
+    "ops": 408.9031857361987,
+    "total": 0.007336699993174989,
+    "iterations": 1,
+    "data": [
+     0.002326199995877687,
+     0.002391499998338986,
+     0.0026189999989583157
+    ]
+   }
+  },
+  {
+   "group": "stream_family_reduce_threads_pc_2",
+   "name": "prod dense cols 4000 threads 20[op=prod dense cols 4000 threads 20]",
+   "fullname": "stream_family_reduce_threads_pc_2::stream_family_reduce_threads_pc_2::prod dense cols 4000 threads 20[op=prod dense cols 4000 threads 20]",
+   "params": {
+    "op": "prod dense cols 4000 threads 20"
+   },
+   "param": "prod dense cols 4000 threads 20",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.003857399999105837,
+    "max": 0.0038853000005474314,
+    "mean": 0.003867066666619697,
+    "stddev": 1.5800106018479627e-05,
+    "rounds": 3,
+    "median": 0.0038585000002058223,
+    "iqr": 1.3950000720797107e-05,
+    "q1": 0.0038579499996558297,
+    "q3": 0.003871900000376627,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.003857399999105837,
+    "hd15iqr": 0.0038853000005474314,
+    "ops": 258.5939385612211,
+    "total": 0.011601199999859091,
+    "iterations": 1,
+    "data": [
+     0.0038853000005474314,
+     0.003857399999105837,
+     0.0038585000002058223
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-29T22:04:15.700476+00:00",
+ "version": "5.1.0",
+ "suite": "stream_family_reduce_threads_pc_2",
+ "argv": [
+  "fix2"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "pr1084-a10f404d",
+  "pycauset": "C:\\scratch\\pr1084_a10f404d",
+  "script": "triscale.py",
+  "sample": "median of one process",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.152
+}

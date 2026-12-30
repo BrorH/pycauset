@@ -23,7 +23,8 @@ The layers' guards (documentation/dev/design/LAYER_ENFORCEMENT.md §6), judged f
   locks, the checks themselves) carries the label `layer-guards`;
 * an **exception** (a file added to a key's legacy list, a bypass count of tools/layers.json that
   rises in total or is removed, a new shared layer with an open lock, a lock of an existing layer
-  opened or removed, a layer declared to need no block) is never red and never green:
+  opened or removed, a layer declared to need no block, a door that lost its mark, a place on the
+  compiler's list that no longer waits by its status alone) is never red and never green:
   `--only signoff` lists the PR's exceptions, and
   .github/workflows/bror-signoff.yml holds the required status "Bror's sign-off" at pending
   (yellow) until Bror himself signs off in a review at its head commit (SIGNOFF.md). Without an exception
@@ -51,6 +52,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "benchmarks"))
 import benchdb  # noqa: E402
+import check_doors  # noqa: E402
 import check_layers  # noqa: E402
 
 ENGINE = ("src", "include")
@@ -143,6 +145,73 @@ def _table_at(sha: str) -> dict[str, list[dict]]:
 
 
 
+def _count_at(shas: tuple[str, str], path: str) -> tuple[str | None, str | None]:
+    """The count file `path` at both commits. In the compiler's list a function that moved to another file with
+    all its uses is followed first (check_doors.follow_moves), so a move is no rise."""
+    was, now = (_at(sha, path) for sha in shas)
+    if path == check_layers.DOORS and was is not None and now is not None:
+        old, new = check_doors.parse(was), check_doors.parse(now)
+        was = check_doors.write(check_doors.follow_moves(old, new))
+    return was, now
+
+
+def marks_removed(old: dict[str, str], new: dict[str, str]) -> list[str]:
+    """The doors whose mark (PYCAUSET_DOOR, core/Doors.hpp) went while the door stayed: `old` and `new` are the
+    engine's files. A declaration that stands there unmarked, or a name that lost its last mark and is still called."""
+    mark = re.compile(r"PYCAUSET_DOOR\((\w+)\)\s*")
+    def doors(files: dict[str, str]) -> dict[tuple[str, str], list[tuple[str, str]]]:
+        found: dict[tuple[str, str], list[tuple[str, str]]] = {}
+        for file, text in files.items():
+            for line in text.splitlines():
+                if (m := mark.search(line)) and not line.lstrip().startswith(("//", "#")):
+                    plain = mark.sub("", line).strip()
+                    found.setdefault((m[1], check_doors.door_name(re.sub(r"\s*[:={;].*", "", plain.split("(")[0]))),
+                                     []).append((file, plain))
+        return found
+
+    was, now, out = doors(old), doors(new), []
+    for (kind, name), places in sorted(was.items()):
+        for file, plain in places:
+            if any(line.strip() == plain for line in new.get(file, "").splitlines()):
+                out.append(f"{file}: {name} is no longer marked as a door ({kind}): its uses leave the compiler's list")
+        if (kind, name) not in now and any(re.search(rf"\b{name}\s*[(<]", text) for text in new.values()):
+            out.append(f"{name}: no declaration is marked as a door ({kind}) any more, and it is still used")
+    return out
+
+
+def called_settled(old: tuple[str | None, str | None], new: tuple[str | None, str | None]) -> list[str]:
+    """The places that the PR says wait for nothing (`stays`, `held`) and that did not say so before: a list that
+    empties by a new word is not work done. `old` and `new`: (the compiler's list, the hand-kept rows)."""
+    out = []
+    readers = ((check_layers.DOORS, lambda text: check_doors.settled(check_doors.parse(text))),
+               (check_layers.DOORS_BY_HAND, check_doors.settled_by_hand))
+    for (path, read), was, now in zip(readers, old, new):
+        if was is None:
+            continue
+        if now is None:
+            out.append(f"{path}: the file is gone, and with it what waits")
+            continue
+        before = read(was)
+        out += [f"{path}: {at}: {n} place(s) said to wait for nothing (stays / held), it was {before.get(at, 0)}: "
+                "work that is called settled, not done" for at, n in sorted(read(now).items()) if n > before.get(at, 0)]
+    return out
+
+
+def _engine_at(sha: str) -> dict[str, str]:
+    files = subprocess.run(["git", "grep", "-lE", "[(]", sha, "--", *ENGINE], capture_output=True,
+                           text=True).stdout.splitlines()
+    names = [f.split(":", 1)[1] for f in files]
+    blob = subprocess.run(["git", "cat-file", "--batch"], input="".join(f"{sha}:{f}\n" for f in names).encode(),
+                          capture_output=True).stdout
+    out, at = {}, 0
+    for f in names:
+        end = blob.index(b"\n", at)
+        n = int(blob[at:end].split()[2])
+        out[f] = blob[end + 1:end + 1 + n].decode(errors="replace")
+        at = end + 2 + n
+    return out
+
+
 def layer_rules(base: str, head: str, labels: set[str]) -> tuple[list[str], list[str]]:
     """(the guard rules broken: red; the PR's exceptions to the shared layers: Bror's sign-off)"""
     merge_base = subprocess.run(["git", "merge-base", base, head], capture_output=True, text=True,
@@ -187,18 +256,21 @@ def layer_rules(base: str, head: str, labels: set[str]) -> tuple[list[str], list
     counts = sorted({(f, n) for t in (old, new) for locks in t.values() for lock in locks
                      for f, n in lock.get("counts", ())})
     for path, name in counts:
-        was, now = (None if (text := _at(sha, path)) is None else check_layers.total(text, path, name)
-                    for sha in (merge_base, head))
+        texts = _count_at((merge_base, head), path)
+        was, now = (None if text is None else check_layers.total(text, path, name) for text in texts)
         if was is not None and now is None:
             grew.append(f"{path}: the count {name} is gone (it was {was})")
         if was is not None and now is not None and now > was:
             grew.append(f"{path}: {name} rose from {was} to {now}: a bypass count only goes down")
             continue
-        old_e, new_e = (None if (text := _at(sha, path)) is None else check_layers.entries(text, path, name)
-                        for sha in (merge_base, head))
+        old_e, new_e = (None if text is None else check_layers.entries(text, path, name) for text in texts)
         added = sorted(k for k, n in (new_e or {}).items() if old_e is not None and n > old_e.get(k, 0))
         if added:  # (the count did not rise, but an entry is new: one taken out, another let in)
             grew.append(f"{path}: {name} gains {', '.join(added)}: a new entry in a list that only shrinks")
+    lists = (_count_at((merge_base, head), path) for path in (check_layers.DOORS, check_layers.DOORS_BY_HAND))
+    grew += called_settled(*zip(*lists))
+    if any(p.startswith(ENGINE) for p in changed):
+        grew += marks_removed(_engine_at(merge_base), _engine_at(head))
     floors = sorted({(f, n) for t in (old, new) for locks in t.values() for lock in locks
                      for f, n in lock.get("floors", ())})
     for path, name in floors:

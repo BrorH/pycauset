@@ -6,6 +6,7 @@
 #include <memory>
 #include <vector>
 
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/vector/VectorBase.hpp"
 
@@ -35,9 +36,9 @@ std::unique_ptr<MatrixBase> as_row_matrix(const VectorBase& v);  // (VectorOps.h
 // view-applied: each class's typed reader (values::read_rows_into), in parallel tiles; windows of
 // structured classes through the virtual accessor. Compiled with the value reader (Values*.cpp).
 template <typename C>
-void read_rows(const MatrixBase& a, uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, C* out);
+PYCAUSET_DOOR(reader) void read_rows(const MatrixBase& a, uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, C* out);
 template <typename C>  // (whole rows)
-void read_rows(const MatrixBase& a, uint64_t i0, uint64_t i1, C* out) { read_rows<C>(a, i0, i1, 0, a.cols(), out); }
+PYCAUSET_DOOR(reader) void read_rows(const MatrixBase& a, uint64_t i0, uint64_t i1, C* out) { read_rows<C>(a, i0, i1, 0, a.cols(), out); }
 // A class whose whole rows read its storage's columns (the symmetric family's lower half, a
 // transposed dense matrix: values::Reader::tiles) is read in the access planner's pieces where its
 // rows would be read down those columns past the memory (math/Access.hpp). read_pieces: logical
@@ -73,10 +74,10 @@ inline uint64_t diagonal_length(uint64_t rows, uint64_t cols, int64_t k) {
     return m >= rows ? 0 : std::min(rows - m, cols);
 }
 template <typename C>
-void read_diagonal(const MatrixBase& a, int64_t offset, C* out);
+PYCAUSET_DOOR(reader) void read_diagonal(const MatrixBase& a, int64_t offset, C* out);
 // The main diagonal, min(rows, cols) entries.
 template <typename C>
-void read_diagonal(const MatrixBase& a, C* out) { read_diagonal(a, 0, out); }
+PYCAUSET_DOOR(reader) void read_diagonal(const MatrixBase& a, C* out) { read_diagonal(a, 0, out); }
 // The whole main diagonal, or a whole vector, in a buffer of its own.
 template <typename C>
 std::vector<C> diagonal_values(const MatrixBase& a) {
@@ -97,6 +98,7 @@ std::vector<C> vector_values(const VectorBase& v) {
     EXTERN template void read_pieces<C>(const MatrixBase&, uint64_t, uint64_t, uint64_t, uint64_t, PieceRows<C>); \
     EXTERN template uint64_t piece_band_rows<C>(const MatrixBase&, uint64_t, access::Bands&); \
     EXTERN template void read_diagonal<C>(const MatrixBase&, int64_t, C*);
+#ifndef PYCAUSET_LIST_DOORS  // (MSVC drops a mark at an explicit instantiation: core/Doors.hpp)
 PYCAUSET_VIEW_READ(int8_t, extern)
 PYCAUSET_VIEW_READ(int16_t, extern)
 PYCAUSET_VIEW_READ(int32_t, extern)
@@ -109,5 +111,6 @@ PYCAUSET_VIEW_READ(float, extern)
 PYCAUSET_VIEW_READ(double, extern)
 PYCAUSET_VIEW_READ(std::complex<float>, extern)
 PYCAUSET_VIEW_READ(std::complex<double>, extern)
+#endif
 
 }  // namespace pycauset

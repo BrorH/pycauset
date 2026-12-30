@@ -1,5 +1,6 @@
 #pragma once
 
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/core/AccessCounter.hpp"
 
 #include <cstdint>
@@ -53,18 +54,18 @@ public:
     }
 
     // Generic per-element access; see MatrixBase (counted wrappers over element_* virtuals).
-    double get_element_as_double(uint64_t i) const {
+    PYCAUSET_DOOR(element) double get_element_as_double(uint64_t i, key::Element = PYCAUSET_CALLER_ELEMENT) const {
         access_counter::hit();
         return element_as_double(i);
     }
-    std::complex<double> get_element_as_complex(uint64_t i) const {
+    PYCAUSET_DOOR(element) std::complex<double> get_element_as_complex(uint64_t i, key::Element = PYCAUSET_CALLER_ELEMENT) const {
         access_counter::hit();
         return element_as_complex(i);
     }
 
 protected:
-    virtual double element_as_double(uint64_t i) const = 0;
-    virtual std::complex<double> element_as_complex(uint64_t i) const {
+    PYCAUSET_DOOR(element) virtual double element_as_double(uint64_t i) const = 0;
+    PYCAUSET_DOOR(element) virtual std::complex<double> element_as_complex(uint64_t i) const {
         return std::complex<double>(element_as_double(i), 0.0);
     }
 

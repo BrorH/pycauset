@@ -17,6 +17,7 @@
 // caller's claim when that covers it. The user's storage made inside a call (a lazy result
 // realized) is not the call's: Plan::Outside.
 
+#include "pycauset/core/Doors.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <functional>
@@ -183,7 +184,7 @@ class Plan {
 public:
     struct State;
     Plan();  // no plan (to be assigned one)
-    explicit Plan(const Cost& cost);
+    PYCAUSET_DOOR(plan) explicit Plan(const Cost& cost);
     Plan(Plan&&) noexcept;
     Plan& operator=(Plan&&) noexcept;
     ~Plan();
@@ -239,7 +240,7 @@ public:
     // apart, and disagreed: a result mapped as fitting and written as not went through the mapping
     // on Linux and explicitly on Windows. With no plan, the budget's room now (the same rule) and
     // nothing drawn. Any thread may ask (no placement).
-    static Writes writes(uint64_t bytes, std::shared_ptr<void>& share);
+    PYCAUSET_DOOR(budget) static Writes writes(uint64_t bytes, std::shared_ptr<void>& share);
     // Where `storage` is for the call (Residency): the governing plan's record, made when the plan
     // was (its declared operands, against the room it read less its claim, each Resident one
     // drawing that room down), or on the first ask for a storage it did not declare (a result
@@ -265,7 +266,7 @@ public:
     // claimed() and the Resident records see it; below it the step would read its operand several
     // times over: catalog 487); more than `min` only when more than `useful` fits. claimed() 0 when
     // neither is granted.
-    static Plan step(const char* op, uint64_t min, uint64_t useful, uint64_t want);
+    PYCAUSET_DOOR(step) static Plan step(const char* op, uint64_t min, uint64_t useful, uint64_t want);
     // Working memory of `bytes` drawn from the governing plan's claim for its route's work (the
     // route declared it: the panel product's two panels), held while the token lives and given back
     // when it goes; null where the claim's work part does not cover it (or no plan governs), so the
@@ -279,7 +280,7 @@ public:
     // over as the threads that run parts at once (20 on the PC), which no fixed slack covers. Every
     // family's parallel loop whose parts take PoolScratch claims it here. The trivial plan under
     // budget::kSmallBytes, as entry_plan's: a loop of a few microseconds reads no memory figure.
-    static Plan loop(const char* op, uint64_t parts, uint64_t per_part, uint64_t shared = 0);
+    PYCAUSET_DOOR(step) static Plan loop(const char* op, uint64_t parts, uint64_t per_part, uint64_t shared = 0);
     // Whether storage of `bytes` built only to make the passes that follow faster (bits built from
     // points, from a closure's pairs) is built: when it takes at most half the room, the rest left
     // to the work itself. One rule for every planner that builds such storage (order/RelationMatrix).
@@ -330,7 +331,7 @@ public:
     // With no plan, the budget's answer now. The answer is keyed by (p, bytes, in_flight) and kept
     // for the call: a range freed and mapped again at the same address in a long call gets the first
     // answer, and pressure that rises mid-call is not seen. Both move reads only, never values.
-    static uint64_t keep(const void* p, uint64_t bytes, uint64_t in_flight);
+    PYCAUSET_DOOR(budget) static uint64_t keep(const void* p, uint64_t bytes, uint64_t in_flight);
     // The bytes of [p, p + bytes) that a running call's plan holds resident (its operands' Resident
     // records): the run-time controllers write such pages but never release them during the call
     // (the write-behind's passes; LAYER_ENFORCEMENT.md §4.10). 0 outside every call.

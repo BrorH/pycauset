@@ -94,6 +94,10 @@ For a step that merges:
   time, or 64 x 64 bits at a time.
   Its inner loops are functions with plain arguments (`transpose_tile`, `count_columns`, `take_tile`, ...), not lambdas: a lambda
   the compiler keeps out of line reads each captured pointer again after every store.
+  Rows made in memory (a triangle's) are made a panel of about 2^15 values at a time (`kPanel`), and a panel that is one
+  constant (left of the diagonal) is one row that stands for all of them: whole rows were 2 MB a thread, and on 20 threads
+  `prod` took 2.5 times as long as on 6. The panel does not change how a column's values are grouped. The blocks' running
+  values lie in one pool block, not in a vector each (new pages every call on Windows).
 - **A symmetric kind** is read by its stored half: each value and its mirror in one call (one line), or each stored row as
   a row's part and as a part of every column it crosses (`mirrored_totals`). In memory, lines along the rows are read this
   way for light lanes at every size, and for the rest from n = 6,144 (`kMirroredRows`): max and argmax were 1.3-2.5 times

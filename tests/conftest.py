@@ -137,6 +137,9 @@ def pinned_room(room):
     limit = pc.get_memory_limit()
     pc.set_memory_limit(None)
     gc.collect()  # (closing temporaries)
+    # Unwritten file data of earlier work goes out first: counted at the pin and written after it,
+    # it made the room larger by its size (15 MB pinned became 362 MB half a second later).
+    native._write_behind_flush_now()
     # The room is the available figure less the reserve and what the budget still keeps back from
     # it: claims and held file pages not yet in memory (the write-behind; on Windows those of
     # earlier tests' files stay held), so the room is `room` on top of them.

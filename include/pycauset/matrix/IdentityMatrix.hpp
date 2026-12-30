@@ -1,5 +1,6 @@
 #pragma once
 
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/core/MatrixTraits.hpp"
@@ -79,11 +80,11 @@ public:
                      pycauset::Structure::IDENTITY,
                      MatrixTraits<T>::data_type) {}
 
-    void set(uint64_t /*i*/, uint64_t /*j*/, T /*value*/) {
+    PYCAUSET_DOOR(element) void set(uint64_t /*i*/, uint64_t /*j*/, T /*value*/, key::Element = PYCAUSET_CALLER_ELEMENT) {
         throw std::runtime_error("Cannot modify IdentityMatrix elements");
     }
 
-    T get(uint64_t i, uint64_t j) const {
+    PYCAUSET_DOOR(element) T get(uint64_t i, uint64_t j, key::Element = PYCAUSET_CALLER_ELEMENT) const {
         if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
         if (i == j) return static_cast<T>(1);
         return static_cast<T>(0);
@@ -98,7 +99,7 @@ public:
         }
     }
 
-    std::complex<double> element_as_complex(uint64_t i, uint64_t j) const override {
+    PYCAUSET_DOOR(element) std::complex<double> element_as_complex(uint64_t i, uint64_t j) const override {
         if (i != j && i < rows() && j < cols()) return {};  // (ViewValue.hpp)
         return view_value(get(i, j), scalar_, is_conjugated());
     }

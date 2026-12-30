@@ -67,7 +67,7 @@ std::unique_ptr<PersistentObject> TriangularMatrix<bool>::clone() const {
     return out;
 }
 
-void TriangularMatrix<bool>::set(uint64_t i, uint64_t j, bool value) {
+void TriangularMatrix<bool>::set(uint64_t i, uint64_t j, bool value, key::Element) {
     set_many(Targets{{&i, 1}, {&j, 1}}, &value, 0);
 }
 
@@ -136,7 +136,7 @@ void TriangularMatrix<bool>::set_many(const Targets& targets, const bool* values
     });
 }
 
-bool TriangularMatrix<bool>::get(uint64_t i, uint64_t j) const {
+bool TriangularMatrix<bool>::get(uint64_t i, uint64_t j, key::Element) const {
     if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
     if (is_transposed()) {
         std::swap(i, j);

@@ -6,6 +6,7 @@ check of a save, the export guard, the planned eigensolvers and the integer prod
 
 Run it once per build (PYTHONPATH picks the build; `--label` names it in the run's profile) and
 compare the medians. Each call is timed `--repeat` times; the first, warm-up call is not kept.
+`--one-value`: only the reads and writes of one element, per call, for each storage that answers them.
 """
 
 from __future__ import annotations
@@ -21,13 +22,39 @@ import numpy as np  # noqa: E402
 from benchdb import Run, add_arguments
 
 
+def one_value(run: Run, repeat: int, calls: int = 2000) -> None:
+    """One element read or written by an index, per call: a sample is the mean of `calls` calls."""
+    a = np.random.default_rng(0).random((40, 40))
+    M, B, Z = pc.matrix(a), pc.matrix(a > 0.5), pc.matrix(a + 1j * a)
+    V, W = pc.vector(a[0]), pc.vector(a[0] > 0.5)
+    reads = {"float64": M, "bool": B, "complex128": Z, "float32": pc.matrix(a.astype("f4")), "transposed": M.T,
+             "scaled": 2 * M, "causal": pc.causal_matrix(np.triu(a > 0.5, 1)), "identity": pc.identity(40)}
+    ops = {f"read {k}": (lambda x: lambda: x[3, 7])(x) for k, x in reads.items()}
+    ops |= {f"read vector {k}": (lambda x: lambda: x[5])(x) for k, x in (("float64", V), ("bool", W))}
+    for k, x, at, value in (("float64", M, (3, 7), 1.5), ("bool", B, (3, 7), True), ("complex128", Z, (3, 7), 1j),
+                            ("vector float64", V, 5, 1.5)):
+        ops[f"write {k}"] = (lambda x, at, value: lambda: x.__setitem__(at, value))(x, at, value)
+    for name, op in ops.items():
+        samples = []
+        for _ in range(repeat + 1):
+            t0 = time.perf_counter()
+            for _ in range(calls):
+                op()
+            samples.append((time.perf_counter() - t0) / calls)
+        run.add(name, samples[1:], group="one value")
+    run.save()
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--label", default="", help="the build's name, kept in the run's profile")
     ap.add_argument("--repeat", type=int, default=7)
+    ap.add_argument("--one-value", action="store_true", help="only single-element reads and writes, per call")
     add_arguments(ap)
     a = ap.parse_args()
     run = Run("overhead", a, settings={"build": a.label, "pycauset": os.path.dirname(pc.__file__)})
+    if a.one_value:
+        return one_value(run, a.repeat)
     rng = np.random.default_rng(7)
     tmp = tempfile.mkdtemp(prefix="pycauset-overhead-")
     pc.set_backing_dir(tmp)

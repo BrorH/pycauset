@@ -30,6 +30,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/core/Types.hpp"
 #include "pycauset/matrix/BitClosureMatrix.hpp"
 #include "pycauset/matrix/BlockMatrix.hpp"
@@ -250,7 +251,7 @@ inline const TriangularMatrix<bool>* view_bits(const MatrixBase& m) {
 // caller's to apply), or nullptr when `v` is another class or dtype. The caller's own read key
 // (Keys.hpp): a storage's bytes are never handed out without one.
 template <typename T>
-auto data(const VectorBase& v, key::Read read) {  // const T* (const uint64_t*, the words, for bool)
+PYCAUSET_DOOR(raw_read) auto data(const VectorBase& v, key::Read read) {  // const T* (const uint64_t*, the words, for bool)
     const auto* d = as<DenseVector<T>>(v);
     return d != nullptr ? d->data(read) : nullptr;
 }

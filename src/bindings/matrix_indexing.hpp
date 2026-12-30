@@ -12,6 +12,7 @@
 #include "bindings_common.hpp"
 #include "element_conversion.hpp"
 #include "numpy_import.hpp"
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 
 namespace pycauset_bindings::indexing {
@@ -48,9 +49,9 @@ std::vector<uint64_t> slice_positions(const SliceInfo& s);
 // Elements through every view (the class's element rules; element_set_checked refuses a non-finite
 // value where the class cannot hold it).
 std::string describe(const MatrixBase& mat);
-py::object element_get(const MatrixBase& mat, uint64_t i, uint64_t j);
-void element_set(MatrixBase& mat, uint64_t i, uint64_t j, const py::object& value);
-void element_set_checked(MatrixBase& mat, uint64_t i, uint64_t j, const py::object& value);
+PYCAUSET_DOOR(element) py::object element_get(const MatrixBase& mat, uint64_t i, uint64_t j);
+PYCAUSET_DOOR(element) void element_set(MatrixBase& mat, uint64_t i, uint64_t j, const py::object& value);
+PYCAUSET_DOOR(element) void element_set_checked(MatrixBase& mat, uint64_t i, uint64_t j, const py::object& value);
 std::optional<py::object> pending_product_value(const MatrixBase& mat, uint64_t i, uint64_t j);
 
 // M[key] and M[key] = value for every class; the other operand of a bitwise operator as a matrix.

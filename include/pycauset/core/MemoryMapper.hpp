@@ -1,5 +1,6 @@
 #pragma once
 
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/core/Keys.hpp"
 
 #include <any>
@@ -80,8 +81,8 @@ public:
                  bool private_writes = false, bool section = false);
     ~MemoryMapper();
 
-    void* get_data(pycauset::key::Raw);
-    const void* get_data(pycauset::key::Read) const;
+    PYCAUSET_DOOR(raw_write) void* get_data(pycauset::key::Raw);
+    PYCAUSET_DOOR(raw_read) const void* get_data(pycauset::key::Read) const;
     
     size_t get_data_size() const;
     size_t get_offset() const { ensure(); return offset_; }
@@ -106,7 +107,7 @@ public:
     // one), by name, and kept only if it is still the mapped file (a save may rename another file
     // over this one, and the mapping goes on reading the old file): fd + 1 here, for pread.
     // Null where there is none (RAM storage, small files).
-    void* read_handle() const {
+    PYCAUSET_DOOR(raw_read) void* read_handle() const {
         ensure();
 #ifndef _WIN32
         if (read_lazy_.load(std::memory_order_acquire)) open_read_handle();
@@ -122,7 +123,7 @@ public:
     // Given once: a fresh file (created here, shared, at least explicit_read_min_bytes()) that no
     // write has gone through the write gate yet; null after that and for every other storage.
     // The sink gives it back with release_write_handle when done.
-    void* take_write_handle();
+    PYCAUSET_DOOR(raw_write) void* take_write_handle();
     // A handle that writes the file through the file cache, coherent with the mapping (Windows: the
     // file's own; POSIX: none, the write handle's writes are cached already): a spilled stripe's
     // writes (RangeWriter::spill), whose later pieces go into the mapping.
@@ -165,7 +166,7 @@ public:
     // instead of the elements; it is dropped (and with it the operands) once realized.
     using Producer = std::function<std::shared_ptr<MemoryMapper>()>;
     static std::shared_ptr<MemoryMapper> pending(Producer producer, std::shared_ptr<const pycauset::LazyRecipe> recipe);
-    bool is_pending() const { return pending_.load(std::memory_order_acquire); }
+    PYCAUSET_DOOR(pending) bool is_pending() const { return pending_.load(std::memory_order_acquire); }
     // A file mapped shared across a fork: a forked child's view of its parent's file-backed
     // storage, or the parent's own storage mapped before a fork since. A write there would
     // reach the other process (a matrix in RAM, or a loaded file's copy-on-write mapping, is
@@ -179,7 +180,7 @@ public:
     // thread by the storage's address: a new pending storage at a freed one's address inherited
     // its count, and its first element read computed the whole product.)
     bool count_recipe_read(int limit) const { return pending_reads_.fetch_add(1, std::memory_order_relaxed) < limit; }
-    std::shared_ptr<const pycauset::LazyRecipe> recipe() const;
+    PYCAUSET_DOOR(pending) std::shared_ptr<const pycauset::LazyRecipe> recipe() const;
     // The producer run on its own (the runner's way, as a realize runs it): the storage it builds,
     // not adopted. The caller fulfils with it, or with the same values elsewhere (save's file:
     // the product was computed into its section). Null once realized.
