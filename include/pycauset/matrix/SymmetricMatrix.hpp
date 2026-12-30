@@ -1,5 +1,6 @@
 #pragma once
 
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/core/Keys.hpp"
 #include "pycauset/core/Targets.hpp"
 #include <limits>
@@ -148,12 +149,12 @@ public:
         if (i == j) check_diagonal(value);
     }
 
-    void set(uint64_t i, uint64_t j, T value) { set_many(Targets{{&i, 1}, {&j, 1}}, &value, 0); }
+    PYCAUSET_DOOR(element) void set(uint64_t i, uint64_t j, T value, key::Element = PYCAUSET_CALLER_ELEMENT) { set_many(Targets{{&i, 1}, {&j, 1}}, &value, 0); }
 
     // set() for n elements, all or nothing: every position and value is checked before the
     // first write, and the storage is made unique once (a block write). Value k is
     // values[k * step] (step 0: one value for all).
-    void set_many(const Targets& targets, const T* values, size_t step) {
+    PYCAUSET_DOOR(element) void set_many(const Targets& targets, const T* values, size_t step) {
         targets.each([&](size_t k, uint64_t i, uint64_t j) {
             if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
             check(i, j, values[k * step]);
@@ -172,7 +173,7 @@ public:
         });
     }
 
-    T get(uint64_t i, uint64_t j) const {
+    PYCAUSET_DOOR(element) T get(uint64_t i, uint64_t j, key::Element = PYCAUSET_CALLER_ELEMENT) const {
         if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
         const bool lower = i > j;
         if (lower) std::swap(i, j);
@@ -181,10 +182,10 @@ public:
         return lower ? mirror(*ptr) : *ptr;
     }
 
-    T* data(key::Raw) { return static_cast<T*>(this->require_mapper()->get_data(PYCAUSET_RAW)); }
-    const T* data(key::Read) const { return static_cast<const T*>(this->require_mapper()->get_data(PYCAUSET_READ)); }
+    PYCAUSET_DOOR(raw_write) T* data(key::Raw) { return static_cast<T*>(this->require_mapper()->get_data(PYCAUSET_RAW)); }
+    PYCAUSET_DOOR(raw_read) const T* data(key::Read) const { return static_cast<const T*>(this->require_mapper()->get_data(PYCAUSET_READ)); }
 
-    double element_as_double(uint64_t i, uint64_t j) const override {
+    PYCAUSET_DOOR(element) double element_as_double(uint64_t i, uint64_t j) const override {
         if constexpr (kComplex) {
             throw std::runtime_error("Complex matrix does not support get_element_as_double; use get_element_as_complex");
         } else {
@@ -192,7 +193,7 @@ public:
         }
     }
 
-    std::complex<double> element_as_complex(uint64_t i, uint64_t j) const override {
+    PYCAUSET_DOOR(element) std::complex<double> element_as_complex(uint64_t i, uint64_t j) const override {
         // The antisymmetric diagonal is +0.0 whatever the factor.
         if (kind_ == Structure::ANTISYMMETRIC && i == j) return {0.0, 0.0};
         if constexpr (kComplex) {
@@ -204,7 +205,7 @@ public:
         return view_value(get(i, j), scalar_, is_conjugated());
     }
 
-    void set_element_double(uint64_t i, uint64_t j, double value) override {
+    PYCAUSET_DOOR(element) void set_element_double(uint64_t i, uint64_t j, double value) override {
         if constexpr (kComplex) set(i, j, T(value));
         else set(i, j, static_cast<T>(value));
     }

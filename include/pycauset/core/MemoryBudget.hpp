@@ -15,21 +15,22 @@
 // asks whether something fits, or claims what it will allocate for the length of the call.
 // Values never depend on the budget; only routes and places do.
 
+#include "pycauset/core/Doors.hpp"
 #include <cstdint>
 #include <string>
 
 namespace pycauset::core::budget {
 
 // The memory PyCauset may still take, in bytes (0 when there is none, or no figure from the OS).
-uint64_t room();
+PYCAUSET_DOOR(budget) uint64_t room();
 // Whether the OS gives a figure at all (a platform without one: no check refuses on it).
-bool known();
+PYCAUSET_DOOR(budget) bool known();
 // Bytes claimed by running calls and held by the engine's standing mechanisms (the ledger;
 // diagnostics and the governor's placement).
-uint64_t claimed();
+PYCAUSET_DOOR(budget) uint64_t claimed();
 // Of it, the claims of running calls alone (no standing holds): the memory account's check
 // compares the process's private memory with these (MemoryPlan.hpp, Plan::last_account).
-uint64_t claims();
+PYCAUSET_DOOR(budget) uint64_t claims();
 
 // Memory the engine holds across calls (MEMORY_PLAN.md §3.7), counted with the claims while it is
 // held: the write-behind's dirty-data budget (unwritten pages of PyCauset's files) and the
@@ -55,41 +56,41 @@ uint64_t held(Held kind);
 // part 16: B.T.astype(int8) of an 804 MB file in 512 MB, 2.1x reads to 35.6x). So the outermost
 // plan about to refuse, or an export, asks it; a claim inside a call never does.
 enum class GiveBack { held, files };
-bool give_back(GiveBack what = GiveBack::held);
+PYCAUSET_DOOR(budget) bool give_back(GiveBack what = GiveBack::held);
 // room() as it would be after give_back(GiveBack::held): what a plan decides by, so that memory
 // held by choice (the write-behind's resident parts of a just-loaded file, which are owed while
 // their pages are not in memory yet) does not take the room from the call (an inverse of a loaded
 // 23 GB file on a 32 GB machine was planned in 5.3 GB of 21.3: the load's view had been given a
 // 16 GB resident part). The plan gives it back when its pick needs more than room().
-uint64_t room_giving_back_held();
+PYCAUSET_DOOR(budget) uint64_t room_giving_back_held();
 // A call is running: a governing plan lives (MemoryPlan.cpp counts them) or a claim is held.
-void plan_governs(int delta);
-bool calls_running();
+PYCAUSET_DOOR(budget) void plan_governs(int delta);
+PYCAUSET_DOOR(budget) bool calls_running();
 // The room the held memory may use: room() with the held memory given back (what the write-behind
 // sizes its budget and the resident parts from, and the figure its passes are measured against).
-uint64_t room_for_held();
+PYCAUSET_DOOR(budget) uint64_t room_for_held();
 // The memory a mapped file's pages may still fill: the available figure less the reserve, within
 // the cap. The claims are not taken off: what they allocated is already out of the available
 // figure, and counted again a product's own claim made the write-behind release the pages it
 // was writing (521). The write-behind's passes run while the files to come pass it.
-uint64_t room_for_files();
+PYCAUSET_DOOR(budget) uint64_t room_for_files();
 
 // Whether `bytes` more fit: in the room, or (Margin::half) in the free memory less half the
 // reserve (at most half the default reserve), for an allocation that is not PyCauset's own (an export into NumPy): it may use
 // PyCauset's share of the reserve, never the machine's (an export that took the free memory to
 // 0 froze the machine as any other allocation).
 enum class Margin { reserve, half };
-bool fits(uint64_t bytes, Margin margin = Margin::reserve);
+PYCAUSET_DOOR(budget) bool fits(uint64_t bytes, Margin margin = Margin::reserve);
 
 // The one refusal of a fit (MemoryError in Python; every "does not fit" is this text): `what`
 // needs about `need` bytes of RAM, more than its room (room(), or with Margin::half an export's;
 // `extra`: a caller's claim a nested plan may draw from). The text names what bounded the room,
 // the machine's free memory less the reserve or set_memory_limit less what PyCauset holds, with
 // both figures, says nothing was allocated, and ends with `hint` (what to do instead).
-[[noreturn]] void refuse(const std::string& what, uint64_t need, const char* why = "", const char* hint = "",
+PYCAUSET_DOOR(budget) [[noreturn]] void refuse(const std::string& what, uint64_t need, const char* why = "", const char* hint = "",
                          Margin margin = Margin::reserve, uint64_t extra = 0);
 // Bytes as a person reads them in a message ("3.2 GB", "512 MB").
-std::string human(double bytes);
+PYCAUSET_DOOR(budget) std::string human(double bytes);
 
 // Below this an allocation always fits: in RAM whatever the room (place_in_ram), a working
 // memory a plan or a claim never refuses, an export the guard never refuses (fits with
@@ -103,7 +104,7 @@ inline constexpr uint64_t kSmallBytes = uint64_t{1} << 20;
 // set_memory_limit and without the claims. Memory held only to be reused (the buffer pool's
 // floor, BufferPool.cpp) is kept out of this, never out of a cap the user chose: in a 500 MB
 // cgroup the pool kept 129-171 MB of freed blocks and the next product was killed by the kernel.
-uint64_t machine_room();
+PYCAUSET_DOOR(budget) uint64_t machine_room();
 
 // A cap on the memory PyCauset may hold, for sharing a machine (pc.set_memory_limit; 0: none).
 // With a cap, room() is also at most the cap less PyCauset's own private memory (the governor's
@@ -119,7 +120,7 @@ uint64_t limit();
 // run_step_watched).
 inline constexpr int64_t kInRam = -2;
 int64_t set_thread_request(int64_t ram_up_to);
-int64_t thread_request();
+PYCAUSET_DOOR(budget) int64_t thread_request();
 
 // Where a new storage of `bytes` goes: true for RAM. The thread's request first; then RAM for
 // storage the call's plan has claimed (`claimed`: MemoryPlan.hpp); below 1 MiB RAM
@@ -127,7 +128,7 @@ int64_t thread_request();
 // removal); otherwise the room, and the pressure: while rising, twice the reserve kept free
 // above it; while high, only up to 64 MB (a file's pages are the OS's to reclaim, private
 // memory is not).
-bool place_in_ram(uint64_t bytes, bool claimed = false);
+PYCAUSET_DOOR(budget) bool place_in_ram(uint64_t bytes, bool claimed = false);
 
 // Of a mapped file range of `bytes` at `p` that a routine reads front to back, pass after pass,
 // the bytes from its start that can stay in memory between passes (all of them, `bytes`, when
@@ -143,7 +144,7 @@ bool place_in_ram(uint64_t bytes, bool claimed = false);
 // the claims, as the write-behind's resident part is (counted against it, a 128 MB file in a
 // 346 MB container was let go at every pass: 117 ms against 19). An estimate: it moves reads,
 // never values.
-uint64_t keep_resident(const void* p, uint64_t bytes, uint64_t in_flight);
+PYCAUSET_DOOR(budget) uint64_t keep_resident(const void* p, uint64_t bytes, uint64_t in_flight);
 
 // Working memory for the length of a call. Granted: `want` when it fits the room, else what fits
 // (halved while the pressure is rising, `min` only while it is high), never below `min`; below
@@ -162,7 +163,7 @@ struct Pages {
 // range the step reads, cold, nor the pages the call itself brought in count them). Never past
 // what set_memory_limit leaves: the limit caps what PyCauset holds, and the clean pages given back
 // were not held (a tall A.T.copy()'s floor of 400 MB under a 300 MB limit: catalog 712).
-uint64_t room_giving_back_files();
+PYCAUSET_DOOR(budget) uint64_t room_giving_back_files();
 enum class Min { refused, overdraft };
 class Claim {
 public:

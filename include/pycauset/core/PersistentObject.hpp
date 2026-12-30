@@ -5,6 +5,7 @@
 #include <string>
 #include <complex>
 
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/core/Types.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
 
@@ -33,7 +34,7 @@ public:
     std::string get_backing_file() const;
     // Whether the storage is a mapped file (not RAM): kernels that read it in an order the OS's
     // read-ahead does not follow take panels of it, or hints (IOAccelerator.hpp).
-    bool is_file_backed() const;
+    PYCAUSET_DOOR(placement) bool is_file_backed() const;
     void close();
     // Whether close() was called: element reads check it, since a structural zero (and an
     // identity, which stores nothing) reads no storage and would still answer.

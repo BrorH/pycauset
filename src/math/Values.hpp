@@ -27,6 +27,7 @@
 #include <type_traits>
 
 #include "Pattern.hpp"
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/BitWords.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
@@ -89,7 +90,7 @@ PYCAUSET_VIEW_INLINE C logical_of(const In& raw, std::complex<double> s, bool co
 }
 
 template <typename C, typename Src>
-inline C logical(const Src& m, uint64_t i, uint64_t j, std::complex<double> s, bool conj, bool anti) {
+PYCAUSET_DOOR(element) inline C logical(const Src& m, uint64_t i, uint64_t j, std::complex<double> s, bool conj, bool anti) {
     if (anti && i == j) return C(0);
     return logical_of<C>(m.get(i, j), s, conj);
 }
@@ -253,7 +254,7 @@ void read_rows_into(const Src& m, const MatrixBase& a, std::complex<double> s, b
 // The reader. Built once per operand per call (one class dispatch); segment() is then a call
 // through one function pointer per row segment.
 template <typename C>
-class Reader {
+class PYCAUSET_DOOR(reader) Reader {
     static_assert(is_compute_v<C>, "values::Reader reads into the compute types");
 
 public:
@@ -1110,6 +1111,7 @@ void walk_bands(uint64_t rows, uint64_t tile, const Body& body, const R&... read
     walk_bands_of(rows, tile, body, std::vector<BandOperand>{band_operand(readers)...});
 }
 
+#ifndef PYCAUSET_LIST_DOORS  // (as in ViewRead.hpp)
 extern template class Reader<int8_t>;
 extern template class Reader<int16_t>;
 extern template class Reader<int32_t>;
@@ -1122,5 +1124,6 @@ extern template class Reader<float>;
 extern template class Reader<double>;
 extern template class Reader<std::complex<float>>;
 extern template class Reader<std::complex<double>>;
+#endif
 
 }  // namespace pycauset::values

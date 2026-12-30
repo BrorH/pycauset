@@ -6,6 +6,7 @@
 // Representations: stored bits (StoredBits.hpp, M2 #9), embedded points (EmbeddedPoints.hpp, M3
 // #10), edges (Edges.hpp, M5 #12). Cell tiles come later (#13).
 #include <cstdint>
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/core/BitWords.hpp"
 #include <memory>
 #include <mutex>
@@ -127,7 +128,7 @@ public:
     virtual void add(uint64_t k) = 0;  // appends element k to the list
     virtual uint64_t size() const = 0;
     // Whether an element at list positions [p0, p1) precedes j: pair(element, j) for one of them.
-    virtual bool any_precedes(uint64_t p0, uint64_t p1, uint64_t j) = 0;
+    PYCAUSET_DOOR(element) virtual bool any_precedes(uint64_t p0, uint64_t p1, uint64_t j) = 0;
 };
 
 // A sparse relation's lists (the edges representation, Edges.hpp): row i's columns are
@@ -152,21 +153,21 @@ public:
     // The layout of every row (first, nbits; offsets for a producer). Its base is not data.
     const BitRows& layout() const { return layout_; }
     // The scalar definition: bit (i, j) (invariant 1: every faster form gives exactly this).
-    virtual bool pair(uint64_t i, uint64_t j) const = 0;
+    PYCAUSET_DOOR(element) virtual bool pair(uint64_t i, uint64_t j) const = 0;
     // A pass over the rows: call on the calling thread, before the family's parallel loop.
     virtual std::unique_ptr<RowPass> pass() const = 0;
     virtual std::unique_ptr<RowCursor> cursor() const = 0;
     // Every row at once without a copy, where the representation holds them (stored bits in RAM
     // or mapped): the routes that visit rows in no particular order (byte tables, the serial
     // loop) read it directly. Null for a representation that makes rows on demand.
-    virtual const BitRows* resident() const { return nullptr; }
+    PYCAUSET_DOOR(order) virtual const BitRows* resident() const { return nullptr; }
     // The representation's dominance chart, where its space has one (2D Minkowski points); null
     // otherwise. Shortcuts only: every family also works without it.
-    virtual const DominanceChart* dominance() const { return nullptr; }
+    PYCAUSET_DOOR(order) virtual const DominanceChart* dominance() const { return nullptr; }
     // The relation's lists (and its transposed lists, made on the first call), where the
     // representation holds them (edges); null otherwise. Shortcuts only, like the chart.
-    virtual const SparseRows* sparse() const { return nullptr; }
-    virtual const SparseRows* sparse_transposed() const { return nullptr; }
+    PYCAUSET_DOOR(order) virtual const SparseRows* sparse() const { return nullptr; }
+    PYCAUSET_DOOR(order) virtual const SparseRows* sparse_transposed() const { return nullptr; }
     // A probe (above), where the representation makes rows on demand and has a cheap pair test;
     // null otherwise. Shortcuts only.
     virtual std::unique_ptr<PairProbe> probe() const { return nullptr; }

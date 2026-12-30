@@ -2,6 +2,7 @@
 // diagonal and blocked-row kernels. The packed kernel is in CpuMatvecPacked.cpp, the
 // half-precision one in CpuMatvecHalf.cpp (units of their own to keep each one's compile
 // memory down).
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/compute/cpu/CpuSolver.hpp"
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h> / <lapacke.h>
 #include "pycauset/core/BufferPool.hpp"
@@ -235,7 +236,7 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
     // parts_gemv) W's real part type. A non-finite x, or a non-finite sum (inf in the rows), is
     // the complex read's: NumPy's complex product has 0 * inf = nan from each real value's
     // imaginary zero.
-    auto all_finite = [](const auto* z, uint64_t k) {
+    PYCAUSET_DOOR(check) auto all_finite = [](const auto* z, uint64_t k) {
         return std::all_of(z, z + k, [](const auto& c) { return std::isfinite(c.real()) && std::isfinite(c.imag()); });
     };
     auto blocked = [&](auto zero, auto wzero) -> bool {
@@ -295,7 +296,6 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
             rows, cols, m.get_structure() == Structure::DENSE, 4 * std::clamp<uint64_t>((uint64_t{1} << 13) / std::max<uint64_t>(cols, 1) / 4, 1, 16));
         const values::Reader<T> reader(m);
         const std::optional<access::Layout> file = cols > 0 && reader.reads_stored() ? io::dense_file_rows(m) : std::nullopt;
-        const char* base = file ? file->base : nullptr;
         const uint64_t row_bytes = file ? file->stride : 0;
         // Blocks [b0, b1) of rows; row starts[b0]'s stored bytes at `at` (a walk's piece), or none
         // (read through the reader).
@@ -316,7 +316,7 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
         // asked for in the mapping. Read through the mapping block by block, its pages came in as
         // each block faulted them (float16 96,000 @ a float64 vector, 18.4 GB: 15.4 s). The
         // blocks, so the sums, are the same.
-        const std::optional<io::Walk> walk = file ? io::walk_of(m, base, 0, file->bytes) : std::nullopt;
+        const std::optional<io::Walk> walk = file ? io::walk_of(m, *file) : std::nullopt;
         if (walk) {
             const ooc::GemvPieces g = ooc::gemv_pieces(starts, row_bytes, ooc::gemv_piece_cap(true, file->bytes));
             io::StoredRows(*file, {g.rows}, io::Passes::again, {}, walk->explicit_route())

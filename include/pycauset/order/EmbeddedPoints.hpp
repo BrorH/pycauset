@@ -9,6 +9,7 @@
 #include <memory>
 #include <vector>
 
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/order/Relation.hpp"
 
 namespace pycauset {
@@ -26,11 +27,11 @@ public:
     EmbeddedPoints(std::shared_ptr<const CausalSpacetime> space, std::vector<double> coords, uint64_t n,
                    bool use_chart = true);
 
-    bool pair(uint64_t i, uint64_t j) const override;  // i < j and the space's pair test
+    PYCAUSET_DOOR(element) bool pair(uint64_t i, uint64_t j) const override;  // i < j and the space's pair test
     std::unique_ptr<RowPass> pass() const override;
     std::unique_ptr<RowCursor> cursor() const override;
     // resident(): null (rows are made on demand).
-    const DominanceChart* dominance() const override { return chart_.get(); }
+    PYCAUSET_DOOR(order) const DominanceChart* dominance() const override { return chart_.get(); }
     std::unique_ptr<PairProbe> probe() const override;  // the space's any_precedes over copied points
 
     const CausalSpacetime& space() const { return *space_; }

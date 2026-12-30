@@ -17,6 +17,7 @@
 #include <memory>
 #include <vector>
 
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/core/Types.hpp"
 
 namespace pycauset {
@@ -30,10 +31,10 @@ namespace block {
 // dense storage (no copy); a sub-grid of a grid; a principal window of a structured class in that
 // class; a dense copy of the values otherwise.
 // The grid m is, or null: structure is the class (Structure::BLOCK is only ever a BlockMatrix).
-const BlockMatrix* grid_of(const MatrixBase& m);
-BlockMatrix* grid_of(MatrixBase& m);
+PYCAUSET_DOOR(grid) const BlockMatrix* grid_of(const MatrixBase& m);
+PYCAUSET_DOOR(grid) BlockMatrix* grid_of(MatrixBase& m);
 
-std::shared_ptr<MatrixBase> cut(const MatrixBase& m, uint64_t r0, uint64_t r1, uint64_t c0, uint64_t c1);
+PYCAUSET_DOOR(grid) std::shared_ptr<MatrixBase> cut(const MatrixBase& m, uint64_t r0, uint64_t r1, uint64_t c0, uint64_t c1);
 
 // Whether any operand is a grid.
 bool any_grid(const std::vector<const MatrixBase*>& operands);
@@ -53,7 +54,7 @@ std::unique_ptr<MatrixBase> tilewise(const MatrixBase& a, const std::function<st
 // antisymmetry) is then answered tile pair by tile pair: a diagonal tile by its own class, an
 // off-diagonal pair without reading the rest of the grid.
 using MirrorFn = std::function<bool(const MatrixBase& x, const MatrixBase& y, bool diagonal)>;
-bool mirrored_tiles(const MatrixBase& a, const MirrorFn& f);
+PYCAUSET_DOOR(grid) bool mirrored_tiles(const MatrixBase& a, const MirrorFn& f);
 
 // a @ b where either is a grid; null when neither is.
 std::unique_ptr<MatrixBase> matmul(const MatrixBase& a, const MatrixBase& b);

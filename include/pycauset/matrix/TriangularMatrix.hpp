@@ -1,5 +1,6 @@
 #pragma once
 
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/core/Keys.hpp"
 
 #include "pycauset/core/Targets.hpp"
@@ -138,12 +139,12 @@ public:
 
     // A zero outside the triangle is what is there already: accepted, as the bit triangle and
     // DiagonalMatrix do (`T[:, :] = 0` raised).
-    void set(uint64_t i, uint64_t j, T value) { set_many(Targets{{&i, 1}, {&j, 1}}, &value, 0); }
+    PYCAUSET_DOOR(element) void set(uint64_t i, uint64_t j, T value, key::Element = PYCAUSET_CALLER_ELEMENT) { set_many(Targets{{&i, 1}, {&j, 1}}, &value, 0); }
 
     // set() for n elements, all or nothing: every position and value is checked before the
     // first write (a nonzero outside the triangle throws set's error), and the storage is made
     // unique once (a block write). Value k is values[k * step] (step 0: one for all).
-    void set_many(const Targets& targets, const T* values, size_t step) {
+    PYCAUSET_DOOR(element) void set_many(const Targets& targets, const T* values, size_t step) {
         const bool t = is_transposed();
         auto outside = [&](uint64_t i, uint64_t j) { return t ? (has_diagonal_ ? i < j : i <= j) : (has_diagonal_ ? i > j : i >= j); };
         size_t inside = 0;
@@ -164,11 +165,11 @@ public:
         });
     }
 
-    void set_element_double(uint64_t i, uint64_t j, double value) override {
+    PYCAUSET_DOOR(element) void set_element_double(uint64_t i, uint64_t j, double value) override {
         set(i, j, static_cast<T>(value));
     }
 
-    T get(uint64_t i, uint64_t j) const {
+    PYCAUSET_DOOR(element) T get(uint64_t i, uint64_t j, key::Element = PYCAUSET_CALLER_ELEMENT) const {
         if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
         if (is_transposed()) {
             // Transposed: Lower Triangular.
@@ -200,7 +201,7 @@ public:
     }
 
     // The view rule lives in math/ViewValue.hpp (one definition).
-    double element_as_double(uint64_t i, uint64_t j) const override {
+    PYCAUSET_DOOR(element) double element_as_double(uint64_t i, uint64_t j) const override {
         if constexpr (rules::Rules<T>::kind == rules::Kind::Complex) {
             throw std::runtime_error("Complex matrix does not support get_element_as_double; use get_element_as_complex");
         } else {
@@ -208,7 +209,7 @@ public:
         }
     }
 
-    std::complex<double> element_as_complex(uint64_t i, uint64_t j) const override {
+    PYCAUSET_DOOR(element) std::complex<double> element_as_complex(uint64_t i, uint64_t j) const override {
         if (i < rows() && j < cols()) {  // the empty triangle: a structural zero (ViewValue.hpp)
             const uint64_t r = is_transposed() ? j : i, c = is_transposed() ? i : j;
             if (has_diagonal_ ? r > c : r >= c) return {};
@@ -216,8 +217,8 @@ public:
         return view_value(get(i, j), scalar_, is_conjugated());
     }
 
-    T* data(key::Raw) { return static_cast<T*>(require_mapper()->get_data(PYCAUSET_RAW)); }
-    const T* data(key::Read) const { return static_cast<const T*>(require_mapper()->get_data(PYCAUSET_READ)); }
+    PYCAUSET_DOOR(raw_write) T* data(key::Raw) { return static_cast<T*>(require_mapper()->get_data(PYCAUSET_RAW)); }
+    PYCAUSET_DOOR(raw_read) const T* data(key::Read) const { return static_cast<const T*>(require_mapper()->get_data(PYCAUSET_READ)); }
 
     std::unique_ptr<MatrixBase> multiply_scalar(double factor) const override {
         return scaled_clone(factor);

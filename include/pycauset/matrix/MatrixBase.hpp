@@ -1,4 +1,5 @@
 #pragma once
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/math/ViewValue.hpp"
 
 #include "pycauset/core/AccessCounter.hpp"
@@ -87,25 +88,25 @@ public:
     // Generic per-element access (logical coordinates, view metadata applied). Non-virtual
     // wrappers count calls (access_counter, debug only) and dispatch to the element_* virtuals
     // that each storage class implements. Kernels should not loop over these.
-    double get_element_as_double(uint64_t i, uint64_t j) const {
+    PYCAUSET_DOOR(element) double get_element_as_double(uint64_t i, uint64_t j, key::Element = PYCAUSET_CALLER_ELEMENT) const {
         access_counter::hit();
         return element_as_double(i, j);
     }
-    std::complex<double> get_element_as_complex(uint64_t i, uint64_t j) const {
+    PYCAUSET_DOOR(element) std::complex<double> get_element_as_complex(uint64_t i, uint64_t j, key::Element = PYCAUSET_CALLER_ELEMENT) const {
         access_counter::hit();
         return element_as_complex(i, j);
     }
-    void set_element_as_double(uint64_t i, uint64_t j, double value) {
+    PYCAUSET_DOOR(element) void set_element_as_double(uint64_t i, uint64_t j, double value, key::Element = PYCAUSET_CALLER_ELEMENT) {
         access_counter::hit();
         set_element_double(i, j, value);
     }
 
 protected:
-    virtual double element_as_double(uint64_t i, uint64_t j) const = 0;
-    virtual std::complex<double> element_as_complex(uint64_t i, uint64_t j) const {
+    PYCAUSET_DOOR(element) virtual double element_as_double(uint64_t i, uint64_t j) const = 0;
+    PYCAUSET_DOOR(element) virtual std::complex<double> element_as_complex(uint64_t i, uint64_t j) const {
         return std::complex<double>(element_as_double(i, j), 0.0);
     }
-    virtual void set_element_double(uint64_t i, uint64_t j, double value) = 0;
+    PYCAUSET_DOOR(element) virtual void set_element_double(uint64_t i, uint64_t j, double value) = 0;
 
 public:
 

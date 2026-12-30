@@ -101,7 +101,7 @@ void DenseMatrix<bool>::fill(bool value) {
     });
 }
 
-void DenseMatrix<bool>::set(uint64_t i, uint64_t j, bool value) {
+void DenseMatrix<bool>::set(uint64_t i, uint64_t j, bool value, key::Element) {
     ensure_unique();
     if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
 
@@ -115,7 +115,7 @@ void DenseMatrix<bool>::set(uint64_t i, uint64_t j, bool value) {
     put_bit(reinterpret_cast<uint64_t*>(base_ptr + i * stride_bytes_), j, value);
 }
 
-bool DenseMatrix<bool>::get(uint64_t i, uint64_t j) const {
+bool DenseMatrix<bool>::get(uint64_t i, uint64_t j, key::Element) const {
     if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
 
     if (is_transposed()) {

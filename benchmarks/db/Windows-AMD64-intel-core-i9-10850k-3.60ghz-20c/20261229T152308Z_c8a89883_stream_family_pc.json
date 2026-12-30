@@ -1,0 +1,3937 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "c8a8988363c694016b9db9091cec91fae7ec9b43",
+  "time": "2026-12-29T14:37:12Z",
+  "author_time": "2026-12-29T14:37:12Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-ap42x3",
+  "subject": "Bug catalog: rebuild BUG_CATALOG.md from documentation/dev/catalog/ [skip ci]"
+ },
+ "benchmarks": [
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum rows float64:32[op=cumsum rows float64:32]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum rows float64:32[op=cumsum rows float64:32]",
+   "params": {
+    "op": "cumsum rows float64:32"
+   },
+   "param": "cumsum rows float64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 706072576,
+    "numpy": true,
+    "digest": "4eff68280b50cedd",
+    "numpy_seconds": 3.774933332654958e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 9.247666666245398e-06,
+    "max": 9.524699999019504e-06,
+    "mean": 9.427738094971226e-06,
+    "stddev": 9.082638386675915e-08,
+    "rounds": 7,
+    "median": 9.42149999900721e-06,
+    "iqr": 7.338333307416155e-08,
+    "q1": 9.413383333594538e-06,
+    "q3": 9.4867666666687e-06,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 9.408833332903063e-06,
+    "hd15iqr": 9.524699999019504e-06,
+    "ops": 106069.98093566069,
+    "total": 6.599416666479859e-05,
+    "iterations": 1,
+    "data": [
+     9.417933334286013e-06,
+     9.496966666726317e-06,
+     9.476566666611083e-06,
+     9.42149999900721e-06,
+     9.408833332903063e-06,
+     9.247666666245398e-06,
+     9.524699999019504e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum cols float64:32[op=cumsum cols float64:32]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum cols float64:32[op=cumsum cols float64:32]",
+   "params": {
+    "op": "cumsum cols float64:32"
+   },
+   "param": "cumsum cols float64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 706072576,
+    "numpy": true,
+    "digest": "fa3d8a848b484992",
+    "numpy_seconds": 3.854766666336218e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 9.520599999329231e-06,
+    "max": 9.990433332859539e-06,
+    "mean": 9.735404761678573e-06,
+    "stddev": 1.5655434919165217e-07,
+    "rounds": 7,
+    "median": 9.763866666617105e-06,
+    "iqr": 1.500333334358094e-07,
+    "q1": 9.643216666518129e-06,
+    "q3": 9.793249999953938e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 9.520599999329231e-06,
+    "hd15iqr": 9.990433332859539e-06,
+    "ops": 102717.86581861446,
+    "total": 6.814783333175001e-05,
+    "iterations": 1,
+    "data": [
+     9.990433332859539e-06,
+     9.793066665830944e-06,
+     9.718633333250182e-06,
+     9.763866666617105e-06,
+     9.520599999329231e-06,
+     9.567799999786075e-06,
+     9.793433334076932e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum flat float64:32[op=cumsum flat float64:32]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum flat float64:32[op=cumsum flat float64:32]",
+   "params": {
+    "op": "cumsum flat float64:32"
+   },
+   "param": "cumsum flat float64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 706072576,
+    "numpy": true,
+    "digest": "d0559a7c596e5e08",
+    "numpy_seconds": 3.7814333336427807e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.0191200000311559e-05,
+    "max": 1.0605833333102055e-05,
+    "mean": 1.0430166666905973e-05,
+    "stddev": 1.3065358058660535e-07,
+    "rounds": 7,
+    "median": 1.0431700000481215e-05,
+    "iqr": 1.1438333361487193e-07,
+    "q1": 1.0388416666804308e-05,
+    "q3": 1.050280000041918e-05,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 1.0383766667170372e-05,
+    "hd15iqr": 1.0605833333102055e-05,
+    "ops": 95875.74503223563,
+    "total": 7.30111666683418e-05,
+    "iterations": 1,
+    "data": [
+     1.0383766667170372e-05,
+     1.0393066666438244e-05,
+     1.0489100000995676e-05,
+     1.0516499999842684e-05,
+     1.0191200000311559e-05,
+     1.0605833333102055e-05,
+     1.0431700000481215e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum rows int32:32[op=cumsum rows int32:32]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum rows int32:32[op=cumsum rows int32:32]",
+   "params": {
+    "op": "cumsum rows int32:32"
+   },
+   "param": "cumsum rows int32:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 706072576,
+    "numpy": true,
+    "digest": "c01808e130c4f66b",
+    "numpy_seconds": 4.491133334037537e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 9.262833333195886e-06,
+    "max": 9.507899999637933e-06,
+    "mean": 9.398904761751293e-06,
+    "stddev": 8.540399711979078e-08,
+    "rounds": 7,
+    "median": 9.390999999595806e-06,
+    "iqr": 8.189999971364189e-08,
+    "q1": 9.366700000100536e-06,
+    "q3": 9.448599999814178e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 9.262833333195886e-06,
+    "hd15iqr": 9.507899999637933e-06,
+    "ops": 106395.37534942215,
+    "total": 6.579233333225905e-05,
+    "iterations": 1,
+    "data": [
+     9.376066666542708e-06,
+     9.357333333658365e-06,
+     9.507899999637933e-06,
+     9.393300000131907e-06,
+     9.390999999595806e-06,
+     9.50389999949645e-06,
+     9.262833333195886e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum cols int32:32[op=cumsum cols int32:32]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum cols int32:32[op=cumsum cols int32:32]",
+   "params": {
+    "op": "cumsum cols int32:32"
+   },
+   "param": "cumsum cols int32:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 706072576,
+    "numpy": true,
+    "digest": "4e36f5dc19211664",
+    "numpy_seconds": 4.525800000313514e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.0093199999876864e-05,
+    "max": 1.0639400000703366e-05,
+    "mean": 1.0227257142971559e-05,
+    "stddev": 1.972498875597609e-07,
+    "rounds": 7,
+    "median": 1.0155133333076568e-05,
+    "iqr": 1.3976666681022165e-07,
+    "q1": 1.0105883333380917e-05,
+    "q3": 1.0245650000191139e-05,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 1.0093199999876864e-05,
+    "hd15iqr": 1.031666666676756e-05,
+    "ops": 97777.92677161994,
+    "total": 7.159080000080091e-05,
+    "iterations": 1,
+    "data": [
+     1.0093199999876864e-05,
+     1.009630000044126e-05,
+     1.0639400000703366e-05,
+     1.031666666676756e-05,
+     1.0174633333614717e-05,
+     1.0155133333076568e-05,
+     1.0115466666320572e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum flat int32:32[op=cumsum flat int32:32]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum flat int32:32[op=cumsum flat int32:32]",
+   "params": {
+    "op": "cumsum flat int32:32"
+   },
+   "param": "cumsum flat int32:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 706072576,
+    "numpy": true,
+    "digest": "dbee4592f31c24ec",
+    "numpy_seconds": 4.401499999706478e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.034560000092218e-05,
+    "max": 1.0810666666657198e-05,
+    "mean": 1.055716190464972e-05,
+    "stddev": 1.393691186128699e-07,
+    "rounds": 7,
+    "median": 1.052219999958955e-05,
+    "iqr": 7.400000079845354e-08,
+    "q1": 1.0518416665945551e-05,
+    "q3": 1.0592416666744005e-05,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 1.051736666583262e-05,
+    "hd15iqr": 1.0612499999600308e-05,
+    "ops": 94722.42720456596,
+    "total": 7.390013333254804e-05,
+    "iterations": 1,
+    "data": [
+     1.052219999958955e-05,
+     1.0519466666058482e-05,
+     1.0810666666657198e-05,
+     1.0612499999600308e-05,
+     1.051736666583262e-05,
+     1.0572333333887703e-05,
+     1.034560000092218e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum rows bool:32[op=cumsum rows bool:32]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum rows bool:32[op=cumsum rows bool:32]",
+   "params": {
+    "op": "cumsum rows bool:32"
+   },
+   "param": "cumsum rows bool:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 706072576,
+    "numpy": true,
+    "digest": "ac7ed6d8976f6e83",
+    "numpy_seconds": 4.591966666339431e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 9.947766667513254e-06,
+    "max": 1.0255799999868032e-05,
+    "mean": 1.0119466666462056e-05,
+    "stddev": 9.911117365540007e-08,
+    "rounds": 7,
+    "median": 1.0123866666011358e-05,
+    "iqr": 8.774999939002376e-08,
+    "q1": 1.0083333333265424e-05,
+    "q3": 1.0171083332655448e-05,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 1.0055933333205758e-05,
+    "hd15iqr": 1.0255799999868032e-05,
+    "ops": 98819.43712648422,
+    "total": 7.083626666523439e-05,
+    "iterations": 1,
+    "data": [
+     1.0123866666011358e-05,
+     1.0110733333325091e-05,
+     1.0055933333205758e-05,
+     1.0255799999868032e-05,
+     1.0197633332912423e-05,
+     1.0144533332398472e-05,
+     9.947766667513254e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum cols bool:32[op=cumsum cols bool:32]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum cols bool:32[op=cumsum cols bool:32]",
+   "params": {
+    "op": "cumsum cols bool:32"
+   },
+   "param": "cumsum cols bool:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 706072576,
+    "numpy": true,
+    "digest": "29823e8f86efccf8",
+    "numpy_seconds": 4.547366666277716e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.0608466667084334e-05,
+    "max": 1.1040433333012818e-05,
+    "mean": 1.0831847619036645e-05,
+    "stddev": 1.6782851758799615e-07,
+    "rounds": 7,
+    "median": 1.0886500000196974e-05,
+    "iqr": 2.593333326027872e-07,
+    "q1": 1.0692216666939204e-05,
+    "q3": 1.0951549999541991e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 1.0608466667084334e-05,
+    "hd15iqr": 1.1040433333012818e-05,
+    "ops": 92320.35338482146,
+    "total": 7.582293333325651e-05,
+    "iterations": 1,
+    "data": [
+     1.0886500000196974e-05,
+     1.0905999999522465e-05,
+     1.0672166667063721e-05,
+     1.1040433333012818e-05,
+     1.0997099999561518e-05,
+     1.0712266666814685e-05,
+     1.0608466667084334e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum flat bool:32[op=cumsum flat bool:32]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum flat bool:32[op=cumsum flat bool:32]",
+   "params": {
+    "op": "cumsum flat bool:32"
+   },
+   "param": "cumsum flat bool:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 706072576,
+    "numpy": true,
+    "digest": "a8c3d37ba9220046",
+    "numpy_seconds": 4.412833333238571e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.100620000094447e-05,
+    "max": 1.149010000032528e-05,
+    "mean": 1.1280871428815383e-05,
+    "stddev": 1.580953583601227e-07,
+    "rounds": 7,
+    "median": 1.1260100000072271e-05,
+    "iqr": 1.6608333377614008e-07,
+    "q1": 1.1219383333203344e-05,
+    "q3": 1.1385466666979484e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 1.100620000094447e-05,
+    "hd15iqr": 1.149010000032528e-05,
+    "ops": 88645.63401065295,
+    "total": 7.896610000170768e-05,
+    "iterations": 1,
+    "data": [
+     1.1260100000072271e-05,
+     1.1379700000058317e-05,
+     1.139123333390065e-05,
+     1.149010000032528e-05,
+     1.1239433332472497e-05,
+     1.1199333333934191e-05,
+     1.100620000094447e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum rows float16:32[op=cumsum rows float16:32]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum rows float16:32[op=cumsum rows float16:32]",
+   "params": {
+    "op": "cumsum rows float16:32"
+   },
+   "param": "cumsum rows float16:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 706072576,
+    "numpy": true,
+    "digest": "8f40134e39082a17",
+    "numpy_seconds": 8.431633332899462e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.956126666603571e-05,
+    "max": 1.9846366667479744e-05,
+    "mean": 1.9767361904606722e-05,
+    "stddev": 1.0561521621209235e-07,
+    "rounds": 7,
+    "median": 1.9812366666883463e-05,
+    "iqr": 9.726666576170666e-08,
+    "q1": 1.973925000008118e-05,
+    "q3": 1.9836516665842885e-05,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 1.968906666661496e-05,
+    "hd15iqr": 1.9846366667479744e-05,
+    "ops": 50588.439915543466,
+    "total": 0.00013837153333224705,
+    "iterations": 1,
+    "data": [
+     1.9789433333547396e-05,
+     1.9835299999006867e-05,
+     1.9837733332678907e-05,
+     1.9812366666883463e-05,
+     1.956126666603571e-05,
+     1.9846366667479744e-05,
+     1.968906666661496e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum cols float16:32[op=cumsum cols float16:32]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum cols float16:32[op=cumsum cols float16:32]",
+   "params": {
+    "op": "cumsum cols float16:32"
+   },
+   "param": "cumsum cols float16:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 706072576,
+    "numpy": true,
+    "digest": "050bf9b538d84e23",
+    "numpy_seconds": 8.417633334223259e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.949409999967126e-05,
+    "max": 1.9865866666805233e-05,
+    "mean": 1.970550000000263e-05,
+    "stddev": 1.3130186206317674e-07,
+    "rounds": 7,
+    "median": 1.970703333305816e-05,
+    "iqr": 1.7985000098027257e-07,
+    "q1": 1.96279499996308e-05,
+    "q3": 1.9807800000611074e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 1.949409999967126e-05,
+    "hd15iqr": 1.9865866666805233e-05,
+    "ops": 50747.2533049081,
+    "total": 0.0001379385000000184,
+    "iterations": 1,
+    "data": [
+     1.962243333279427e-05,
+     1.9805366666939034e-05,
+     1.981023333428311e-05,
+     1.970703333305816e-05,
+     1.9633466666467334e-05,
+     1.9865866666805233e-05,
+     1.949409999967126e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum flat float16:32[op=cumsum flat float16:32]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum flat float16:32[op=cumsum flat float16:32]",
+   "params": {
+    "op": "cumsum flat float16:32"
+   },
+   "param": "cumsum flat float16:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 706072576,
+    "numpy": true,
+    "digest": "e3dda1e29d7c7a65",
+    "numpy_seconds": 8.106366666955485e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 2.076703333295882e-05,
+    "max": 2.1229766665783246e-05,
+    "mean": 2.104229999964619e-05,
+    "stddev": 1.6173906866357998e-07,
+    "rounds": 7,
+    "median": 2.107629999954952e-05,
+    "iqr": 1.930666676344118e-07,
+    "q1": 2.095921666599073e-05,
+    "q3": 2.115228333362514e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 2.076703333295882e-05,
+    "hd15iqr": 2.1229766665783246e-05,
+    "ops": 47523.32207110507,
+    "total": 0.00014729609999752333,
+    "iterations": 1,
+    "data": [
+     2.101783333273488e-05,
+     2.1149500000319675e-05,
+     2.1229766665783246e-05,
+     2.1155066666930602e-05,
+     2.076703333295882e-05,
+     2.107629999954952e-05,
+     2.0900599999246575e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum rows tri:32[op=cumsum rows tri:32]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum rows tri:32[op=cumsum rows tri:32]",
+   "params": {
+    "op": "cumsum rows tri:32"
+   },
+   "param": "cumsum rows tri:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 706072576,
+    "numpy": true,
+    "digest": "22b8dcfaf5b8182e",
+    "numpy_seconds": 3.8001333329399737e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 9.678266667227338e-06,
+    "max": 9.966666667120687e-06,
+    "mean": 9.868566666963966e-06,
+    "stddev": 9.994921663481807e-08,
+    "rounds": 7,
+    "median": 9.850366666796616e-06,
+    "iqr": 1.0333333314823419e-07,
+    "q1": 9.84450000032666e-06,
+    "q3": 9.947833333474894e-06,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 9.842766667134129e-06,
+    "hd15iqr": 9.966666667120687e-06,
+    "ops": 101331.83812271361,
+    "total": 6.907996666874775e-05,
+    "iterations": 1,
+    "data": [
+     9.952266666611346e-06,
+     9.842766667134129e-06,
+     9.850366666796616e-06,
+     9.943400000338443e-06,
+     9.846233333519193e-06,
+     9.678266667227338e-06,
+     9.966666667120687e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum cols tri:32[op=cumsum cols tri:32]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum cols tri:32[op=cumsum cols tri:32]",
+   "params": {
+    "op": "cumsum cols tri:32"
+   },
+   "param": "cumsum cols tri:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 706072576,
+    "numpy": true,
+    "digest": "44ea440235059aaf",
+    "numpy_seconds": 3.901933334418572e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.0463666666813272e-05,
+    "max": 1.0747899999842048e-05,
+    "mean": 1.0595614285626827e-05,
+    "stddev": 1.0822267508356312e-07,
+    "rounds": 7,
+    "median": 1.0571133333238928e-05,
+    "iqr": 1.6123333443829407e-07,
+    "q1": 1.0516033332654236e-05,
+    "q3": 1.067726666709253e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 1.0463666666813272e-05,
+    "hd15iqr": 1.0747899999842048e-05,
+    "ops": 94378.67149963367,
+    "total": 7.416929999938779e-05,
+    "iterations": 1,
+    "data": [
+     1.0571133333238928e-05,
+     1.0494633332806795e-05,
+     1.0747899999842048e-05,
+     1.0644433333557876e-05,
+     1.0463666666813272e-05,
+     1.0537433332501678e-05,
+     1.0710100000627183e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum flat tri:32[op=cumsum flat tri:32]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum flat tri:32[op=cumsum flat tri:32]",
+   "params": {
+    "op": "cumsum flat tri:32"
+   },
+   "param": "cumsum flat tri:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 706072576,
+    "numpy": true,
+    "digest": "dd019674e4a46107",
+    "numpy_seconds": 3.847466666532758e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.1142966666132754e-05,
+    "max": 1.161336666700663e-05,
+    "mean": 1.134070000002144e-05,
+    "stddev": 1.9237464137715867e-07,
+    "rounds": 7,
+    "median": 1.1249866666427502e-05,
+    "iqr": 2.788499999345124e-07,
+    "q1": 1.1205250000178542e-05,
+    "q3": 1.1484100000113054e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 1.1142966666132754e-05,
+    "hd15iqr": 1.161336666700663e-05,
+    "ops": 88177.97843149977,
+    "total": 7.938490000015007e-05,
+    "iterations": 1,
+    "data": [
+     1.1213733333230872e-05,
+     1.161336666700663e-05,
+     1.1589899999914147e-05,
+     1.1378300000311961e-05,
+     1.1196766667126212e-05,
+     1.1142966666132754e-05,
+     1.1249866666427502e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum rows float64:1000[op=cumsum rows float64:1000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum rows float64:1000[op=cumsum rows float64:1000]",
+   "params": {
+    "op": "cumsum rows float64:1000"
+   },
+   "param": "cumsum rows float64:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 752103424,
+    "numpy": true,
+    "digest": "a76d4908e655cc04",
+    "numpy_seconds": 0.002783409999756259
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0002756400001089787,
+    "max": 0.0004077300000062678,
+    "mean": 0.00031365999997693246,
+    "stddev": 5.6233385709948845e-05,
+    "rounds": 7,
+    "median": 0.0002797200002532918,
+    "iqr": 5.860500004928326e-05,
+    "q1": 0.0002788299998428556,
+    "q3": 0.0003374349998921389,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0002756400001089787,
+    "hd15iqr": 0.0004077300000062678,
+    "ops": 3188.1655297887623,
+    "total": 0.0021956199998385273,
+    "iterations": 1,
+    "data": [
+     0.0002797200002532918,
+     0.00027962999993178526,
+     0.0004077300000062678,
+     0.0002756400001089787,
+     0.00027802999975392597,
+     0.00038198000002012125,
+     0.0002928899997641565
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum cols float64:1000[op=cumsum cols float64:1000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum cols float64:1000[op=cumsum cols float64:1000]",
+   "params": {
+    "op": "cumsum cols float64:1000"
+   },
+   "param": "cumsum cols float64:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 792276992,
+    "numpy": true,
+    "digest": "82091efe3e0cc7aa",
+    "numpy_seconds": 0.010619640000004437
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0011343300000589806,
+    "max": 0.0011957999999140157,
+    "mean": 0.001146298571360863,
+    "stddev": 2.1974119185847562e-05,
+    "rounds": 7,
+    "median": 0.0011387299997295485,
+    "iqr": 3.805000233114697e-06,
+    "q1": 0.0011369049998393166,
+    "q3": 0.0011407100000724313,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0011343300000589806,
+    "hd15iqr": 0.0011423600000853185,
+    "ops": 872.3730666547197,
+    "total": 0.00802408999952604,
+    "iterations": 1,
+    "data": [
+     0.0011387299997295485,
+     0.001137869999729446,
+     0.0011343300000589806,
+     0.0011423600000853185,
+     0.0011359399999491871,
+     0.0011957999999140157,
+     0.001139060000059544
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum flat float64:1000[op=cumsum flat float64:1000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum flat float64:1000[op=cumsum flat float64:1000]",
+   "params": {
+    "op": "cumsum flat float64:1000"
+   },
+   "param": "cumsum flat float64:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 792276992,
+    "numpy": true,
+    "digest": "3d1ec35df43f38c0",
+    "numpy_seconds": 0.0027840599999763072
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0011578899997402915,
+    "max": 0.001291019999916898,
+    "mean": 0.0011909399999629907,
+    "stddev": 5.029760562718414e-05,
+    "rounds": 7,
+    "median": 0.0011633699999947567,
+    "iqr": 4.090000002179286e-05,
+    "q1": 0.0011606250000113505,
+    "q3": 0.0012015250000331434,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0011578899997402915,
+    "hd15iqr": 0.0012263799999345792,
+    "ops": 839.6728634784923,
+    "total": 0.008336579999740934,
+    "iterations": 1,
+    "data": [
+     0.0011633699999947567,
+     0.001291019999916898,
+     0.0011631800000031945,
+     0.0011578899997402915,
+     0.0011766700001317077,
+     0.0012263799999345792,
+     0.0011580700000195065
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum rows int32:1000[op=cumsum rows int32:1000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum rows int32:1000[op=cumsum rows int32:1000]",
+   "params": {
+    "op": "cumsum rows int32:1000"
+   },
+   "param": "cumsum rows int32:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 792276992,
+    "numpy": true,
+    "digest": "ce2fc04ebfef8b66",
+    "numpy_seconds": 0.003605810000226484
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00022615000016230625,
+    "max": 0.0003106200001639081,
+    "mean": 0.0002621642857515586,
+    "stddev": 3.774222253077267e-05,
+    "rounds": 7,
+    "median": 0.00024720000001252627,
+    "iqr": 6.496999994851647e-05,
+    "q1": 0.0002303100000062841,
+    "q3": 0.00029527999995480057,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.00022615000016230625,
+    "hd15iqr": 0.0003106200001639081,
+    "ops": 3814.4020919296972,
+    "total": 0.00183515000026091,
+    "iterations": 1,
+    "data": [
+     0.0002807299999403767,
+     0.00022632000000157859,
+     0.00024720000001252627,
+     0.00022615000016230625,
+     0.0002343000000109896,
+     0.00030982999996922447,
+     0.0003106200001639081
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum cols int32:1000[op=cumsum cols int32:1000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum cols int32:1000[op=cumsum cols int32:1000]",
+   "params": {
+    "op": "cumsum cols int32:1000"
+   },
+   "param": "cumsum cols int32:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 792276992,
+    "numpy": true,
+    "digest": "1005b0fe66edd8ed",
+    "numpy_seconds": 0.012369699999908335
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.001700659999914933,
+    "max": 0.0017341000002488727,
+    "mean": 0.0017176442857557309,
+    "stddev": 1.0679726786105564e-05,
+    "rounds": 7,
+    "median": 0.0017172200001368764,
+    "iqr": 1.0415000178909568e-05,
+    "q1": 0.0017126749999079038,
+    "q3": 0.0017230900000868134,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.001700659999914933,
+    "hd15iqr": 0.0017341000002488727,
+    "ops": 582.1927207471941,
+    "total": 0.012023510000290116,
+    "iterations": 1,
+    "data": [
+     0.0017341000002488727,
+     0.0017106899998907466,
+     0.001700659999914933,
+     0.001714659999925061,
+     0.0017172200001368764,
+     0.001725129999977071,
+     0.0017210500001965557
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum flat int32:1000[op=cumsum flat int32:1000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum flat int32:1000[op=cumsum flat int32:1000]",
+   "params": {
+    "op": "cumsum flat int32:1000"
+   },
+   "param": "cumsum flat int32:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 792276992,
+    "numpy": true,
+    "digest": "fffccecb80cae1d5",
+    "numpy_seconds": 0.0035512300000846153
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0012140299997554394,
+    "max": 0.0012544199998956174,
+    "mean": 0.0012348199999645919,
+    "stddev": 1.426624927080444e-05,
+    "rounds": 7,
+    "median": 0.0012335999999777414,
+    "iqr": 1.816500007407757e-05,
+    "q1": 0.0012263399999937973,
+    "q3": 0.0012445050000678749,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.0012140299997554394,
+    "hd15iqr": 0.0012544199998956174,
+    "ops": 809.8346317914147,
+    "total": 0.008643739999752143,
+    "iterations": 1,
+    "data": [
+     0.0012231500000780215,
+     0.0012295299999095731,
+     0.0012335999999777414,
+     0.0012140299997554394,
+     0.0012495800001488533,
+     0.0012544199998956174,
+     0.0012394299999868962
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum rows bool:1000[op=cumsum rows bool:1000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum rows bool:1000[op=cumsum rows bool:1000]",
+   "params": {
+    "op": "cumsum rows bool:1000"
+   },
+   "param": "cumsum rows bool:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 792276992,
+    "numpy": true,
+    "digest": "81d2a32c2eeea29a",
+    "numpy_seconds": 0.0035260399999970105
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00023803999974916223,
+    "max": 0.0003308799998194445,
+    "mean": 0.00026266857135591893,
+    "stddev": 3.515026334690906e-05,
+    "rounds": 7,
+    "median": 0.00024677000001247504,
+    "iqr": 2.8975000168429655e-05,
+    "q1": 0.00024125999989337287,
+    "q3": 0.0002702350000618025,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.00023803999974916223,
+    "hd15iqr": 0.000291060000017751,
+    "ops": 3807.078992503403,
+    "total": 0.0018386799994914325,
+    "iterations": 1,
+    "data": [
+     0.00023803999974916223,
+     0.00024677000001247504,
+     0.0002494100001058541,
+     0.00024011999994399957,
+     0.0002423999998427462,
+     0.0003308799998194445,
+     0.000291060000017751
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum cols bool:1000[op=cumsum cols bool:1000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum cols bool:1000[op=cumsum cols bool:1000]",
+   "params": {
+    "op": "cumsum cols bool:1000"
+   },
+   "param": "cumsum cols bool:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 792276992,
+    "numpy": true,
+    "digest": "13a44882084ef729",
+    "numpy_seconds": 0.012332769999920857
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0019179799997800727,
+    "max": 0.0019668600001750748,
+    "mean": 0.0019401699999954353,
+    "stddev": 1.8760942695714567e-05,
+    "rounds": 7,
+    "median": 0.0019359099998837337,
+    "iqr": 2.878000013879496e-05,
+    "q1": 0.0019257199999628937,
+    "q3": 0.0019545000001016887,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.0019179799997800727,
+    "hd15iqr": 0.0019668600001750748,
+    "ops": 515.4187519662466,
+    "total": 0.013581189999968046,
+    "iterations": 1,
+    "data": [
+     0.0019668600001750748,
+     0.0019490000002406304,
+     0.001959999999962747,
+     0.0019179799997800727,
+     0.0019254599999840138,
+     0.0019359099998837337,
+     0.0019259799999417737
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum flat bool:1000[op=cumsum flat bool:1000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum flat bool:1000[op=cumsum flat bool:1000]",
+   "params": {
+    "op": "cumsum flat bool:1000"
+   },
+   "param": "cumsum flat bool:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 792276992,
+    "numpy": true,
+    "digest": "6e620518ae9e21cf",
+    "numpy_seconds": 0.0034529900000052293
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.001444699999774457,
+    "max": 0.0015007400001195493,
+    "mean": 0.0014684542857139604,
+    "stddev": 2.1903081143104626e-05,
+    "rounds": 7,
+    "median": 0.0014622899998357752,
+    "iqr": 2.6144999719690575e-05,
+    "q1": 0.0014547900002071402,
+    "q3": 0.0014809349999268307,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.001444699999774457,
+    "hd15iqr": 0.0015007400001195493,
+    "ops": 680.9881722084399,
+    "total": 0.010279179999997723,
+    "iterations": 1,
+    "data": [
+     0.001456790000156616,
+     0.0014973800000007032,
+     0.0014527900002576644,
+     0.001444699999774457,
+     0.0014622899998357752,
+     0.0015007400001195493,
+     0.001464489999852958
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum rows tri:1000[op=cumsum rows tri:1000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum rows tri:1000[op=cumsum rows tri:1000]",
+   "params": {
+    "op": "cumsum rows tri:1000"
+   },
+   "param": "cumsum rows tri:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 792276992,
+    "numpy": true,
+    "digest": "9dd6c81aa8f2797c",
+    "numpy_seconds": 0.0028142099999968195
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00010690000017348212,
+    "max": 0.00015716999987489544,
+    "mean": 0.00012512428568568014,
+    "stddev": 2.067481140651062e-05,
+    "rounds": 7,
+    "median": 0.00011420000009820797,
+    "iqr": 3.2070000088424395e-05,
+    "q1": 0.00010836499986908166,
+    "q3": 0.00014043499995750606,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.00010690000017348212,
+    "hd15iqr": 0.00015716999987489544,
+    "ops": 7992.05361708966,
+    "total": 0.000875869999799761,
+    "iterations": 1,
+    "data": [
+     0.00011420000009820797,
+     0.00010690000017348212,
+     0.00015716999987489544,
+     0.00010761999983515125,
+     0.00013521000000764615,
+     0.000145659999907366,
+     0.00010910999990301206
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum cols tri:1000[op=cumsum cols tri:1000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum cols tri:1000[op=cumsum cols tri:1000]",
+   "params": {
+    "op": "cumsum cols tri:1000"
+   },
+   "param": "cumsum cols tri:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 792276992,
+    "numpy": true,
+    "digest": "6bd870489b25955e",
+    "numpy_seconds": 0.010757509999893954
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0010814500001288252,
+    "max": 0.0011680699997668853,
+    "mean": 0.0011184000000087379,
+    "stddev": 3.2608200330180115e-05,
+    "rounds": 7,
+    "median": 0.001101600000038161,
+    "iqr": 4.597000006469889e-05,
+    "q1": 0.0010964349999994737,
+    "q3": 0.0011424050000641726,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0010814500001288252,
+    "hd15iqr": 0.0011680699997668853,
+    "ops": 894.1344778184792,
+    "total": 0.007828800000061165,
+    "iterations": 1,
+    "data": [
+     0.0010981799998262432,
+     0.0010814500001288252,
+     0.0011508200001117074,
+     0.0010946900001727045,
+     0.001101600000038161,
+     0.0011680699997668853,
+     0.001133990000016638
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum flat tri:1000[op=cumsum flat tri:1000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum flat tri:1000[op=cumsum flat tri:1000]",
+   "params": {
+    "op": "cumsum flat tri:1000"
+   },
+   "param": "cumsum flat tri:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 793169920,
+    "numpy": true,
+    "digest": "c02f83080979fc5c",
+    "numpy_seconds": 0.0027194499998586252
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0011259400002018084,
+    "max": 0.0012123299999075242,
+    "mean": 0.0011521957143226507,
+    "stddev": 2.9289034757894862e-05,
+    "rounds": 7,
+    "median": 0.0011425400000007358,
+    "iqr": 1.9490000158839567e-05,
+    "q1": 0.0011363949999577015,
+    "q3": 0.001155885000116541,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0011259400002018084,
+    "hd15iqr": 0.0011655999998765765,
+    "ops": 867.9081058619255,
+    "total": 0.008065370000258554,
+    "iterations": 1,
+    "data": [
+     0.0011425400000007358,
+     0.0011655999998765765,
+     0.0011404599998058984,
+     0.0011259400002018084,
+     0.0011461700003565056,
+     0.0012123299999075242,
+     0.0011323300001095048
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum rows sym:1000[op=cumsum rows sym:1000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum rows sym:1000[op=cumsum rows sym:1000]",
+   "params": {
+    "op": "cumsum rows sym:1000"
+   },
+   "param": "cumsum rows sym:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 793169920,
+    "numpy": true,
+    "digest": "7268497f29e95146",
+    "numpy_seconds": 0.0028174000002763933
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0010705799999414013,
+    "max": 0.0011905999999726191,
+    "mean": 0.001106411428658508,
+    "stddev": 4.203822720345675e-05,
+    "rounds": 7,
+    "median": 0.001092880000214791,
+    "iqr": 4.1650000093795695e-05,
+    "q1": 0.0010768800000732883,
+    "q3": 0.001118530000167084,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0010705799999414013,
+    "hd15iqr": 0.0011198800002603093,
+    "ops": 903.8229126144071,
+    "total": 0.007744880000609556,
+    "iterations": 1,
+    "data": [
+     0.0010750100002042018,
+     0.0010787499999423745,
+     0.0011198800002603093,
+     0.0011171800000738586,
+     0.0011905999999726191,
+     0.0010705799999414013,
+     0.001092880000214791
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum cols sym:1000[op=cumsum cols sym:1000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum cols sym:1000[op=cumsum cols sym:1000]",
+   "params": {
+    "op": "cumsum cols sym:1000"
+   },
+   "param": "cumsum cols sym:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 805474304,
+    "numpy": true,
+    "digest": "471a6d152209fcf6",
+    "numpy_seconds": 0.010732709999865619
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.002725600000121631,
+    "max": 0.002914719999898807,
+    "mean": 0.0027815200000207243,
+    "stddev": 6.951818390060004e-05,
+    "rounds": 7,
+    "median": 0.0027481999997689853,
+    "iqr": 7.112999992386904e-05,
+    "q1": 0.0027349650001269763,
+    "q3": 0.0028060950000508454,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.002725600000121631,
+    "hd15iqr": 0.002832520000083605,
+    "ops": 359.5156604994928,
+    "total": 0.01947064000014507,
+    "iterations": 1,
+    "data": [
+     0.002741210000021965,
+     0.0027287200002319876,
+     0.0027796700000180864,
+     0.002914719999898807,
+     0.002725600000121631,
+     0.0027481999997689853,
+     0.002832520000083605
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum flat sym:1000[op=cumsum flat sym:1000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum flat sym:1000[op=cumsum flat sym:1000]",
+   "params": {
+    "op": "cumsum flat sym:1000"
+   },
+   "param": "cumsum flat sym:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 813326336,
+    "numpy": true,
+    "digest": "7578f559365ec351",
+    "numpy_seconds": 0.002719290000095498
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0015087099996890173,
+    "max": 0.0015691699998569674,
+    "mean": 0.0015333728570632436,
+    "stddev": 2.1668090050736263e-05,
+    "rounds": 7,
+    "median": 0.0015260000000125729,
+    "iqr": 2.909500017267419e-05,
+    "q1": 0.0015178849998847,
+    "q3": 0.0015469800000573741,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0015087099996890173,
+    "hd15iqr": 0.0015691699998569674,
+    "ops": 652.1571028166147,
+    "total": 0.010733609999442706,
+    "iterations": 1,
+    "data": [
+     0.0015437199999723816,
+     0.0015260000000125729,
+     0.0015087099996890173,
+     0.0015691699998569674,
+     0.0015187999997579027,
+     0.0015169700000114972,
+     0.0015502400001423666
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum rows causal:1000[op=cumsum rows causal:1000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum rows causal:1000[op=cumsum rows causal:1000]",
+   "params": {
+    "op": "cumsum rows causal:1000"
+   },
+   "param": "cumsum rows causal:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 813326336,
+    "numpy": true,
+    "digest": "a8d1c0587a645432",
+    "numpy_seconds": 0.0035370099998544902
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00015051000009407288,
+    "max": 0.00023237999994307756,
+    "mean": 0.00017081857139211414,
+    "stddev": 2.9107219798660773e-05,
+    "rounds": 7,
+    "median": 0.00015683999990869779,
+    "iqr": 2.0199999744363562e-05,
+    "q1": 0.0001539000000775559,
+    "q3": 0.00017409999982191947,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.00015051000009407288,
+    "hd15iqr": 0.00018074999970849604,
+    "ops": 5854.164402912019,
+    "total": 0.001195729999744799,
+    "iterations": 1,
+    "data": [
+     0.00015683999990869779,
+     0.00015262000015354716,
+     0.00018074999970849604,
+     0.00015518000000156463,
+     0.00016744999993534293,
+     0.00015051000009407288,
+     0.00023237999994307756
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum cols causal:1000[op=cumsum cols causal:1000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum cols causal:1000[op=cumsum cols causal:1000]",
+   "params": {
+    "op": "cumsum cols causal:1000"
+   },
+   "param": "cumsum cols causal:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 813326336,
+    "numpy": true,
+    "digest": "91698250a856f074",
+    "numpy_seconds": 0.012361429999873507
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0017779900001187344,
+    "max": 0.0018507800003135344,
+    "mean": 0.0018079285715690014,
+    "stddev": 2.6507934427898165e-05,
+    "rounds": 7,
+    "median": 0.0017997000002651475,
+    "iqr": 3.5035000291827644e-05,
+    "q1": 0.0017892399999254848,
+    "q3": 0.0018242750002173125,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.0017779900001187344,
+    "hd15iqr": 0.0018507800003135344,
+    "ops": 553.1191971440305,
+    "total": 0.01265550000098301,
+    "iterations": 1,
+    "data": [
+     0.001819180000165943,
+     0.0017973300000448944,
+     0.0017779900001187344,
+     0.0017811499998060753,
+     0.0018293700002686819,
+     0.0017997000002651475,
+     0.0018507800003135344
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum flat causal:1000[op=cumsum flat causal:1000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum flat causal:1000[op=cumsum flat causal:1000]",
+   "params": {
+    "op": "cumsum flat causal:1000"
+   },
+   "param": "cumsum flat causal:1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 814796800,
+    "numpy": true,
+    "digest": "a40ee5f07628d165",
+    "numpy_seconds": 0.003464700000040466
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.001296609999917564,
+    "max": 0.0013528499999665654,
+    "mean": 0.001317931428483072,
+    "stddev": 2.0876341838289664e-05,
+    "rounds": 7,
+    "median": 0.0013094699999783189,
+    "iqr": 2.345499997318261e-05,
+    "q1": 0.0013049199998931727,
+    "q3": 0.0013283749998663553,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.001296609999917564,
+    "hd15iqr": 0.0013528499999665654,
+    "ops": 758.7648176438069,
+    "total": 0.009225519999381504,
+    "iterations": 1,
+    "data": [
+     0.0013094699999783189,
+     0.0013159899997845059,
+     0.0013031999998929678,
+     0.0013066399998933776,
+     0.0013528499999665654,
+     0.001296609999917564,
+     0.0013407599999482045
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum rows float64:4000[op=cumsum rows float64:4000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum rows float64:4000[op=cumsum rows float64:4000]",
+   "params": {
+    "op": "cumsum rows float64:4000"
+   },
+   "param": "cumsum rows float64:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1225998336,
+    "numpy": true,
+    "digest": "2d4344f6c981dba4",
+    "numpy_seconds": 0.041463699999439996
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.009604899998521432,
+    "max": 0.00980390000040643,
+    "mean": 0.009666071428260434,
+    "stddev": 6.585222688846917e-05,
+    "rounds": 7,
+    "median": 0.009649899999203626,
+    "iqr": 3.719999949680641e-05,
+    "q1": 0.009632350000174483,
+    "q3": 0.00966954999967129,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.009604899998521432,
+    "hd15iqr": 0.00968740000098478,
+    "ops": 103.45464622538654,
+    "total": 0.06766249999782303,
+    "iterations": 1,
+    "data": [
+     0.009625899998354726,
+     0.00968740000098478,
+     0.00980390000040643,
+     0.009649899999203626,
+     0.009651699998357799,
+     0.009638800001994241,
+     0.009604899998521432
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum cols float64:4000[op=cumsum cols float64:4000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum cols float64:4000[op=cumsum cols float64:4000]",
+   "params": {
+    "op": "cumsum cols float64:4000"
+   },
+   "param": "cumsum cols float64:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1867350016,
+    "numpy": true,
+    "digest": "6282f35a7563baea",
+    "numpy_seconds": 0.2395528999986709
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.01014969999960158,
+    "max": 0.0123901000006299,
+    "mean": 0.010550614285291107,
+    "stddev": 0.0008156497730447983,
+    "rounds": 7,
+    "median": 0.01028779999978724,
+    "iqr": 0.00017505000141682103,
+    "q1": 0.010169149998546345,
+    "q3": 0.010344199999963166,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.01014969999960158,
+    "hd15iqr": 0.01037240000005113,
+    "ops": 94.78121111811724,
+    "total": 0.07385429999703774,
+    "iterations": 1,
+    "data": [
+     0.010182599999097874,
+     0.0123901000006299,
+     0.01028779999978724,
+     0.010315999999875203,
+     0.01014969999960158,
+     0.01037240000005113,
+     0.010155699997994816
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum flat float64:4000[op=cumsum flat float64:4000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum flat float64:4000[op=cumsum flat float64:4000]",
+   "params": {
+    "op": "cumsum flat float64:4000"
+   },
+   "param": "cumsum flat float64:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1871409152,
+    "numpy": true,
+    "digest": "aee628f67209eb72",
+    "numpy_seconds": 0.041163900001265574
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.01919139999881736,
+    "max": 0.019906000001356006,
+    "mean": 0.019493828572324543,
+    "stddev": 0.0002119826470803356,
+    "rounds": 7,
+    "median": 0.019483200001559453,
+    "iqr": 5.0999999075429514e-05,
+    "q1": 0.019443550001597032,
+    "q3": 0.01949455000067246,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.01940420000028098,
+    "hd15iqr": 0.01949610000156099,
+    "ops": 51.29828634174528,
+    "total": 0.1364568000062718,
+    "iterations": 1,
+    "data": [
+     0.01940420000028098,
+     0.01919139999881736,
+     0.01949610000156099,
+     0.019483200001559453,
+     0.019906000001356006,
+     0.019492999999783933,
+     0.019482900002913084
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum rows int32:4000[op=cumsum rows int32:4000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum rows int32:4000[op=cumsum rows int32:4000]",
+   "params": {
+    "op": "cumsum rows int32:4000"
+   },
+   "param": "cumsum rows int32:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1871409152,
+    "numpy": true,
+    "digest": "ba421ead0796ce5a",
+    "numpy_seconds": 0.054357299999537645
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.007654099998035235,
+    "max": 0.010346200000640238,
+    "mean": 0.00821608571433379,
+    "stddev": 0.000953535536171667,
+    "rounds": 7,
+    "median": 0.007914900001196656,
+    "iqr": 0.0002820999998220941,
+    "q1": 0.007758300000205054,
+    "q3": 0.008040400000027148,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.007654099998035235,
+    "hd15iqr": 0.00816320000012638,
+    "ops": 121.71245952989501,
+    "total": 0.05751260000033653,
+    "iterations": 1,
+    "data": [
+     0.010346200000640238,
+     0.007654099998035235,
+     0.00816320000012638,
+     0.0077729000004183035,
+     0.007914900001196656,
+     0.007917599999927916,
+     0.007743699999991804
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum cols int32:4000[op=cumsum cols int32:4000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum cols int32:4000[op=cumsum cols int32:4000]",
+   "params": {
+    "op": "cumsum cols int32:4000"
+   },
+   "param": "cumsum cols int32:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1871409152,
+    "numpy": true,
+    "digest": "da71450b61d94c95",
+    "numpy_seconds": 0.2653454999999667
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.009959699997125426,
+    "max": 0.01046420000056969,
+    "mean": 0.010145542856272576,
+    "stddev": 0.00016959697225896018,
+    "rounds": 7,
+    "median": 0.010146099997655256,
+    "iqr": 0.00017039999875123613,
+    "q1": 0.010027000000263797,
+    "q3": 0.010197399999015033,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.009959699997125426,
+    "hd15iqr": 0.010233499997411855,
+    "ops": 98.56545028359332,
+    "total": 0.07101879999390803,
+    "iterations": 1,
+    "data": [
+     0.010146099997655256,
+     0.010041300000011688,
+     0.010233499997411855,
+     0.01046420000056969,
+     0.010161300000618212,
+     0.009959699997125426,
+     0.010012700000515906
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum flat int32:4000[op=cumsum flat int32:4000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum flat int32:4000[op=cumsum flat int32:4000]",
+   "params": {
+    "op": "cumsum flat int32:4000"
+   },
+   "param": "cumsum flat int32:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1871409152,
+    "numpy": true,
+    "digest": "e7ce3d19126bd96c",
+    "numpy_seconds": 0.05499760000020615
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.01991930000076536,
+    "max": 0.020897899998089997,
+    "mean": 0.02038657142838929,
+    "stddev": 0.0003115842451315949,
+    "rounds": 7,
+    "median": 0.020404799997777445,
+    "iqr": 0.0002810000005410984,
+    "q1": 0.020230500000252505,
+    "q3": 0.020511500000793603,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.01991930000076536,
+    "hd15iqr": 0.020897899998089997,
+    "ops": 49.05189690736577,
+    "total": 0.14270599999872502,
+    "iterations": 1,
+    "data": [
+     0.020897899998089997,
+     0.020264599999791244,
+     0.02061179999873275,
+     0.020196400000713766,
+     0.020411200002854457,
+     0.01991930000076536,
+     0.020404799997777445
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum rows bool:4000[op=cumsum rows bool:4000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum rows bool:4000[op=cumsum rows bool:4000]",
+   "params": {
+    "op": "cumsum rows bool:4000"
+   },
+   "param": "cumsum rows bool:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1871409152,
+    "numpy": true,
+    "digest": "68ee7952e1a7cf33",
+    "numpy_seconds": 0.0521203999996942
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0063698000012664124,
+    "max": 0.00670190000164439,
+    "mean": 0.006478799999708177,
+    "stddev": 0.00011008374129175169,
+    "rounds": 7,
+    "median": 0.0064456000000063796,
+    "iqr": 8.924999929149635e-05,
+    "q1": 0.006413949999114266,
+    "q3": 0.006503199998405762,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0063698000012664124,
+    "hd15iqr": 0.0065157999997609295,
+    "ops": 154.34957091514522,
+    "total": 0.04535159999795724,
+    "iterations": 1,
+    "data": [
+     0.0064456000000063796,
+     0.0063698000012664124,
+     0.0064098000002559274,
+     0.006418099997972604,
+     0.0065157999997609295,
+     0.00670190000164439,
+     0.0064905999970505945
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum cols bool:4000[op=cumsum cols bool:4000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum cols bool:4000[op=cumsum cols bool:4000]",
+   "params": {
+    "op": "cumsum cols bool:4000"
+   },
+   "param": "cumsum cols bool:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1871409152,
+    "numpy": true,
+    "digest": "7cffed813bf4bf93",
+    "numpy_seconds": 0.26471809999929974
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0109359999987646,
+    "max": 0.0113301000019419,
+    "mean": 0.01113432857112327,
+    "stddev": 0.00012651769035960833,
+    "rounds": 7,
+    "median": 0.011120200000732439,
+    "iqr": 0.00011860000267915893,
+    "q1": 0.011079199997766409,
+    "q3": 0.011197800000445568,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0109359999987646,
+    "hd15iqr": 0.0113301000019419,
+    "ops": 89.81233072225714,
+    "total": 0.0779402999978629,
+    "iterations": 1,
+    "data": [
+     0.0113301000019419,
+     0.011049199998524273,
+     0.0109359999987646,
+     0.011120200000732439,
+     0.011109199997008545,
+     0.01123129999905359,
+     0.011164300001837546
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum flat bool:4000[op=cumsum flat bool:4000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum flat bool:4000[op=cumsum flat bool:4000]",
+   "params": {
+    "op": "cumsum flat bool:4000"
+   },
+   "param": "cumsum flat bool:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1871409152,
+    "numpy": true,
+    "digest": "040a3ae07e124351",
+    "numpy_seconds": 0.052436499998293584
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.02076859999942826,
+    "max": 0.021457399998325855,
+    "mean": 0.021102114284336233,
+    "stddev": 0.00024212243764949626,
+    "rounds": 7,
+    "median": 0.02110269999684533,
+    "iqr": 0.0003188500013493467,
+    "q1": 0.020937099998263875,
+    "q3": 0.021255949999613222,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.02076859999942826,
+    "hd15iqr": 0.021457399998325855,
+    "ops": 47.388616445049024,
+    "total": 0.14771479999035364,
+    "iterations": 1,
+    "data": [
+     0.02110269999684533,
+     0.020927599998685764,
+     0.02117749999888474,
+     0.020946599997841986,
+     0.02076859999942826,
+     0.021457399998325855,
+     0.021334400000341702
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum rows tri:4000[op=cumsum rows tri:4000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum rows tri:4000[op=cumsum rows tri:4000]",
+   "params": {
+    "op": "cumsum rows tri:4000"
+   },
+   "param": "cumsum rows tri:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1871409152,
+    "numpy": true,
+    "digest": "8e5c04a30160d48b",
+    "numpy_seconds": 0.04118620000008377
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.004738499999803025,
+    "max": 0.005171599997993326,
+    "mean": 0.004876299999783181,
+    "stddev": 0.00014780151074644238,
+    "rounds": 7,
+    "median": 0.004835200001252815,
+    "iqr": 0.00011870000162161887,
+    "q1": 0.0047878499990474666,
+    "q3": 0.004906550000669085,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.004738499999803025,
+    "hd15iqr": 0.004960000002029119,
+    "ops": 205.0735188656284,
+    "total": 0.03413409999848227,
+    "iterations": 1,
+    "data": [
+     0.004960000002029119,
+     0.004788499998539919,
+     0.004738499999803025,
+     0.004835200001252815,
+     0.005171599997993326,
+     0.004787199999555014,
+     0.004853099999309052
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum cols tri:4000[op=cumsum cols tri:4000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum cols tri:4000[op=cumsum cols tri:4000]",
+   "params": {
+    "op": "cumsum cols tri:4000"
+   },
+   "param": "cumsum cols tri:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1871409152,
+    "numpy": true,
+    "digest": "54e7382c0d756ec3",
+    "numpy_seconds": 0.24086929999975837
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.009611699999368284,
+    "max": 0.009945699999661883,
+    "mean": 0.009747000000061234,
+    "stddev": 0.00013862046445937197,
+    "rounds": 7,
+    "median": 0.00970959999904153,
+    "iqr": 0.00020869999752903823,
+    "q1": 0.009636150001824717,
+    "q3": 0.009844849999353755,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.009611699999368284,
+    "hd15iqr": 0.009945699999661883,
+    "ops": 102.59567046206193,
+    "total": 0.06822900000042864,
+    "iterations": 1,
+    "data": [
+     0.009643400000641122,
+     0.00970959999904153,
+     0.009628900003008312,
+     0.009611699999368284,
+     0.009945699999661883,
+     0.009766499999386724,
+     0.009923199999320786
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum flat tri:4000[op=cumsum flat tri:4000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum flat tri:4000[op=cumsum flat tri:4000]",
+   "params": {
+    "op": "cumsum flat tri:4000"
+   },
+   "param": "cumsum flat tri:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1871421440,
+    "numpy": true,
+    "digest": "eac634e1a5fecac0",
+    "numpy_seconds": 0.041630600000644336
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.017679699998552678,
+    "max": 0.019201700000849087,
+    "mean": 0.018128999999524758,
+    "stddev": 0.0005012895478266785,
+    "rounds": 7,
+    "median": 0.018028599999524886,
+    "iqr": 0.00023090000104275532,
+    "q1": 0.01788279999891529,
+    "q3": 0.018113699999958044,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.017679699998552678,
+    "hd15iqr": 0.01813899999979185,
+    "ops": 55.160240500094574,
+    "total": 0.12690299999667332,
+    "iterations": 1,
+    "data": [
+     0.019201700000849087,
+     0.01808840000012424,
+     0.018028599999524886,
+     0.017679699998552678,
+     0.017777599998225924,
+     0.01813899999979185,
+     0.017987999999604654
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum rows sym:4000[op=cumsum rows sym:4000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum rows sym:4000[op=cumsum rows sym:4000]",
+   "params": {
+    "op": "cumsum rows sym:4000"
+   },
+   "param": "cumsum rows sym:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1871421440,
+    "numpy": true,
+    "digest": "034a4b02313497e1",
+    "numpy_seconds": 0.040895099999033846
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.021493000000191387,
+    "max": 0.023733999998512445,
+    "mean": 0.022141442857121416,
+    "stddev": 0.0008064626988091562,
+    "rounds": 7,
+    "median": 0.021672800001397263,
+    "iqr": 0.0007828499983588699,
+    "q1": 0.02163115000075777,
+    "q3": 0.02241399999911664,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.021493000000191387,
+    "hd15iqr": 0.022581999997782987,
+    "ops": 45.16417500218903,
+    "total": 0.15499009999984992,
+    "iterations": 1,
+    "data": [
+     0.02162310000130674,
+     0.022581999997782987,
+     0.021672800001397263,
+     0.021493000000191387,
+     0.022246000000450294,
+     0.021639200000208803,
+     0.023733999998512445
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum cols sym:4000[op=cumsum cols sym:4000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum cols sym:4000[op=cumsum cols sym:4000]",
+   "params": {
+    "op": "cumsum cols sym:4000"
+   },
+   "param": "cumsum cols sym:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2007900160,
+    "numpy": true,
+    "digest": "80f5bb71b26b78ab",
+    "numpy_seconds": 0.24086399999941932
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.061637499999051215,
+    "max": 0.06533869999839226,
+    "mean": 0.06321329999939605,
+    "stddev": 0.0011764288202639264,
+    "rounds": 7,
+    "median": 0.06329840000034892,
+    "iqr": 0.0010448499997437466,
+    "q1": 0.06253219999962312,
+    "q3": 0.06357704999936686,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.061637499999051215,
+    "hd15iqr": 0.0637996999976167,
+    "ops": 15.819455715957783,
+    "total": 0.44249309999577235,
+    "iterations": 1,
+    "data": [
+     0.0637996999976167,
+     0.06335440000111703,
+     0.061637499999051215,
+     0.06329840000034892,
+     0.062484099998982856,
+     0.06258030000026338,
+     0.06533869999839226
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum flat sym:4000[op=cumsum flat sym:4000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum flat sym:4000[op=cumsum flat sym:4000]",
+   "params": {
+    "op": "cumsum flat sym:4000"
+   },
+   "param": "cumsum flat sym:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2007900160,
+    "numpy": true,
+    "digest": "9e26e36ccdf38e88",
+    "numpy_seconds": 0.04137080000145943
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.029083000001264736,
+    "max": 0.030676299997139722,
+    "mean": 0.02994449999979614,
+    "stddev": 0.0007018706065122662,
+    "rounds": 7,
+    "median": 0.030181899997842265,
+    "iqr": 0.0012702499989245553,
+    "q1": 0.029282450001119287,
+    "q3": 0.030552700000043842,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.029083000001264736,
+    "hd15iqr": 0.030676299997139722,
+    "ops": 33.395114295006024,
+    "total": 0.20961149999857298,
+    "iterations": 1,
+    "data": [
+     0.029301600003236672,
+     0.030676299997139722,
+     0.030600099998991936,
+     0.0292632999990019,
+     0.029083000001264736,
+     0.030181899997842265,
+     0.030505300001095748
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum rows causal:4000[op=cumsum rows causal:4000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum rows causal:4000[op=cumsum rows causal:4000]",
+   "params": {
+    "op": "cumsum rows causal:4000"
+   },
+   "param": "cumsum rows causal:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2007900160,
+    "numpy": true,
+    "digest": "d3fe845246b0e88d",
+    "numpy_seconds": 0.0525130000023637
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0030631000008725096,
+    "max": 0.0033911000027728733,
+    "mean": 0.003240514285737715,
+    "stddev": 0.00012525284422942233,
+    "rounds": 7,
+    "median": 0.0032610000016575214,
+    "iqr": 0.0001768000020092586,
+    "q1": 0.003153699997710646,
+    "q3": 0.0033304999997199047,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.0030631000008725096,
+    "hd15iqr": 0.0033911000027728733,
+    "ops": 308.592992291761,
+    "total": 0.022683600000164006,
+    "iterations": 1,
+    "data": [
+     0.0032155999979295302,
+     0.0032610000016575214,
+     0.0030631000008725096,
+     0.0033911000027728733,
+     0.003091799997491762,
+     0.003312799999548588,
+     0.0033481999998912215
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum cols causal:4000[op=cumsum cols causal:4000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum cols causal:4000[op=cumsum cols causal:4000]",
+   "params": {
+    "op": "cumsum cols causal:4000"
+   },
+   "param": "cumsum cols causal:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2007900160,
+    "numpy": true,
+    "digest": "9aea4a2803d2bb25",
+    "numpy_seconds": 0.26428999999916414
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.010554100001172628,
+    "max": 0.010857799999939743,
+    "mean": 0.010640199999865476,
+    "stddev": 0.00010213639560654184,
+    "rounds": 7,
+    "median": 0.010620299999573035,
+    "iqr": 5.6200000472017564e-05,
+    "q1": 0.010584199999357224,
+    "q3": 0.010640399999829242,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.010554100001172628,
+    "hd15iqr": 0.010642400000506314,
+    "ops": 93.98319580577837,
+    "total": 0.07448139999905834,
+    "iterations": 1,
+    "data": [
+     0.010642400000506314,
+     0.010857799999939743,
+     0.01063839999915217,
+     0.010560200000327313,
+     0.010608199998387136,
+     0.010620299999573035,
+     0.010554100001172628
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum flat causal:4000[op=cumsum flat causal:4000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum flat causal:4000[op=cumsum flat causal:4000]",
+   "params": {
+    "op": "cumsum flat causal:4000"
+   },
+   "param": "cumsum flat causal:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2007900160,
+    "numpy": true,
+    "digest": "03539ef04a678503",
+    "numpy_seconds": 0.052182200000970624
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.019543700000212993,
+    "max": 0.020505899999989197,
+    "mean": 0.020049285714256775,
+    "stddev": 0.00029204628296018427,
+    "rounds": 7,
+    "median": 0.02004300000044168,
+    "iqr": 0.00020029999905091245,
+    "q1": 0.019962950000262936,
+    "q3": 0.020163249999313848,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.01992419999805861,
+    "hd15iqr": 0.020206299999699695,
+    "ops": 49.87708860315725,
+    "total": 0.14034499999979744,
+    "iterations": 1,
+    "data": [
+     0.02004300000044168,
+     0.019543700000212993,
+     0.01992419999805861,
+     0.020206299999699695,
+     0.020505899999989197,
+     0.02000170000246726,
+     0.020120199998928
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum rows float64:1000000x1[op=cumsum rows float64:1000000x1]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum rows float64:1000000x1[op=cumsum rows float64:1000000x1]",
+   "params": {
+    "op": "cumsum rows float64:1000000x1"
+   },
+   "param": "cumsum rows float64:1000000x1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 754487296,
+    "numpy": true,
+    "digest": "b28429ace4548bff",
+    "numpy_seconds": 0.004531940000015311
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.005561339999985648,
+    "max": 0.006916259999707108,
+    "mean": 0.006372082857186407,
+    "stddev": 0.0005682060617440362,
+    "rounds": 7,
+    "median": 0.006610440000076778,
+    "iqr": 0.0006590100001631063,
+    "q1": 0.006049630000052275,
+    "q3": 0.006708640000215382,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.005561339999985648,
+    "hd15iqr": 0.006916259999707108,
+    "ops": 156.93455694352818,
+    "total": 0.04460458000030485,
+    "iterations": 1,
+    "data": [
+     0.0055627800000365825,
+     0.006536480000067968,
+     0.006612820000009378,
+     0.006916259999707108,
+     0.005561339999985648,
+     0.006610440000076778,
+     0.006804460000421386
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum cols float64:1000000x1[op=cumsum cols float64:1000000x1]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum cols float64:1000000x1[op=cumsum cols float64:1000000x1]",
+   "params": {
+    "op": "cumsum cols float64:1000000x1"
+   },
+   "param": "cumsum cols float64:1000000x1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 794640384,
+    "numpy": true,
+    "digest": "4d31d41c1f38ed5f",
+    "numpy_seconds": 0.0026898999996774363
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03543611999994027,
+    "max": 0.03618687999987742,
+    "mean": 0.03576219714273715,
+    "stddev": 0.00031119546713137254,
+    "rounds": 7,
+    "median": 0.0356657999996969,
+    "iqr": 0.000458830000206939,
+    "q1": 0.0355322299998079,
+    "q3": 0.03599106000001484,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.03543611999994027,
+    "hd15iqr": 0.03618687999987742,
+    "ops": 27.962487763509444,
+    "total": 0.25033537999916006,
+    "iterations": 1,
+    "data": [
+     0.03579807999994955,
+     0.0356657999996969,
+     0.03543611999994027,
+     0.03618687999987742,
+     0.035526199999731035,
+     0.03553825999988476,
+     0.03618404000008013
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum flat float64:1000000x1[op=cumsum flat float64:1000000x1]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum flat float64:1000000x1[op=cumsum flat float64:1000000x1]",
+   "params": {
+    "op": "cumsum flat float64:1000000x1"
+   },
+   "param": "cumsum flat float64:1000000x1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 794640384,
+    "numpy": true,
+    "digest": "3d1ec35df43f38c0",
+    "numpy_seconds": 0.0026901600002020134
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.030870259999937845,
+    "max": 0.03183890000000247,
+    "mean": 0.031317634285681246,
+    "stddev": 0.0003788867995205455,
+    "rounds": 7,
+    "median": 0.03127865999995265,
+    "iqr": 0.0004998899996280677,
+    "q1": 0.03105896000015491,
+    "q3": 0.03155884999978298,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.030870259999937845,
+    "hd15iqr": 0.03183890000000247,
+    "ops": 31.93089206157601,
+    "total": 0.21922343999976873,
+    "iterations": 1,
+    "data": [
+     0.03127865999995265,
+     0.031311299999651966,
+     0.030870259999937845,
+     0.03180639999991399,
+     0.03114611999990302,
+     0.0309718000004068,
+     0.03183890000000247
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum rows int32:1000000x1[op=cumsum rows int32:1000000x1]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum rows int32:1000000x1[op=cumsum rows int32:1000000x1]",
+   "params": {
+    "op": "cumsum rows int32:1000000x1"
+   },
+   "param": "cumsum rows int32:1000000x1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 794640384,
+    "numpy": true,
+    "digest": "0c4932001e7caee5",
+    "numpy_seconds": 0.005961219999880996
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.005547800000204006,
+    "max": 0.006956699999864213,
+    "mean": 0.006431637142876362,
+    "stddev": 0.0006000015342100332,
+    "rounds": 7,
+    "median": 0.00668842000013683,
+    "iqr": 0.0006613300003664334,
+    "q1": 0.006126469999799156,
+    "q3": 0.006787800000165589,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.005547800000204006,
+    "hd15iqr": 0.006956699999864213,
+    "ops": 155.48140819909176,
+    "total": 0.04502146000013454,
+    "iterations": 1,
+    "data": [
+     0.005585659999633208,
+     0.00668842000013683,
+     0.006709360000240849,
+     0.006866240000090329,
+     0.005547800000204006,
+     0.006667279999965104,
+     0.006956699999864213
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum cols int32:1000000x1[op=cumsum cols int32:1000000x1]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum cols int32:1000000x1[op=cumsum cols int32:1000000x1]",
+   "params": {
+    "op": "cumsum cols int32:1000000x1"
+   },
+   "param": "cumsum cols int32:1000000x1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 794640384,
+    "numpy": true,
+    "digest": "c602a4f9603867e7",
+    "numpy_seconds": 0.003489479999552714
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.034935899999982215,
+    "max": 0.03614824000032968,
+    "mean": 0.035320888571420385,
+    "stddev": 0.0004065222956450775,
+    "rounds": 7,
+    "median": 0.035166619999654355,
+    "iqr": 0.0002512499999284129,
+    "q1": 0.03512324000002991,
+    "q3": 0.03537448999995832,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.034935899999982215,
+    "hd15iqr": 0.03553153999964707,
+    "ops": 28.31185851901648,
+    "total": 0.2472462199999427,
+    "iterations": 1,
+    "data": [
+     0.035092979999899396,
+     0.034935899999982215,
+     0.03515350000016042,
+     0.03614824000032968,
+     0.035217440000269565,
+     0.035166619999654355,
+     0.03553153999964707
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum flat int32:1000000x1[op=cumsum flat int32:1000000x1]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum flat int32:1000000x1[op=cumsum flat int32:1000000x1]",
+   "params": {
+    "op": "cumsum flat int32:1000000x1"
+   },
+   "param": "cumsum flat int32:1000000x1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 794640384,
+    "numpy": true,
+    "digest": "fffccecb80cae1d5",
+    "numpy_seconds": 0.003479220000008354
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.030608680000295863,
+    "max": 0.03140551999968011,
+    "mean": 0.030888125714305457,
+    "stddev": 0.00028063860481706605,
+    "rounds": 7,
+    "median": 0.030825180000101683,
+    "iqr": 0.00027147000000695906,
+    "q1": 0.030708640000011653,
+    "q3": 0.030980110000018612,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.030608680000295863,
+    "hd15iqr": 0.03112115999974776,
+    "ops": 32.374900609034434,
+    "total": 0.2162168800001382,
+    "iterations": 1,
+    "data": [
+     0.030825180000101683,
+     0.03073741999978665,
+     0.030839060000289464,
+     0.03140551999968011,
+     0.030608680000295863,
+     0.030679860000236658,
+     0.03112115999974776
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum rows bool:1000000x1[op=cumsum rows bool:1000000x1]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum rows bool:1000000x1[op=cumsum rows bool:1000000x1]",
+   "params": {
+    "op": "cumsum rows bool:1000000x1"
+   },
+   "param": "cumsum rows bool:1000000x1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 807219200,
+    "numpy": true,
+    "digest": "93424ec7775cd36b",
+    "numpy_seconds": 0.0058748399998876264
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.005575839999801246,
+    "max": 0.006840720000036526,
+    "mean": 0.006403840000088426,
+    "stddev": 0.0005413547198660404,
+    "rounds": 7,
+    "median": 0.00662302000055206,
+    "iqr": 0.0006309699998382715,
+    "q1": 0.006131340000138152,
+    "q3": 0.006762309999976424,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.005575839999801246,
+    "hd15iqr": 0.006840720000036526,
+    "ops": 156.15630621411398,
+    "total": 0.044826880000618984,
+    "iterations": 1,
+    "data": [
+     0.005670200000167824,
+     0.006801599999744212,
+     0.00662302000055206,
+     0.006840720000036526,
+     0.005575839999801246,
+     0.006723020000208635,
+     0.0065924800001084805
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum cols bool:1000000x1[op=cumsum cols bool:1000000x1]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum cols bool:1000000x1[op=cumsum cols bool:1000000x1]",
+   "params": {
+    "op": "cumsum cols bool:1000000x1"
+   },
+   "param": "cumsum cols bool:1000000x1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 848392192,
+    "numpy": true,
+    "digest": "8902ae7b66f0b21d",
+    "numpy_seconds": 0.0033982799999648706
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03621643999940716,
+    "max": 0.036936279999645195,
+    "mean": 0.03643427142846382,
+    "stddev": 0.00023978307716976272,
+    "rounds": 7,
+    "median": 0.03639476000025752,
+    "iqr": 0.0001389100001688362,
+    "q1": 0.03630364999989979,
+    "q3": 0.036442560000068625,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.03621643999940716,
+    "hd15iqr": 0.03645117999985814,
+    "ops": 27.446685793166775,
+    "total": 0.2550398999992467,
+    "iterations": 1,
+    "data": [
+     0.03639476000025752,
+     0.03623458000001847,
+     0.03645117999985814,
+     0.036936279999645195,
+     0.03637271999978111,
+     0.03643394000027911,
+     0.03621643999940716
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum flat bool:1000000x1[op=cumsum flat bool:1000000x1]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum flat bool:1000000x1[op=cumsum flat bool:1000000x1]",
+   "params": {
+    "op": "cumsum flat bool:1000000x1"
+   },
+   "param": "cumsum flat bool:1000000x1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 848392192,
+    "numpy": true,
+    "digest": "6e620518ae9e21cf",
+    "numpy_seconds": 0.003399040000658715
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03175104000038118,
+    "max": 0.03271756000031019,
+    "mean": 0.03223993428587814,
+    "stddev": 0.0003278847652573739,
+    "rounds": 7,
+    "median": 0.03217880000011064,
+    "iqr": 0.00040129000008164856,
+    "q1": 0.03205739000004541,
+    "q3": 0.03245868000012706,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.03175104000038118,
+    "hd15iqr": 0.03271756000031019,
+    "ops": 31.017432949236,
+    "total": 0.22567954000114698,
+    "iterations": 1,
+    "data": [
+     0.03271756000031019,
+     0.03205224000048475,
+     0.03175104000038118,
+     0.0325354000000516,
+     0.03238196000020253,
+     0.03217880000011064,
+     0.032062539999606086
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum rows float64:1x1000000[op=cumsum rows float64:1x1000000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum rows float64:1x1000000[op=cumsum rows float64:1x1000000]",
+   "params": {
+    "op": "cumsum rows float64:1x1000000"
+   },
+   "param": "cumsum rows float64:1x1000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 848392192,
+    "numpy": true,
+    "digest": "a2969f8ea98e185d",
+    "numpy_seconds": 0.002716480000526644
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0008592199999839067,
+    "max": 0.0009369200000946875,
+    "mean": 0.0008852399999990926,
+    "stddev": 2.5245070861585828e-05,
+    "rounds": 7,
+    "median": 0.0008805400000710506,
+    "iqr": 1.444000008632429e-05,
+    "q1": 0.0008727799999178387,
+    "q3": 0.000887220000004163,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.0008592199999839067,
+    "hd15iqr": 0.0008924000001570675,
+    "ops": 1129.6371605451911,
+    "total": 0.006196679999993648,
+    "iterations": 1,
+    "data": [
+     0.0008663799999339972,
+     0.0008592199999839067,
+     0.0008924000001570675,
+     0.0008791799999016802,
+     0.0008805400000710506,
+     0.0009369200000946875,
+     0.0008820399998512585
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum cols float64:1x1000000[op=cumsum cols float64:1x1000000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum cols float64:1x1000000[op=cumsum cols float64:1x1000000]",
+   "params": {
+    "op": "cumsum cols float64:1x1000000"
+   },
+   "param": "cumsum cols float64:1x1000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 862486528,
+    "numpy": true,
+    "digest": "ea4233d4b69ce9db",
+    "numpy_seconds": 0.00450937999994494
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0012581599999975878,
+    "max": 0.0013718599999265279,
+    "mean": 0.0013296142857663134,
+    "stddev": 4.150914706848886e-05,
+    "rounds": 7,
+    "median": 0.0013507000003301073,
+    "iqr": 5.3849999676458494e-05,
+    "q1": 0.0013047200001892634,
+    "q3": 0.001358569999865722,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0012581599999975878,
+    "hd15iqr": 0.0013718599999265279,
+    "ops": 752.0978156636286,
+    "total": 0.009307300000364194,
+    "iterations": 1,
+    "data": [
+     0.0013718599999265279,
+     0.001310160000139149,
+     0.0013622799997392576,
+     0.0012992800002393778,
+     0.0012581599999975878,
+     0.0013507000003301073,
+     0.0013548599999921862
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum flat float64:1x1000000[op=cumsum flat float64:1x1000000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum flat float64:1x1000000[op=cumsum flat float64:1x1000000]",
+   "params": {
+    "op": "cumsum flat float64:1x1000000"
+   },
+   "param": "cumsum flat float64:1x1000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 878649344,
+    "numpy": true,
+    "digest": "401f1d534aeea015",
+    "numpy_seconds": 0.0027316799998516215
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0012574800006404986,
+    "max": 0.0013096599999698811,
+    "mean": 0.001282408571569249,
+    "stddev": 1.5655366794453976e-05,
+    "rounds": 7,
+    "median": 0.0012798000003385822,
+    "iqr": 9.980000322684516e-06,
+    "q1": 0.001277489999847603,
+    "q3": 0.0012874700001702876,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.0012774199996783864,
+    "hd15iqr": 0.0012876000000687782,
+    "ops": 779.7826856197061,
+    "total": 0.008976860000984743,
+    "iterations": 1,
+    "data": [
+     0.0012798000003385822,
+     0.0013096599999698811,
+     0.0012873400002717972,
+     0.0012574800006404986,
+     0.0012876000000687782,
+     0.0012775600000168197,
+     0.0012774199996783864
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum rows int32:1x1000000[op=cumsum rows int32:1x1000000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum rows int32:1x1000000[op=cumsum rows int32:1x1000000]",
+   "params": {
+    "op": "cumsum rows int32:1x1000000"
+   },
+   "param": "cumsum rows int32:1x1000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 878649344,
+    "numpy": true,
+    "digest": "205e6da380e35f46",
+    "numpy_seconds": 0.0035572200002206957
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0011041400000976864,
+    "max": 0.001154859999951441,
+    "mean": 0.0011270485714443828,
+    "stddev": 1.7281446119846803e-05,
+    "rounds": 7,
+    "median": 0.0011276600002020133,
+    "iqr": 1.9099999917671084e-05,
+    "q1": 0.001116120000006049,
+    "q3": 0.00113521999992372,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.0011041400000976864,
+    "hd15iqr": 0.001154859999951441,
+    "ops": 887.2732066182718,
+    "total": 0.007889340000110679,
+    "iterations": 1,
+    "data": [
+     0.001154859999951441,
+     0.0011230800002522301,
+     0.0011041400000976864,
+     0.0011091599997598677,
+     0.0011317600001348183,
+     0.0011386799997126218,
+     0.0011276600002020133
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum cols int32:1x1000000[op=cumsum cols int32:1x1000000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum cols int32:1x1000000[op=cumsum cols int32:1x1000000]",
+   "params": {
+    "op": "cumsum cols int32:1x1000000"
+   },
+   "param": "cumsum cols int32:1x1000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 878649344,
+    "numpy": true,
+    "digest": "f77155cc3b38bb22",
+    "numpy_seconds": 0.005944259999523638
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.001616939999803435,
+    "max": 0.002116379999642959,
+    "mean": 0.001799599999815525,
+    "stddev": 0.00018698210957994959,
+    "rounds": 7,
+    "median": 0.0017128600004070905,
+    "iqr": 0.0002557499999966239,
+    "q1": 0.0016598799997154857,
+    "q3": 0.0019156299997121096,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.001616939999803435,
+    "hd15iqr": 0.002116379999642959,
+    "ops": 555.6790398435813,
+    "total": 0.012597199998708675,
+    "iterations": 1,
+    "data": [
+     0.001914359999500448,
+     0.0016956799998297356,
+     0.001616939999803435,
+     0.0016240799996012356,
+     0.0017128600004070905,
+     0.0019168999999237713,
+     0.002116379999642959
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum flat int32:1x1000000[op=cumsum flat int32:1x1000000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum flat int32:1x1000000[op=cumsum flat int32:1x1000000]",
+   "params": {
+    "op": "cumsum flat int32:1x1000000"
+   },
+   "param": "cumsum flat int32:1x1000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 878649344,
+    "numpy": true,
+    "digest": "987d657cc3387f50",
+    "numpy_seconds": 0.003530019999743672
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0017066200001863764,
+    "max": 0.001833479999913834,
+    "mean": 0.0017300371426764677,
+    "stddev": 4.584334548904354e-05,
+    "rounds": 7,
+    "median": 0.001715439999679802,
+    "iqr": 8.359999628737742e-06,
+    "q1": 0.0017094999999244464,
+    "q3": 0.0017178599995531841,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0017066200001863764,
+    "hd15iqr": 0.0017179399997985455,
+    "ops": 578.0222720842526,
+    "total": 0.012110259998735273,
+    "iterations": 1,
+    "data": [
+     0.0017177799993078225,
+     0.0017075399999157525,
+     0.0017066200001863764,
+     0.0017179399997985455,
+     0.001715439999679802,
+     0.001833479999913834,
+     0.0017114599999331404
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum rows bool:1x1000000[op=cumsum rows bool:1x1000000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum rows bool:1x1000000[op=cumsum rows bool:1x1000000]",
+   "params": {
+    "op": "cumsum rows bool:1x1000000"
+   },
+   "param": "cumsum rows bool:1x1000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 878649344,
+    "numpy": true,
+    "digest": "e9d6bd6354eee19c",
+    "numpy_seconds": 0.0034218199994938913
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.001243399999657413,
+    "max": 0.0015181200004008133,
+    "mean": 0.001293805714210196,
+    "stddev": 9.977095840023075e-05,
+    "rounds": 7,
+    "median": 0.0012626800002180972,
+    "iqr": 2.7600000248639888e-05,
+    "q1": 0.0012443099996744423,
+    "q3": 0.0012719099999230822,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.001243399999657413,
+    "hd15iqr": 0.0012763799997628667,
+    "ops": 772.9135750574809,
+    "total": 0.009056639999471372,
+    "iterations": 1,
+    "data": [
+     0.0012674400000832974,
+     0.001243399999657413,
+     0.0015181200004008133,
+     0.0012437799996405374,
+     0.0012448399997083471,
+     0.0012763799997628667,
+     0.0012626800002180972
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum cols bool:1x1000000[op=cumsum cols bool:1x1000000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum cols bool:1x1000000[op=cumsum cols bool:1x1000000]",
+   "params": {
+    "op": "cumsum cols bool:1x1000000"
+   },
+   "param": "cumsum cols bool:1x1000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 878649344,
+    "numpy": true,
+    "digest": "2e52842c91b221ca",
+    "numpy_seconds": 0.005888240000058431
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0016342200004146434,
+    "max": 0.001832760000252165,
+    "mean": 0.0017238600001811782,
+    "stddev": 6.183526396013082e-05,
+    "rounds": 7,
+    "median": 0.0017258799998671748,
+    "iqr": 3.948000048694658e-05,
+    "q1": 0.0016987999999400927,
+    "q3": 0.0017382800004270393,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.0016726599998946768,
+    "hd15iqr": 0.0017397800002072472,
+    "ops": 580.0935110130171,
+    "total": 0.012067020001268247,
+    "iterations": 1,
+    "data": [
+     0.0017258799998671748,
+     0.0016342200004146434,
+     0.0017367800006468314,
+     0.0017249399999855087,
+     0.0017397800002072472,
+     0.001832760000252165,
+     0.0016726599998946768
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum flat bool:1x1000000[op=cumsum flat bool:1x1000000]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum flat bool:1x1000000[op=cumsum flat bool:1x1000000]",
+   "params": {
+    "op": "cumsum flat bool:1x1000000"
+   },
+   "param": "cumsum flat bool:1x1000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 878649344,
+    "numpy": true,
+    "digest": "c21ec994b4a41479",
+    "numpy_seconds": 0.003497580000112066
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.001728700000239769,
+    "max": 0.0018521999998483806,
+    "mean": 0.0017847771427893478,
+    "stddev": 4.370847724909261e-05,
+    "rounds": 7,
+    "median": 0.0017855000005511101,
+    "iqr": 4.975999981979848e-05,
+    "q1": 0.0017568799998116448,
+    "q3": 0.0018066399996314432,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.001728700000239769,
+    "hd15iqr": 0.0018521999998483806,
+    "ops": 560.2940423346889,
+    "total": 0.012493439999525435,
+    "iterations": 1,
+    "data": [
+     0.0018212199996924029,
+     0.0017772999999579042,
+     0.0017920599995704834,
+     0.0017855000005511101,
+     0.001728700000239769,
+     0.0018521999998483806,
+     0.001736459999665385
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum rows float64:250000x4[op=cumsum rows float64:250000x4]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum rows float64:250000x4[op=cumsum rows float64:250000x4]",
+   "params": {
+    "op": "cumsum rows float64:250000x4"
+   },
+   "param": "cumsum rows float64:250000x4",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 878649344,
+    "numpy": true,
+    "digest": "053b470240c6eb63",
+    "numpy_seconds": 0.0032374000002164394
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.001548940000066068,
+    "max": 0.0018321799994737375,
+    "mean": 0.0017263114285015035,
+    "stddev": 8.982533472663565e-05,
+    "rounds": 7,
+    "median": 0.0017303799999353942,
+    "iqr": 5.173999998078207e-05,
+    "q1": 0.0017173000000184403,
+    "q3": 0.0017690399999992223,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.0017058400000678376,
+    "hd15iqr": 0.0018321799994737375,
+    "ops": 579.2697560184918,
+    "total": 0.012084179999510525,
+    "iterations": 1,
+    "data": [
+     0.001548940000066068,
+     0.0017058400000678376,
+     0.001740319999953499,
+     0.0017977600000449456,
+     0.0017287599999690428,
+     0.0018321799994737375,
+     0.0017303799999353942
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum cols float64:250000x4[op=cumsum cols float64:250000x4]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum cols float64:250000x4[op=cumsum cols float64:250000x4]",
+   "params": {
+    "op": "cumsum cols float64:250000x4"
+   },
+   "param": "cumsum cols float64:250000x4",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 879558656,
+    "numpy": true,
+    "digest": "6e9966c5f61132c6",
+    "numpy_seconds": 0.0028737400003592483
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.009305199999653268,
+    "max": 0.009620600000198464,
+    "mean": 0.009431228571338579,
+    "stddev": 0.00011321764292012993,
+    "rounds": 7,
+    "median": 0.009404939999512862,
+    "iqr": 0.00014542999997502193,
+    "q1": 0.009349250000013853,
+    "q3": 0.009494679999988875,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.009305199999653268,
+    "hd15iqr": 0.009620600000198464,
+    "ops": 106.03072467557315,
+    "total": 0.06601859999937006,
+    "iterations": 1,
+    "data": [
+     0.009404939999512862,
+     0.00932226000004448,
+     0.009467080000467832,
+     0.009522279999509919,
+     0.009305199999653268,
+     0.009620600000198464,
+     0.009376239999983226
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum flat float64:250000x4[op=cumsum flat float64:250000x4]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum flat float64:250000x4[op=cumsum flat float64:250000x4]",
+   "params": {
+    "op": "cumsum flat float64:250000x4"
+   },
+   "param": "cumsum flat float64:250000x4",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 879558656,
+    "numpy": true,
+    "digest": "3251e4d72fdf9011",
+    "numpy_seconds": 0.002755839999736054
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.008110560000204714,
+    "max": 0.0084595200001786,
+    "mean": 0.008277725714184012,
+    "stddev": 0.00013709575175842773,
+    "rounds": 7,
+    "median": 0.008272220000071684,
+    "iqr": 0.00018320999988645677,
+    "q1": 0.008183839999765042,
+    "q3": 0.008367049999651498,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 0.008110560000204714,
+    "hd15iqr": 0.0084595200001786,
+    "ops": 120.80612894511404,
+    "total": 0.05794407999928808,
+    "iterations": 1,
+    "data": [
+     0.008272220000071684,
+     0.008297219999803929,
+     0.008110560000204714,
+     0.008118999999715016,
+     0.008248679999815068,
+     0.00843687999949907,
+     0.0084595200001786
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum rows int32:250000x4[op=cumsum rows int32:250000x4]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum rows int32:250000x4[op=cumsum rows int32:250000x4]",
+   "params": {
+    "op": "cumsum rows int32:250000x4"
+   },
+   "param": "cumsum rows int32:250000x4",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 879558656,
+    "numpy": true,
+    "digest": "639a94525c429fe4",
+    "numpy_seconds": 0.004651000000012573
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0015212199999950827,
+    "max": 0.0018489400004909839,
+    "mean": 0.001712280000044432,
+    "stddev": 0.00011531406975720556,
+    "rounds": 7,
+    "median": 0.0017407400002412033,
+    "iqr": 0.00011249000017414827,
+    "q1": 0.0016625199998088645,
+    "q3": 0.0017750099999830128,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.0015212199999950827,
+    "hd15iqr": 0.0018489400004909839,
+    "ops": 584.0166327785473,
+    "total": 0.011985960000311024,
+    "iterations": 1,
+    "data": [
+     0.0015959199998178519,
+     0.0017291199997998773,
+     0.0018074199993861838,
+     0.0017407400002412033,
+     0.0015212199999950827,
+     0.0018489400004909839,
+     0.0017426000005798415
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum cols int32:250000x4[op=cumsum cols int32:250000x4]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum cols int32:250000x4[op=cumsum cols int32:250000x4]",
+   "params": {
+    "op": "cumsum cols int32:250000x4"
+   },
+   "param": "cumsum cols int32:250000x4",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 879558656,
+    "numpy": true,
+    "digest": "a621d72ef6129b2f",
+    "numpy_seconds": 0.004156719999446068
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.009622339999623364,
+    "max": 0.010113920000003418,
+    "mean": 0.009766879999889561,
+    "stddev": 0.0001633561284150874,
+    "rounds": 7,
+    "median": 0.009717719999753172,
+    "iqr": 8.191000015358302e-05,
+    "q1": 0.009687589999884949,
+    "q3": 0.009769500000038532,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.009622339999623364,
+    "hd15iqr": 0.009801560000050813,
+    "ops": 102.38684206331065,
+    "total": 0.06836815999922692,
+    "iterations": 1,
+    "data": [
+     0.009716939999634633,
+     0.009801560000050813,
+     0.009658240000135265,
+     0.009737440000026253,
+     0.009717719999753172,
+     0.010113920000003418,
+     0.009622339999623364
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum flat int32:250000x4[op=cumsum flat int32:250000x4]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum flat int32:250000x4[op=cumsum flat int32:250000x4]",
+   "params": {
+    "op": "cumsum flat int32:250000x4"
+   },
+   "param": "cumsum flat int32:250000x4",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 879558656,
+    "numpy": true,
+    "digest": "31e4facac5a8c30e",
+    "numpy_seconds": 0.003514359999826411
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.008513980000134324,
+    "max": 0.00872453999982099,
+    "mean": 0.008611888571301409,
+    "stddev": 7.639310584306283e-05,
+    "rounds": 7,
+    "median": 0.00862513999963994,
+    "iqr": 0.00010939999956463033,
+    "q1": 0.008550190000096335,
+    "q3": 0.008659589999660966,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.008513980000134324,
+    "hd15iqr": 0.00872453999982099,
+    "ops": 116.11854841369392,
+    "total": 0.060283219999109856,
+    "iterations": 1,
+    "data": [
+     0.008661059999576537,
+     0.00853614000006928,
+     0.008564240000123392,
+     0.008513980000134324,
+     0.00862513999963994,
+     0.00872453999982099,
+     0.008658119999745395
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum rows bool:250000x4[op=cumsum rows bool:250000x4]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum rows bool:250000x4[op=cumsum rows bool:250000x4]",
+   "params": {
+    "op": "cumsum rows bool:250000x4"
+   },
+   "param": "cumsum rows bool:250000x4",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 879558656,
+    "numpy": true,
+    "digest": "75df5184fa275a9b",
+    "numpy_seconds": 0.004587200000241864
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.001584539999748813,
+    "max": 0.0019400799996219576,
+    "mean": 0.0017525285714197838,
+    "stddev": 0.0001244822819180106,
+    "rounds": 7,
+    "median": 0.0017852600001788232,
+    "iqr": 0.00010249000006297133,
+    "q1": 0.0016882100000657374,
+    "q3": 0.0017907000001287088,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.001584539999748813,
+    "hd15iqr": 0.0019400799996219576,
+    "ops": 570.6041067221321,
+    "total": 0.012267699999938486,
+    "iterations": 1,
+    "data": [
+     0.001595180000003893,
+     0.0017812400001275819,
+     0.0017852600001788232,
+     0.0017883599997730927,
+     0.001584539999748813,
+     0.0019400799996219576,
+     0.001793040000484325
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum cols bool:250000x4[op=cumsum cols bool:250000x4]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum cols bool:250000x4[op=cumsum cols bool:250000x4]",
+   "params": {
+    "op": "cumsum cols bool:250000x4"
+   },
+   "param": "cumsum cols bool:250000x4",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 880484352,
+    "numpy": true,
+    "digest": "7928a62113522d16",
+    "numpy_seconds": 0.0040099799996824005
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.010257940000155941,
+    "max": 0.010538739999901736,
+    "mean": 0.0104152314285914,
+    "stddev": 0.00012263859634188874,
+    "rounds": 7,
+    "median": 0.01047238000028301,
+    "iqr": 0.0002105600000504651,
+    "q1": 0.010304109999924548,
+    "q3": 0.010514669999975013,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.010257940000155941,
+    "hd15iqr": 0.010538739999901736,
+    "ops": 96.01322897682785,
+    "total": 0.07290662000013981,
+    "iterations": 1,
+    "data": [
+     0.010331500000029336,
+     0.010538739999901736,
+     0.010276719999819762,
+     0.01047238000028301,
+     0.010492220000014641,
+     0.010537119999935386,
+     0.010257940000155941
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum flat bool:250000x4[op=cumsum flat bool:250000x4]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum flat bool:250000x4[op=cumsum flat bool:250000x4]",
+   "params": {
+    "op": "cumsum flat bool:250000x4"
+   },
+   "param": "cumsum flat bool:250000x4",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 880484352,
+    "numpy": true,
+    "digest": "10ab3c1614834188",
+    "numpy_seconds": 0.003443100000004051
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.009017200000380398,
+    "max": 0.009299499999906402,
+    "mean": 0.009139822857209115,
+    "stddev": 9.893733520168929e-05,
+    "rounds": 7,
+    "median": 0.009123479999834672,
+    "iqr": 0.00011290999973425676,
+    "q1": 0.009078190000218455,
+    "q3": 0.009191099999952712,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.009017200000380398,
+    "hd15iqr": 0.009299499999906402,
+    "ops": 109.41131087800474,
+    "total": 0.0639787600004638,
+    "iterations": 1,
+    "data": [
+     0.009123479999834672,
+     0.009144799999921816,
+     0.009058340000046882,
+     0.009098040000390028,
+     0.009017200000380398,
+     0.009299499999906402,
+     0.009237399999983608
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum rows float64:8000000x1 file[op=cumsum rows float64:8000000x1 file]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum rows float64:8000000x1 file[op=cumsum rows float64:8000000x1 file]",
+   "params": {
+    "op": "cumsum rows float64:8000000x1 file"
+   },
+   "param": "cumsum rows float64:8000000x1 file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 904556544,
+    "numpy": true,
+    "digest": "75f0ec618e07bd6c",
+    "numpy_seconds": 0.034040700000332436
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.047163800001726486,
+    "max": 0.05496560000028694,
+    "mean": 0.05182090000068586,
+    "stddev": 0.0032012413346318436,
+    "rounds": 7,
+    "median": 0.05277070000011008,
+    "iqr": 0.004197000000203843,
+    "q1": 0.049863050000567455,
+    "q3": 0.0540600500007713,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.047163800001726486,
+    "hd15iqr": 0.05496560000028694,
+    "ops": 19.297233355398397,
+    "total": 0.362746300004801,
+    "iterations": 1,
+    "data": [
+     0.04764970000178437,
+     0.05496560000028694,
+     0.05277070000011008,
+     0.05207639999935054,
+     0.047163800001726486,
+     0.054930700000113575,
+     0.05318940000142902
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum cols float64:8000000x1 file[op=cumsum cols float64:8000000x1 file]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum cols float64:8000000x1 file[op=cumsum cols float64:8000000x1 file]",
+   "params": {
+    "op": "cumsum cols float64:8000000x1 file"
+   },
+   "param": "cumsum cols float64:8000000x1 file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1225236480,
+    "numpy": true,
+    "digest": "c5755feb1bee5f2c",
+    "numpy_seconds": 0.020167400001810165
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.30225630000131787,
+    "max": 0.3097005000017816,
+    "mean": 0.305475685714295,
+    "stddev": 0.0025556314532841477,
+    "rounds": 7,
+    "median": 0.3051113000001351,
+    "iqr": 0.0030761499983782414,
+    "q1": 0.3037773500000185,
+    "q3": 0.30685349999839673,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.30225630000131787,
+    "hd15iqr": 0.3097005000017816,
+    "ops": 3.27358296180495,
+    "total": 2.138329800000065,
+    "iterations": 1,
+    "data": [
+     0.3060635999972874,
+     0.30365919999894686,
+     0.3038955000010901,
+     0.3097005000017816,
+     0.30225630000131787,
+     0.3051113000001351,
+     0.3076433999995061
+    ]
+   }
+  },
+  {
+   "group": "stream_family_pc",
+   "name": "cumsum flat float64:8000000x1 file[op=cumsum flat float64:8000000x1 file]",
+   "fullname": "stream_family_pc::stream_family_pc::cumsum flat float64:8000000x1 file[op=cumsum flat float64:8000000x1 file]",
+   "params": {
+    "op": "cumsum flat float64:8000000x1 file"
+   },
+   "param": "cumsum flat float64:8000000x1 file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1225240576,
+    "numpy": true,
+    "digest": "8c48b20a88bb2975",
+    "numpy_seconds": 0.02021729999978561
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.2673869999998715,
+    "max": 0.2701119000012113,
+    "mean": 0.2684784714282224,
+    "stddev": 0.001006206648787518,
+    "rounds": 7,
+    "median": 0.2682415999988734,
+    "iqr": 0.0013168000004952773,
+    "q1": 0.26774379999915254,
+    "q3": 0.2690605999996478,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.2673869999998715,
+    "hd15iqr": 0.2701119000012113,
+    "ops": 3.724693435120922,
+    "total": 1.879349299997557,
+    "iterations": 1,
+    "data": [
+     0.26875659999859636,
+     0.2693646000006993,
+     0.26807329999792273,
+     0.2673869999998715,
+     0.2701119000012113,
+     0.26741430000038235,
+     0.2682415999988734
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-29T15:23:08.462066+00:00",
+ "version": "5.1.0",
+ "suite": "stream_family_pc",
+ "argv": [],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "pr1061-0fdf2fe7",
+  "pycauset": "C:\\scratch\\pr1061_0fdf2fe7",
+  "script": "p4_op.py",
+  "sample": "median of one process",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.133
+}

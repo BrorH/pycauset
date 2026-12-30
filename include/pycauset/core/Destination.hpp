@@ -30,12 +30,13 @@
 #include <memory>
 #include <span>
 
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/vector/VectorBase.hpp"
 
 namespace pycauset::core {
 
-class Destination {
+class PYCAUSET_DOOR(destination) Destination {
 public:
     enum class Fresh : bool { No, Yes };
     // none when m cannot be written into (see above); Fresh::Yes: m's storage is new (above)
@@ -45,13 +46,13 @@ public:
     std::shared_ptr<MemoryMapper> taken() const;
     // Whether a Destination lives on this thread (writable or not): a call there computes its
     // result now (a lazy sum declines: the destination is written now).
-    static bool open();
+    PYCAUSET_DOOR(destination) static bool open();
     Destination(const Destination&) = delete;
     Destination& operator=(const Destination&) = delete;
 
     // A family's result over the destination's storage, or null (no destination on this thread,
     // already taken, or not this result).
-    static std::unique_ptr<MatrixBase> take(uint64_t rows, uint64_t cols, DataType dtype, Structure structure,
+    PYCAUSET_DOOR(destination) static std::unique_ptr<MatrixBase> take(uint64_t rows, uint64_t cols, DataType dtype, Structure structure,
                                             bool has_diagonal, bool written_whole,
                                             std::span<const MatrixBase* const> operands);
 
@@ -65,7 +66,7 @@ public:
     // result computed inside a call, a product's operand copies), except through take(), for
     // a call whose result reads its operands whole (a product: none may be the destination's
     // storage). Restored on destruction, taken if take() took it.
-    class Aside {
+    class PYCAUSET_DOOR(destination) Aside {
     public:
         // Keep::Fresh: a fresh destination stays (only one that holds values is set aside): a call
         // whose steps may not read or write the destination's values (a product: A @= B) but
@@ -75,7 +76,7 @@ public:
         ~Aside();
         Aside(const Aside&) = delete;
         Aside& operator=(const Aside&) = delete;
-        std::unique_ptr<MatrixBase> take(uint64_t rows, uint64_t cols, DataType dtype, Structure structure,
+        PYCAUSET_DOOR(destination) std::unique_ptr<MatrixBase> take(uint64_t rows, uint64_t cols, DataType dtype, Structure structure,
                                          bool has_diagonal, bool written_whole,
                                          std::span<const MatrixBase* const> operands);
 

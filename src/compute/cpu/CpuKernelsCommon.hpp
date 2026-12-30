@@ -210,37 +210,4 @@ namespace pycauset::cpu_detail {
         return (in_dim == out_dim) || (in_dim == 1);
     }
 
-    // fn(i0, i1, j0, j1) over row tiles x column spans of a rows x cols result, in parallel. A
-    // vector is one long row (Adding Operations §7): a few row tiles split their columns into
-    // spans of 16K elements, so the pool gets work (ParallelFor runs fewer than 32 items inline,
-    // as any loop below 2^19 elements).
-    // (fn may take a fifth argument, the task's index below tiles_and_spans_tasks(...).)
-    inline uint64_t tiles_and_spans_count(uint64_t rows, uint64_t cols, uint64_t tile) {
-        const uint64_t row_tiles = (rows + tile - 1) / tile;
-        if (row_tiles >= 32) return 1;
-        uint64_t spans = std::clamp<uint64_t>(cols / (uint64_t{1} << 14), 1, 64);
-        // Large work in few row tiles (a 1024 x 1024 matrix in 64-row tiles is 16): enough spans
-        // for 32 tasks, ParallelFor's floor below which it runs inline (16 tasks ran half-precision
-        // views on one thread, 15 ms). Spans of at least 256 columns.
-        if (rows * cols >= (uint64_t{1} << 18))
-            spans = std::max(spans, std::min((32 + row_tiles - 1) / row_tiles, std::max<uint64_t>(cols / 256, 1)));
-        return spans;
-    }
-    inline uint64_t tiles_and_spans_tasks(uint64_t rows, uint64_t cols, uint64_t tile) {
-        return (rows + tile - 1) / tile * tiles_and_spans_count(rows, cols, tile);
-    }
-    template <typename F>
-    void tiles_and_spans(uint64_t rows, uint64_t cols, uint64_t tile, F&& fn) {
-        const uint64_t row_tiles = (rows + tile - 1) / tile;
-        const uint64_t spans = tiles_and_spans_count(rows, cols, tile);
-        const uint64_t span = (cols + spans - 1) / spans;
-        ParallelFor(0, row_tiles * spans, [&](size_t task) {
-            const uint64_t rt = task / spans, sp = task % spans;
-            const uint64_t i0 = rt * tile, i1 = std::min(rows, rt * tile + tile);
-            const uint64_t j0 = sp * span, j1 = std::min(cols, sp * span + span);
-            if constexpr (std::is_invocable_v<F&, uint64_t, uint64_t, uint64_t, uint64_t, size_t>) fn(i0, i1, j0, j1, task);
-            else fn(i0, i1, j0, j1);
-        });
-    }
-
 }  // namespace pycauset::cpu_detail
