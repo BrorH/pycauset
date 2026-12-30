@@ -157,6 +157,18 @@ def test_exact_64_bit_results_of_structured_operands(op, kind):
         check_exact(op, P, Q, p, q)
 
 
+@pytest.mark.parametrize("cls", ["diagonal", "triangular"])
+def test_a_1x1_packed_matrix_has_no_zero_to_ask_about(cls):
+    """0 - k decides the class of D - k off the diagonal: a 1 x 1 D has nothing there, and 0 - (2**63 + 5) fits no
+    type."""
+    D = pc._native._pack_as(pc.matrix(np.array([[2**63 + 10]], dtype="uint64")), cls, True)
+    K = pc.matrix(np.array([[2**63 + 5]], dtype="uint64"))
+    assert int((D - K)[0, 0]) == 5
+    assert int((K - D)[0, 0]) == -5
+    with pytest.raises(OverflowError):  # (a 2 x 2 one has: -(2**63 + 5) is an element of the result)
+        pc._native._pack_as(pc.matrix(np.diag(np.array([2**63 + 10] * 2, dtype="uint64"))), cls, True) - K
+
+
 def test_the_least_int64_in_an_antisymmetric_result():
     """-2**63 has no int64 negative: an antisymmetric class, which stores one of x and -x, cannot hold it."""
     x = np.array([[0, -(2**62)], [2**62, 0]], "int64")
