@@ -1,5 +1,5 @@
 # Keeps GitHub's runner online while this PC is free, and offline otherwise (README.md). CI asks
-# GitHub whether the runner is online and idle, so "offline" is the whole fallback.
+# GitHub whether the runner is online and idle, and compiles on GitHub's machine when it is not.
 # Started by the scheduled task setup.ps1 makes. A job that has begun is never stopped from here.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot

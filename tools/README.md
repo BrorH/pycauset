@@ -30,7 +30,7 @@ macOS, in-tree CMake) build different things: `build.ps1` is the pip / scikit-bu
 | `make_gallery.py` | regenerates the plot images the guides show (needs plotly and kaleido) | by hand |
 | `pytest_shards.py` | runs the suites as several pytest processes | `asan.yml`; CLAUDE.md |
 | `select_tests.py` | the tests a PR's changed paths can affect (the per-PR tier) | `ci.yml` (scope); CLAUDE.md |
-| `pc_runner/` | CI's Windows job on the maintainer's PC when it is free: setup, the agent, the hold for timing runs, whose code may run | `ci.yml` (scope, test); by hand (its README) |
+| `pc_runner/` | CI's Windows compile and a second run of its tests on the maintainer's PC when it is free: setup, the agent, the hold for timing runs, whose code may run | `ci.yml` (`scope`, `pc-build`, `pc-test`); by hand (its README) |
 | `win_sampler.py` | sampling profiler for a Windows Python thread | by hand; CLAUDE.md |
 | `build_profile.py` | per-unit compile time and peak memory (a compiler launcher), and their ranking | by hand (`documentation/internals/Build System.md`) |
 | `int_sweep.py`, `extreme_sweep.py` | integer and extreme-value sweeps against exact references | by hand |

@@ -1,11 +1,15 @@
 # The maintainer's PC as a Windows build machine
 
-CI's Windows job runs on the maintainer's PC when it is free, and on GitHub's Windows runner
-otherwise. The same steps and tests run in both places. Linux, r2's cache builds and the batch stay on GitHub.
+The PC compiles the Windows build of a pull request when it is free, about four times faster than
+GitHub's runner. GitHub's Windows runner then tests that build, and so does the PC. Everything else stays on GitHub.
 
-- **Which machine**: `ci.yml`'s `scope` job asks GitHub whether the runner `pycauset-pc` is online and
-  idle. Off, busy, or no answer: GitHub's runner. A re-run always goes to GitHub's, so if the PC is
-  switched off in the middle of a job, re-run the job.
+- **How** (`ci.yml`): `scope` asks GitHub whether the runner `pycauset-pc` is online and idle. If so,
+  the job `pc-build` compiles there and the Windows test job waits for its wheel.
+- **When it does not deliver** (off, busy, a failed build, switched off half-way): the Windows test job
+  compiles by itself, as without a PC. No check depends on the PC.
+- **The PC's own tests** (`pc-test`): the same tests also run on the PC, as the check "Windows tests on
+  the PC (not required)". It is red when a test fails there. A failure GitHub's machine does not show
+  is a finding about real desktops: it goes on the bug list with an owner, never skipped to get green.
 - **When the PC is free** (`agent.ps1`, every 30 s): 09:00 to 23:00, processor load under 25% and no
   compiler running for three minutes, and nobody holding it. Jobs run below normal
   priority, the tests under the machine guard (`benchmarks/guard.py`).
