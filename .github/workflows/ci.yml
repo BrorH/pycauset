@@ -58,6 +58,7 @@ jobs:
       windows: ${{ steps.s.outputs.windows }}
       atlas: ${{ steps.s.outputs.atlas }}
       judged: ${{ steps.s.outputs.judged }}
+      linux_parts: ${{ steps.s.outputs.linux_parts }}
       pc: ${{ steps.pc.outputs.free }}
     steps:
       - uses: actions/checkout@v4  # tools/select_tests.py and the test tree it chooses from
@@ -117,7 +118,12 @@ jobs:
               gh api "repos/${{ github.repository }}/statuses/$HEAD" -f state=pending -f context=tests -f target_url="$RUN_URL" > /dev/null
             fi
           fi
-          { echo "run=$run"; echo "engine=$engine"; echo "full=$full"; echo "warm=$warm"; echo "atlas=$atlas"; echo "judged=$judged"
+          # The machines of the job `linux`: what each runs, and its share of it. A narrow selection (no
+          # atlas) is a few minutes on one.
+          linux_parts='{"part":"tests","shard":"0/1"}'
+          [ "$atlas" = true ] && linux_parts='{"part":"tests","shard":"0/2"},{"part":"tests","shard":"1/2"},{"part":"atlas"},{"part":"io","shard":"0/2"},{"part":"io","shard":"1/2"}'
+          [ "$full" = true ] && linux_parts+=',{"part":"reads"},{"part":"lazy","shard":"0/2"},{"part":"lazy","shard":"1/2"}'
+          { echo "run=$run"; echo "linux_parts=[$linux_parts]"; echo "engine=$engine"; echo "full=$full"; echo "warm=$warm"; echo "atlas=$atlas"; echo "judged=$judged"
             echo "linux=$linux"; echo "windows=$windows"; echo "compiles=$compiles"; } | tee -a "$GITHUB_OUTPUT"
       # The maintainer's PC compiles for Windows four times faster than the hosted runner (8 minutes against
       # 35 on 2026-12-29). It does so for our own branches while its runner is online and idle
@@ -178,20 +184,14 @@ jobs:
       - run: mkdocs build --strict
 
   test:
-    name: ${{ matrix.os }} · py${{ matrix.python-version }}
+    name: windows-latest · py3.12
     needs: scope
     if: needs.scope.outputs.engine == 'true'
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     permissions:
       contents: read
       actions: read  # (the PC's build, from this run)
     # No macOS job: macOS is not supported in R1 (documentation/dev/R1.md section 8, 2026-12-05).
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-        python-version: ["3.12"]
-
     steps:
       - uses: actions/checkout@v4
         with:
@@ -199,13 +199,13 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: "3.12"
 
       # The wheel `pc-build` made of this same commit, if it comes. Not started within 5 minutes, failed,
       # or gone quiet: this job compiles as if there were no PC, so the PC can only save time.
       - name: The PC's build (Windows)
         id: pc
-        if: runner.os == 'Windows' && needs.scope.outputs.pc == 'true'
+        if: needs.scope.outputs.pc == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -223,19 +223,18 @@ jobs:
             sleep 20
           done
 
-      # Linux and Windows: a compiler cache, kept between runs (the build was 13 of the Linux
-      # job's 17 minutes and 14 of the Windows job's 18; asan.yml has the reasons for the fixed
-      # paths). Windows: sccache (ccache's MSVC counterpart) needs Ninja in the MSVC environment.
-      # The wheels workflow builds as a user would (pip's isolated build).
-      - name: MSVC environment (Windows)
-        if: runner.os == 'Windows'
+      # A compiler cache, kept between runs, here and in the job `linux-build` (the build is most of
+      # either job without it; asan.yml has the reasons for the fixed paths). Windows: sccache
+      # (ccache's MSVC counterpart) needs Ninja in the MSVC environment. The wheels workflow builds
+      # as a user would (pip's isolated build).
+      - name: MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
 
       - name: Compiler cache
         if: "!steps.pc.outputs.wheel"
         uses: hendrikmuhs/ccache-action@v1.2
         with:
-          key: test-${{ matrix.os }}
+          key: test-windows-latest
           max-size: 1G
           # Only r2's builds (and the batch's) save: a PR's cache is visible to that PR alone and
           # crowded r2's out of the 10 GB store, so PRs restored stale caches (7-12% hits on 25
@@ -243,7 +242,7 @@ jobs:
           # A saved build keeps only the files it used.
           save: ${{ github.event_name != 'pull_request' }}
           evict-old-files: ${{ github.event_name != 'pull_request' && 'job' || '' }}
-          variant: ${{ runner.os == 'Windows' && 'sccache' || 'ccache' }}
+          variant: sccache
 
       - name: Install the PC's build with test dependencies
         if: steps.pc.outputs.wheel
@@ -252,18 +251,12 @@ jobs:
       - name: Install pycauset with test dependencies (cached compiles)
         if: "!steps.pc.outputs.wheel"
         env:
-          # Linux: the engine core builds with warnings as errors (PYCAUSET_WERROR).
-          CMAKE_ARGS: >-
-            ${{ runner.os == 'Linux' && '-DPYCAUSET_WERROR=ON' || '' }}
-            -DCMAKE_CXX_COMPILER_LAUNCHER=${{ runner.os == 'Windows' && 'sccache' || 'ccache' }}
-            -DCMAKE_C_COMPILER_LAUNCHER=${{ runner.os == 'Windows' && 'sccache' || 'ccache' }}
+          CMAKE_ARGS: -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_C_COMPILER_LAUNCHER=sccache
           CMAKE_GENERATOR: Ninja
           # No translation unit needs more than ~2.4 GB to compile since the template-heavy units
           # were split (Build System.md): one per core (4 cores, 16 GB).
           CMAKE_BUILD_PARALLEL_LEVEL: "4"
           SKBUILD_BUILD_DIR: build/ci
-          CCACHE_BASEDIR: ${{ github.workspace }}
-          CCACHE_NOHASHDIR: "true"
         run: |
           python -m pip install --upgrade pip
           # The build requirements of pyproject.toml ([build-system] requires: keep the pins equal).
@@ -274,22 +267,7 @@ jobs:
       # fails a step.
       - name: Compiler cache statistics
         if: "!steps.pc.outputs.wheel"
-        run: ${{ runner.os == 'Windows' && 'sccache' || 'ccache' }} --show-stats
-
-      - name: Instruction-set lint (no software popcount; dispatched kernel copies present)
-        if: runner.os == 'Linux'
-        run: python tools/check_isa.py build/ci/_pycauset*.so  # the unstripped build copy
-
-      # The causal set builder (pc.build's page, python/pycauset/_web/builder.html) has its own
-      # reader and writer of the file format: tests/engine/test_build.py round-trips files between
-      # it and the engine in a headless Chromium, and is skipped without Node and Playwright. One
-      # job runs it, so a format change that forgets the page fails (~1 min).
-      - name: Playwright for the builder page's tests (Linux)
-        if: runner.os == 'Linux' && needs.scope.outputs.warm != 'true'
-        run: |
-          npm install --no-save --no-package-lock playwright
-          npx playwright install --with-deps chromium
-          node -e "require('playwright')"
+        run: sccache --show-stats
 
       - name: Run tests
         if: needs.scope.outputs.warm != 'true'
@@ -313,10 +291,123 @@ jobs:
         run: >-
           python -m pytest -o pythonpath= -o faulthandler_timeout=240 -o tmp_path_retention_policy=none
           --durations=30 -q --tb=short -rfEs -m "not timed"
-          ${{ runner.os == 'Windows' && needs.scope.outputs.windows || needs.scope.outputs.linux }}
+          ${{ needs.scope.outputs.windows }}
+
+      - name: Engine suite with lazy results disabled (lazy == eager oracle, LAZY.md section 10)
+        if: needs.scope.outputs.full == 'true'
+        env:
+          PYCAUSET_LAZY: "0"
+        run: python -m pytest -o pythonpath= -q --tb=short -rfEs -m "not timed" tests/engine
+
+      - name: Benchmark (parity vs NumPy, report-only)
+        if: needs.scope.outputs.full == 'true'
+        # Visibility: this reports the numpy_time/pycauset_time
+        # ratio per op (>= 0.90x = "at parity"). It is intentionally report-only,
+        # not a hard gate: shared CI runners are noisy and timing thresholds are
+        # enforced locally/on a dedicated machine, not on the CI matrix.
+        run: python benchmarks/parity.py --no-record  # (the batch benchmark records its runs)
+
+  linux-build:
+    # The Linux wheel, compiled once; the jobs of `linux` test it side by side.
+    name: Linux build
+    needs: scope
+    if: needs.scope.outputs.engine == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # (setuptools_scm, as above)
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compiler cache  # (what is saved, and when: the Windows job's step above)
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: test-ubuntu-latest
+          max-size: 1G
+          save: ${{ github.event_name != 'pull_request' }}
+          evict-old-files: ${{ github.event_name != 'pull_request' && 'job' || '' }}
+          variant: ccache
+
+      - name: Build the wheel (cached compiles)
+        env:
+          # The engine core builds with warnings as errors (PYCAUSET_WERROR).
+          CMAKE_ARGS: >-
+            -DPYCAUSET_WERROR=ON -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          CMAKE_GENERATOR: Ninja
+          # No translation unit needs more than ~2.4 GB to compile since the template-heavy units
+          # were split (Build System.md): one per core (4 cores, 16 GB).
+          CMAKE_BUILD_PARALLEL_LEVEL: "4"
+          SKBUILD_BUILD_DIR: build/ci
+          CCACHE_BASEDIR: ${{ github.workspace }}
+          CCACHE_NOHASHDIR: "true"
+        run: |
+          python -m pip install --upgrade pip
+          # The build requirements of pyproject.toml ([build-system] requires: keep the pins equal).
+          python -m pip install "scikit-build-core>=0.5" "pybind11==2.12.0" setuptools_scm "scipy-openblas64==0.3.34.481.3" ninja
+          python -m pip wheel --no-build-isolation --no-deps -w dist .
+
+      - run: ccache --show-stats
+
+      - name: Instruction-set lint (no software popcount; dispatched kernel copies present)
+        run: python tools/check_isa.py build/ci/_pycauset*.so  # the unstripped build copy
+
+      - uses: actions/upload-artifact@v4
+        if: needs.scope.outputs.warm != 'true'
+        with:
+          name: linux-wheel
+          path: dist/*.whl
+          if-no-files-found: error
+          retention-days: 1
+
+  linux:
+    # Every Linux check of the engine, each on a machine of its own: one after another they were 32 of the
+    # job's 58 minutes on a pull request and 60 in the batch (December 2026). The full tier adds the read
+    # gate and the suite without lazy results.
+    name: Linux · ${{ matrix.part }} ${{ matrix.shard }}
+    needs: [scope, linux-build]
+    if: needs.scope.outputs.warm != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.scope.outputs.linux_parts) }}
+    env:
+      PYTHONHASHSEED: "0"  # (every machine collects the tests in one order: the shares leave none out)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-wheel
+          path: dist
+      - run: python -m pip install "$(ls dist/*.whl)[test]"
+
+      # The causal set builder (pc.build's page, python/pycauset/_web/builder.html) has its own
+      # reader and writer of the file format: tests/engine/test_build.py round-trips files between
+      # it and the engine in a headless Chromium, and is skipped without Node and Playwright. The
+      # Linux tests run it, so a format change that forgets the page fails (~1 min).
+      - name: Playwright for the builder page's tests (Linux)
+        if: matrix.part == 'tests'
+        run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
+          node -e "require('playwright')"
+
+      - name: Run tests
+        if: matrix.part == 'tests'
+        timeout-minutes: 25
+        # (The options: the Windows job's step above.)
+        run: >-
+          python -m pytest -o pythonpath= -o faulthandler_timeout=240 -o tmp_path_retention_policy=none
+          --durations=30 -q --tb=short -rfEs -m "not timed"
+          --shard ${{ matrix.shard }} ${{ needs.scope.outputs.linux }}
 
       - name: No operation needs quadratic RAM past the memory (Linux, ~10 s)
-        if: runner.os == 'Linux' && needs.scope.outputs.warm != 'true'
+        if: matrix.part == 'atlas' || needs.scope.outputs.atlas != 'true'
         # (-v and --durations: a slow case names itself. A hang prints every thread's stack after 2 minutes and
         # ends the step: PR 879 on 25 December and PR 1060 twice on the 28th sat here for 45-75 minutes, unnamed.)
         timeout-minutes: 10
@@ -330,7 +421,7 @@ jobs:
       # correct cell on the generic or NumPy path outside KNOWN_SLOW, or a regression against
       # documentation/dev/atlas/atlas.json.gz.
       - name: Atlas (every operation x dtype x structure x view; Linux, ~2 min)
-        if: runner.os == 'Linux' && needs.scope.outputs.warm != 'true' && needs.scope.outputs.atlas == 'true'
+        if: matrix.part == 'atlas'
         timeout-minutes: 10
         run: python tools/pytest_shards.py 4 -o pythonpath= -q --tb=short -rfE tests/atlas
 
@@ -345,7 +436,7 @@ jobs:
       # A PR that improves cells regenerates the snapshot (python -m tests.atlas.reads, 4 shards
       # and --merge; Adding Operations section 6) so the next one is held to it.
       - name: Read gate (no passing cell reads past the line; Linux, ~12 min)
-        if: runner.os == 'Linux' && needs.scope.outputs.full == 'true'
+        if: matrix.part == 'reads'
         timeout-minutes: 30
         shell: bash
         run: |
@@ -380,45 +471,78 @@ jobs:
       # (known problems only shrink). Every PR, not only the full tier: this is the gate that keeps
       # re-reads and raw writes from passing the RAM-sized suites unseen. Like the atlas, it runs
       # for an engine change (tools/select_tests.py) and not in r2's cache builds; 15-23 minutes
-      # on the runner on 25 December, the longest step of the Linux job.
-      - name: I/O column (one read, one write per cell past the memory; Linux, ~15-23 min)
-        if: runner.os == 'Linux' && needs.scope.outputs.warm != 'true' && needs.scope.outputs.atlas == 'true'
+      # on one runner on 25 December, so two measure half the cells each and `io-verdict` judges them together.
+      - name: I/O column (one read, one write per cell past the memory; half the cells, ~8 min)
+        if: matrix.part == 'io'
         timeout-minutes: 25
         shell: bash
-        env:
-          BASE_REF: ${{ github.base_ref }}
         run: |
-          cp documentation/dev/atlas/io.json.gz "$RUNNER_TEMP/io_snapshot.json.gz"
-          base=""
-          if [ -n "$BASE_REF" ] && git fetch -q --depth=1 origin "$BASE_REF" &&
-             git show FETCH_HEAD:documentation/dev/atlas/io.json.gz > "$RUNNER_TEMP/io_base.json.gz" 2>/dev/null; then
-            base="--ratchet $RUNNER_TEMP/io_base.json.gz"
-          fi
           mkdir -p "$RUNNER_TEMP/io"
           pids=""
-          for k in 0 1 2 3; do
-            python -m tests.atlas.io_column --shard $k/4 --json "$RUNNER_TEMP/io/io_shard$k.json" > "$RUNNER_TEMP/io$k.log" 2>&1 &
+          half=${{ matrix.shard }}; first=$((4 * ${half%/2}))  # (of 8 shards, four on each machine)
+          for k in $(seq $first $((first + 3))); do
+            python -m tests.atlas.io_column --shard $k/8 --json "$RUNNER_TEMP/io/io_shard$k.json" > "$RUNNER_TEMP/io$k.log" 2>&1 &
             pids="$pids $!"
           done
           ok=1
           for p in $pids; do wait $p || ok=0; done
-          for k in 0 1 2 3; do tail -n 1 "$RUNNER_TEMP/io$k.log"; done
+          tail -qn 1 "$RUNNER_TEMP"/io*.log
           [ $ok = 1 ] || { echo "an I/O column shard failed"; cat "$RUNNER_TEMP"/io*.log; exit 1; }
-          python -m tests.atlas.io_column --merge "$RUNNER_TEMP/io" --against "$RUNNER_TEMP/io_snapshot.json.gz" $base
+      - uses: actions/upload-artifact@v4
+        if: matrix.part == 'io'
+        with:
+          name: io-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/io/*.json
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Engine suite with lazy results disabled (lazy == eager oracle, LAZY.md section 10)
-        if: needs.scope.outputs.full == 'true'
+        if: matrix.part == 'lazy'
         env:
           PYCAUSET_LAZY: "0"
-        run: python -m pytest -o pythonpath= -q --tb=short -rfEs -m "not timed" tests/engine
+        run: python -m pytest -o pythonpath= -q --tb=short -rfEs -m "not timed" --shard ${{ matrix.shard }} tests/engine
 
       - name: Benchmark (parity vs NumPy, report-only)
-        if: needs.scope.outputs.full == 'true'
+        if: matrix.part == 'reads'
         # Visibility: this reports the numpy_time/pycauset_time
         # ratio per op (>= 0.90x = "at parity"). It is intentionally report-only,
         # not a hard gate: shared CI runners are noisy and timing thresholds are
         # enforced locally/on a dedicated machine, not on the CI matrix.
         run: python benchmarks/parity.py --no-record  # (the batch benchmark records its runs)
+
+  io-verdict:
+    # The I/O column's cells of both halves against the committed snapshot and the base branch's.
+    name: I/O column verdict
+    needs: [scope, linux]
+    if: needs.scope.outputs.warm != 'true' && needs.scope.outputs.atlas == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-wheel
+          path: dist
+      - run: python -m pip install "$(ls dist/*.whl)[test]"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: io-*
+          path: io
+          merge-multiple: true
+      - name: Verdict
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          [ "$(ls io/io_shard*.json | wc -l)" = 8 ] || { echo "not all eight shards arrived"; ls io; exit 1; }
+          base=""
+          if [ -n "$BASE_REF" ] && git fetch -q --depth=1 origin "$BASE_REF" &&
+             git show FETCH_HEAD:documentation/dev/atlas/io.json.gz > "$RUNNER_TEMP/io_base.json.gz" 2>/dev/null; then
+            base="--ratchet $RUNNER_TEMP/io_base.json.gz"
+          fi
+          python -m tests.atlas.io_column --merge io --against documentation/dev/atlas/io.json.gz $base
 
   pc-build:
     # Compiles the Windows wheel on the maintainer's PC for the Windows test job above, which waits for it.
@@ -505,16 +629,24 @@ jobs:
     # came last. GitHub also does not count a workflow_dispatch run's check run at all (pr-rules.yml), and
     # does count its status. No job may be NAMED `tests`: a skipped check run of that name would pass the rule.
     name: tests status
-    needs: [scope, test, doors]
+    needs: [scope, test, linux-build, linux, io-verdict, doors]
     if: always() && needs.scope.result != 'skipped'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       statuses: write
     env:
-      OK: ${{ needs.scope.result == 'success' && (needs.doors.result == 'success' || needs.doors.result == 'skipped') && (needs.test.result == 'success' || (needs.test.result == 'skipped' && needs.scope.outputs.engine == 'false')) }}
+      # Each job passed, or was left out by the rule of its own `if` (a build that failed skips the jobs
+      # after it, and is red here itself).
+      OK: >-
+        ${{ needs.scope.result == 'success'
+        && (needs.test.result == 'success' || (needs.test.result == 'skipped' && needs.scope.outputs.engine == 'false'))
+        && (needs.linux-build.result == 'success' || (needs.linux-build.result == 'skipped' && needs.scope.outputs.engine == 'false'))
+        && (needs.linux.result == 'success' || (needs.linux.result == 'skipped' && (needs.scope.outputs.engine == 'false' || needs.scope.outputs.warm == 'true')))
+        && (needs.io-verdict.result == 'success' || (needs.io-verdict.result == 'skipped' && (needs.scope.outputs.engine == 'false' || needs.scope.outputs.warm == 'true' || needs.scope.outputs.atlas == 'false')))
+        && (needs.doors.result == 'success' || needs.doors.result == 'skipped') }}
     steps:
-      - run: echo "scope ${{ needs.scope.result }}, engine ${{ needs.scope.outputs.engine }}, test ${{ needs.test.result }}, doors ${{ needs.doors.result }}"
+      - run: echo "scope ${{ needs.scope.result }}, engine ${{ needs.scope.outputs.engine }}, Windows ${{ needs.test.result }}, Linux build ${{ needs.linux-build.result }}, Linux ${{ needs.linux.result }}, I/O verdict ${{ needs.io-verdict.result }}, doors ${{ needs.doors.result }}"
       - name: The status
         if: (github.event.pull_request || inputs.pr) && needs.scope.outputs.judged != 'false'
         env:

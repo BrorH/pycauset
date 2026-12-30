@@ -316,7 +316,7 @@ flowchart LR
 - **`tools/check_isa.py` checks 3 of them**: its `REQUIRED` list is `count_vpopcnt<`, `count_popcnt<`,
   `tile_avx2<` (`tools/check_isa.py:36-40`), plus the forbidden `__popcountdi2` call. A `target` that did
   not take in the other 16 copies is not seen. CI runs it on the unstripped Linux build
-  (`.github/workflows/ci.yml:179-181`); `tests/engine/test_popcount.py:24` runs `--calls-only` on the
+  (`ci.yml`'s `linux-build` job); `tests/engine/test_popcount.py:24` runs `--calls-only` on the
   installed module.
 
 ### Verification
@@ -340,8 +340,8 @@ flowchart LR
   CI runs a subset (42k of 620k cells) inside the atlas step.
 - **The read gate** (`tests/atlas/reads.py`) takes every same-dtype, O(n^2), non-linalg RAM cell of the
   atlas except vectors and block grids (`cells`, `:248-262`), views plain / T / scaled_float / conj,
-  8 dtypes locally and 3 in CI (`bool,int8,float64`, `ci.yml:248`), plus a second pass at sides + 37
-  (`ci.yml:256-266`), on one thread. So it **does** count `matvec`, `vecmat`, `tensordot_crossed`, casts,
+  8 dtypes locally and 3 in CI (`bool,int8,float64`), plus a second pass at sides + 37
+  (`ci.yml`'s step "Read gate"), on one thread. So it **does** count `matvec`, `vecmat`, `tensordot_crossed`, casts,
   shapes, gathers, `export`, `getitem`, `save_load` and the causal-matrix structures; it does not count
   `matmul`, `kron`, `inner`, `tensordot_00`, `multi_dot`, `outer` and `dot` (vector operands), the
   `linalg` group, mixed pairs, vectors, block grids, file storage and the order families.
@@ -353,7 +353,7 @@ flowchart LR
 - **Suites that no workflow runs**: `tests/fuzz/test_expr.py` and `tests/fuzz/test_writes.py` (fixed
   programs; `tests/fuzz` is not in `testpaths`, `pyproject.toml:91`, and `fuzz.yml` runs the fuzzers'
   modules, not pytest), `tests/stress/`, `tests/scale/` except `tests/scale/test_no_quadratic_ram.py`
-  (`ci.yml:216-218`), `pytest tests/linalg_proof` (CI runs `proof --quick` nightly instead),
+  (`ci.yml`'s `linux` job), `pytest tests/linalg_proof` (CI runs `proof --quick` nightly instead),
   `tests/atlas/large.py`, the full read gate, `tools/check_docs_style.py`, `tools/speed_gate.py` outside
   the batch.
 - **C++ tests**: 10 gtest binaries (`CMakeLists.txt:444-504`): memory governor, IO accelerator,
@@ -364,7 +364,7 @@ flowchart LR
 
 | workflow | trigger | gates |
 |---|---|---|
-| `ci.yml` | PR (opened, synchronize, reopened, ready, edited base), push to `main`, `workflow_call` | `scope` picks tiers; lint (ruff 0.16.9, `check_dead_code`, `check_dispatch`, `check_memory`, `check_engine_map`); docs (`mkdocs --strict`); test (Linux + Windows, py3.12: `pytest -m "not timed"` on `testpaths`, `check_isa` and the builder page on Linux, `test_no_quadratic_ram`, the atlas on 4 shards on Linux); doors (Linux: `check_doors`, the compiler's list); full tier only: read gate, `PYCAUSET_LAZY=0` engine suite, `parity.py --no-record`, C++ tests on Linux and Windows |
+| `ci.yml` | PR (opened, synchronize, reopened, ready, edited base), push to `main`, `workflow_call` | `scope` picks tiers; lint (ruff 0.16.9, `check_dead_code`, `check_dispatch`, `check_memory`, `check_engine_map`); docs (`mkdocs --strict`); test (Linux + Windows, py3.12: `pytest -m "not timed"` on `testpaths`, `check_isa` and the builder page on Linux, `test_no_quadratic_ram`, the atlas on 4 shards and the I/O column on Linux, whose parts run on machines of their own from one build); doors (Linux: `check_doors`, the compiler's list); full tier only: read gate, `PYCAUSET_LAZY=0` engine suite, `parity.py --no-record`, C++ tests on Linux and Windows |
 | `pr-rules.yml` | PR (also labeled / unlabeled, edited) | `check_dispatch`, `check_memory`, `check_layers` (with `check_bypasses`: no new way around a shared layer), `check_pr_rules`, `catalog.py check`; opens a `rule-violation` issue |
 | `batch-bench.yml` | push to `r2` (runs when 5 or more commits since the last `ci-batch` run), dispatch | the whole `ci.yml` and `asan.yml`, `speed_gate.py` (instruction counts, limit 1.10), `parity`, `causal`, `bit_products`, `benchmarks/massive.py` in a 1 GB cgroup; commits the runs to `benchmarks/db`; issues `batch-ci-failure`, `benchmark-regression` |
 | `asan.yml` | push to `main` (code only), `workflow_call`, PR changing itself | ASan + UBSan build (`-O2 -g1`), `pytest_shards.py 4` with `OPENBLAS_NUM_THREADS=2` |
@@ -386,7 +386,7 @@ Beside the gates of the next section: `board_status.py` (moves the board's cards
 `check_builder.js` (the builder page in a headless browser; run by `tests/engine/test_build.py`),
 `check_math_rendering.js` (by hand, in a browser console), `dispatch_ratchet.json`, `figures/`
 (12 figure scripts), `mkdocs/` (site hooks), `wincheck/` (the Windows job scripts).
-`pytest_shards.py` is run by `ci.yml:228` (the atlas) and by `asan.yml`. The engine-map check
+`pytest_shards.py` is run by `ci.yml` (the atlas) and by `asan.yml`. The engine-map check
 (`tools/check_engine_map.py`) wires the thread pool (`run.threads`), the BLAS turn
 (`run.blas_turn`) and the kernel traces (`run.trace`) as layers, and its `run.long` pattern covers
 `stop_flag`, `throw_if_stopped`, `OwnProgress` and `begin_blocking_step`.
@@ -398,7 +398,7 @@ Beside the gates of the next section: `board_status.py` (moves the board's cards
   `PyInit__pycauset` the one export on Linux (`:330-331`, `:364-368`, `cmake/module_exports.map`).
 - Flags that decide values or ISA: `-ffp-contract=off` (`:60-62`), no global `-march` (`:64-68`),
   `-fopenmp-simd` (`:321-328`), `EIGEN_DONT_PARALLELIZE` (`:314`), `PYCAUSET_WERROR` (`:317-320`, on in
-  CI's Linux job).
+  CI's `linux-build` job).
 - Dependencies: Python 3.10+, pybind11 2.x (2.12.0 fetched otherwise), Eigen 3.4 (installed or 3.4.0
   fetched, a hand-made target), Spectra 1.0.1 headers, scipy-openblas64 found through Python
   (`:101-171`).
