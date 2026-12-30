@@ -644,7 +644,7 @@ jobs:
         && (needs.linux-build.result == 'success' || (needs.linux-build.result == 'skipped' && needs.scope.outputs.engine == 'false'))
         && (needs.linux.result == 'success' || (needs.linux.result == 'skipped' && (needs.scope.outputs.engine == 'false' || needs.scope.outputs.warm == 'true')))
         && (needs.io-verdict.result == 'success' || (needs.io-verdict.result == 'skipped' && (needs.scope.outputs.engine == 'false' || needs.scope.outputs.warm == 'true' || needs.scope.outputs.atlas == 'false')))
-        && (needs.doors.result == 'success' || needs.doors.result == 'skipped') }}
+        && (needs.doors.result == 'success' || (needs.doors.result == 'skipped' && (needs.scope.outputs.engine == 'false' || needs.scope.outputs.warm == 'true'))) }}
     steps:
       - run: echo "scope ${{ needs.scope.result }}, engine ${{ needs.scope.outputs.engine }}, Windows ${{ needs.test.result }}, Linux build ${{ needs.linux-build.result }}, Linux ${{ needs.linux.result }}, I/O verdict ${{ needs.io-verdict.result }}, doors ${{ needs.doors.result }}"
       - name: The status
