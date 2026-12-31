@@ -377,6 +377,35 @@ def test_a_rising_level_with_room_to_spare_leaves_mapped_pages_in_place():
     assert before - after < 32 * MIB, (before / MIB, after / MIB)
 
 
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc (Linux; the only system that pages out)")
+def test_a_file_that_is_read_again_and_again_stays_in_the_page_cache_under_pressure():
+    # Every pass under a rising level pushed the whole file out of the page cache, written or not:
+    # products over a 72 MB file read it back from the disk after each pass, those reads counted as
+    # stalls and held the level up, so it went on after the cause was gone (eigvals_arnoldi(A, 4),
+    # 1,672 products: 9 s, not done in 55 s once the level had been rising for two seconds).
+    def read_bytes() -> int:
+        return next(int(line.split()[1]) for line in open("/proc/self/io") if line.startswith("read_bytes:"))
+
+    n = 3000
+    with _MappedWrites():
+        a = pc.matrix(np.random.default_rng(7).standard_normal((n, n)))
+        assert _in_file(a)
+        v = pc.matrix(np.ones((n, 4)))  # (a block of vectors is multiplied through the mapping)
+        want = to_np(a @ v)
+        native._write_behind_flush_now()  # nothing of it unwritten
+        before = read_bytes()
+        t0 = time.monotonic()
+        with _Pressure(1):
+            while time.monotonic() - t0 < 2.0:
+                got = to_np(a @ v)
+        while time.monotonic() - t0 < 4.0:  # (the machine's own level again)
+            got = to_np(a @ v)
+        read = read_bytes() - before
+    assert np.array_equal(got, want)
+    # At most the file once or twice (a pass that writes a page's last values may still page it out).
+    assert read <= 3 * 8 * n * n, f"{read / MIB:.0f} MB read back of a {8 * n * n / MIB:.0f} MB file"
+
+
 def test_reported_bytes_of_a_freed_file_do_not_stay_counted():
     """Bytes a writer reported into a file freed before a pass stayed in the
     write-behind's unwritten count: the next file's writers waited on them, and a pause could not
@@ -575,7 +604,8 @@ print("ok")
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="mincore and MADV_PAGEOUT")
-def test_a_refusal_gives_back_its_own_mapped_file_pages_first(tmp_path):
+@pytest.mark.parametrize("file", ["loaded", "written"])
+def test_a_refusal_gives_back_its_own_mapped_file_pages_first(tmp_path, file):
     # Catalog 723: PyCauset's own clean file pages count as used where the page cache is charged
     # (a memory cgroup takes them back only under pressure) and give_back left them cached:
     # slogdet after A @ B on two loaded 648 MB files was refused in a 1.5 GB cgroup. A plan now
@@ -600,9 +630,27 @@ def cached(path):  # the file's bytes in the page cache (an unread private mappi
     return sum(v & 1 for v in vec) * mmap.PAGESIZE
 path = sys.argv[1]
 a = np.random.default_rng(0).standard_normal((3000, 3000))  # 72 MB
-pc.save(pc.matrix(a), path)
-A = pc.load(path)
-pc.sum(A)  # reads every page of the file through its mapping
+if sys.argv[2] == "loaded":
+    pc.save(pc.matrix(a), path)
+    A = pc.load(path)
+    pc.sum(A)  # reads every page of the file through its mapping
+else:  # a file of its own (a writable mapping), nothing of it unwritten: the passes leave it cached
+    d = os.path.dirname(path)
+    pc.set_backing_dir(d)
+    native = pc._native
+    margin, threshold = native._get_ram_safety_margin(), native._set_thread_placement(0)
+    native._set_ram_safety_margin(1 << 62)
+    native._set_explicit_writes(0)  # (written through its mapping, so its pages are in the page cache)
+    A = pc.matrix(a)
+    native._set_explicit_writes(1)
+    native._set_ram_safety_margin(margin)
+    native._set_thread_placement(threshold)
+    # (Its name is already gone from the directory: the open file is reached through /proc.)
+    path = max((f"/proc/self/fd/{f}" for f in os.listdir("/proc/self/fd") if os.path.exists(f"/proc/self/fd/{f}")),
+               key=os.path.getsize)
+    assert os.path.getsize(path) >= a.nbytes
+    native._write_behind_flush_now()
+    pc.materialize(A @ pc.matrix(np.ones((3000, 4))))  # (its pages mapped again: a block product reads the mapping)
 before = cached(path)
 pc.set_memory_limit(1)
 try:
@@ -616,7 +664,7 @@ assert np.array_equal(np.asarray(A[0:1, :])[0], a[0])
 print(before >> 20, after >> 20)
 """
     env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
-    r = subprocess.run([sys.executable, "-c", code, str(tmp_path / "A.pyc")], env=env, capture_output=True,
+    r = subprocess.run([sys.executable, "-c", code, str(tmp_path / "A.pyc"), file], env=env, capture_output=True,
                        text=True, timeout=300)
     assert r.returncode == 0, r.stderr[-2000:]
     before, after = map(int, r.stdout.split()[-2:])
