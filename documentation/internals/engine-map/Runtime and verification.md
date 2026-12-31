@@ -32,7 +32,7 @@ sequenceDiagram
     EN->>PF: "loop of n items"
     PF->>WK: "post threads-1 tasks; Shared carries the plan"
     WK->>WK: "Plan::OnWorker; chunks of n/(16 threads), pieces double under 10 ms"
-    PF->>PF: "caller takes chunks too; long_run_tick after each piece"
+    PF->>PF: "caller takes chunks too; check_interrupt after each piece"
     PF->>WB: "write_behind_throttled? wait before each claim"
     PF->>LR: "tick: fraction, every 100 ms poll Python (GIL), stop flag"
     WK-->>PF: "workers leave at next piece when the loop failed"
@@ -104,8 +104,8 @@ flowchart LR
 |---|---|---|---|---|---|---|
 | Thread pool | `core/ParallelUtils.hpp/.cpp` | one pool per process (rebuilt after fork), `hardware_concurrency` workers, the budget count, 200 us spin | `ThreadPool::instance`, `set_num_threads`, `get_num_threads`, `on_worker_thread` | the loop helpers only | `std::thread` | `Build System.md` ("A parallel loop compiled once") |
 | Loop helpers | `core/ParallelUtils.hpp` | inline or pooled, block sizes (32 items, 2^17 steps, 2^14 block), copy split | `ParallelFor`, `ParallelForRange`, `ParallelForFew`, `ParallelBlocks`, `ParallelBlockMap`, `ParallelCopy` | about 60 engine files | `parallel_for_chunks` | this page |
-| Chunk scheduler | `src/core/ParallelUtils.cpp` | chunk size, piece doubling, error propagation, carrying the plan | `detail::parallel_for_chunks`, `one_thread`, `run_chunks`, `pool_loops` | the helpers | `long_run_tick`, `write_behind_wait`, `Plan::OnWorker` | this page |
-| Long calls | `core/LongRun.hpp/.cpp` | Ctrl-C (100 ms poll), stop flag, progress line from 5 s, blocking steps, phases | `run_watched`, `run_step_watched`, `long_run_tick`, `long_run_check_interrupt`, `stop_flag`, `OwnProgress`, `OperationName`, `OperationPhase`, `begin_blocking_step` | bindings (`without_gil`), `cpu::blocking`, kernels | the bindings' poll / report / notice hooks, `write_behind_wait`, `Plan::OnWorker`, `debug_trace::use_state` | `Out of Core.md` "Ctrl-C and progress" |
+| Chunk scheduler | `src/core/ParallelUtils.cpp` | chunk size, piece doubling, error propagation, carrying the plan | `detail::parallel_for_chunks`, `on_this_thread`, `run_chunks`, `pool_loops` | the helpers | `LoopProgress`, `LoopOnWorker`, `check_interrupt`, `write_behind_wait`, `Plan::OnWorker` | this page |
+| Long calls | `core/LongRun.hpp/.cpp` | Ctrl-C (100 ms poll), stop flag, progress line from 5 s, blocking steps, phases | `run_watched`, `run_step_watched`, `check_interrupt`, `LoopProgress`, `LoopOnWorker`, `OwnProgress`, `OperationName`, `OperationPhase`, `begin_blocking_step` | bindings (`without_gil`), `cpu::blocking`, kernels | the bindings' poll / report / notice hooks, `write_behind_wait`, `Plan::OnWorker`, `debug_trace::use_state` | `Out of Core.md` "Ctrl-C and progress" |
 | Binding adapter | `src/bindings/bindings_common.hpp` | GIL release thresholds (2^14, 2^18), the operands' views, `kCubic` sizing, the turn | `without_gil`, `watched`, `own`, `GilKept` | every `bind_*.cpp` but `bind_block`, `bind_causet` | `run_watched`, `BlasTurn` | `Bindings & Dispatch.md` |
 | Python hooks | `src/bindings.cpp` | the stderr line, signal poll, GIL audit, lazy runner, operation names | `python_interrupt_pending`, `python_progress`, `write_stderr`, `_operation_enter` | LongRun, DebugTrace, `operation_names.py` | Python C API | [[internals/engine-map/Python package|Python package]] |
 | Work estimate | `compute/cpu/WorkEstimate.hpp/.cpp` | seconds of one LAPACK call (12 kinds), learned factors, the dgemm rate probe | `cpu::blocking`, `blocking_step`, `estimate_seconds`, `learn` | `CpuLinalg`, `CpuMatrixFunctions`, `LuFactor.hpp`, `SlabLu` | `run_watched`, `run_step_watched`, `begin_blocking_step`, `cblas_dgemm` | `Compute Architecture.md` |
@@ -159,12 +159,12 @@ flowchart LR
 - **`parallel_for_chunks` is the one scheduler** (`src/core/ParallelUtils.cpp:349-404`): about 16
   chunks per thread (`grain = range / (threads * 16)`, `:371`), claimed from an atomic counter; a
   claimed chunk runs in pieces that double while each takes under 10 ms (`:320-331`), so a worker sees
-  a failed loop between pieces. On one thread it runs `one_thread`: 16 parts with a tick between them
-  (`:239-263`). It is compiled once (the templates keep only `detail::run_chunk<Func>`,
+  a failed loop between pieces. On one thread, for a few items or on a pool worker it runs
+  `on_this_thread`: pieces that grow while they are short, with the check for Ctrl-C between them. It is compiled once (the templates keep only `detail::run_chunk<Func>`,
   `ParallelUtils.hpp:132-137`).
 - **The pool is coupled to the write-behind**: every chunk claim, and every part on one thread, first
   waits while `write_behind_throttled()` (`src/core/ParallelUtils.cpp:248`, `:290-301`), and
-  `long_run_tick` does the same for loops outside `ParallelFor` (`src/core/LongRun.cpp:163`).
+  `LoopProgress::check_interrupt` does the same for loops outside `ParallelFor`.
   `ParallelUtils.hpp:4` includes `WriteBehind.hpp`.
 - **What a worker carries from its caller differs by carrier.** `parallel_for_chunks` carries only the
   governing plan (`Shared::plan`, `src/core/ParallelUtils.cpp:278`, `:314`, `:375`;
@@ -176,9 +176,8 @@ flowchart LR
   `python/pycauset/_internal/api/settings.py`); (b) `budget::thread_request()` is -1
   (`src/core/MemoryBudget.cpp:24`), so a storage placed on a worker (`Plan::place`,
   `src/core/MemoryPlan.cpp:263-269`) does not see the caller's `storage="disk"` or `max_in_ram_bytes`;
-  (c) `t_op` is null, so `stop_flag()` is null there and `long_run_check_interrupt()` takes the
-  outside-an-operation path, which calls the Python poll on every call without the 100 ms rate limit
-  (`src/core/LongRun.cpp:188-195`; the poll takes the GIL, `src/bindings.cpp:27-32`).
+  (c) `t_op` is null, and `check_interrupt()` reads the loop's own flag instead (`LoopOnWorker`),
+  raised when the calling thread was interrupted or any chunk threw; a worker never asks Python.
 - **Other threads of the process, outside the pool**: the write-behind's thread
   (`src/core/WriteBehind.cpp:454`, `Plan::serve_only`), the mapper's closer thread
   (`src/core/MemoryMapper.cpp:740`, `serve_only`), the sink's 4 writer threads per `RangeWriter`
@@ -250,9 +249,8 @@ flowchart LR
   | mechanism | what it does | callers |
   |---|---|---|
   | `ParallelFor` ticks | fraction = items done, Ctrl-C between pieces | every routine on the pool |
-  | `long_run_tick` direct | a loop's own fraction | `gemm_watched` (`CpuMatmul.cpp:139`), integer panels (`CpuProductPanels.cpp:134`), tiled GEMM (`TiledGemm.cpp:124`), slab LU / Cholesky (`SlabLu.cpp:316,434,612`), save (`bind_persistence.cpp:96,327`) |
-  | `long_run_check_interrupt` | Ctrl-C only | `Sprinkler.cpp:44,53`, `CpuBlockKrylov.cpp:559`, `CpuIterative.cpp:79`, `CpuLinalg.cpp` (6), `CpuMatmul.cpp:729`, `CpuMatrixFunctions.cpp` (10), `LuFactor.hpp` (3), `SlabLu.cpp` (8), `WriteBehind.cpp`, `StreamFamily.hpp`, order `Sweeps.cpp` (6), `ParallelCopy` |
-  | `stop_flag()` + `throw_if_stopped` | a flag read inside inner loops on any thread | `CpuMatmul.cpp:978`, order `Closure.cpp:53` |
+  | `LoopProgress` direct | a loop's own fraction | `gemm_watched` (`CpuMatmul.cpp:139`), integer panels (`CpuProductPanels.cpp:134`), tiled GEMM (`TiledGemm.cpp:124`), slab LU / Cholesky (`SlabLu.cpp:316,434,612`), save (`bind_persistence.cpp:96,327`) |
+  | `check_interrupt` | Ctrl-C only, on any thread | every path of the pool (`ParallelUtils.cpp`), the stored rows' walks (`StoredRows::together`, `Cursor::get`), inside one long item: order `Closure.cpp`, `Counts.cpp`, `Intervals.cpp`, `Paths.cpp`, `CpuMatvecHalf.cpp`; between steps: `Sprinkler.cpp:44,53`, `CpuBlockKrylov.cpp:559`, `CpuIterative.cpp:79`, `CpuLinalg.cpp` (6), `CpuMatmul.cpp:729`, `CpuMatrixFunctions.cpp` (10), `LuFactor.hpp` (3), `SlabLu.cpp` (8), `WriteBehind.cpp`, `StreamFamily.hpp`, order `Sweeps.cpp` (6), `ParallelCopy` |
   | `cpu::blocking(Work, work, f)` | estimate, own thread from 0.5 s, learns the rate | `CpuLinalg.cpp` (eigh `:291`, eig `:326`, qr `:384,399`, svd `:500`, lstsq `:684`, triangular `:794,817`), `CpuMatrixFunctions.cpp:491,727,779`, `LuFactor.hpp:161`, `SlabLu.cpp:678` (Cholesky) |
   | `begin_blocking_step` alone | an estimate, no thread | `CpuLinalg.cpp` (2: the Bunch-Kaufman inverse, `:834-839` around `?sytrf` / `?sytri`) |
   | `OwnProgress` / `report_progress` | the algorithm's own fraction | `CpuIterative.cpp` / `CpuBlockKrylov.cpp` |
@@ -389,7 +387,7 @@ Beside the gates of the next section: `board_status.py` (moves the board's cards
 `pytest_shards.py` is run by `ci.yml` (the atlas) and by `asan.yml`. The engine-map check
 (`tools/check_engine_map.py`) wires the thread pool (`run.threads`), the BLAS turn
 (`run.blas_turn`) and the kernel traces (`run.trace`) as layers, and its `run.long` pattern covers
-`stop_flag`, `throw_if_stopped`, `OwnProgress` and `begin_blocking_step`.
+`LoopOnWorker`, `OwnProgress` and `begin_blocking_step`.
 
 ### Build
 
@@ -441,7 +439,7 @@ carried, sizes, scratch and progress.
 | relation counts, count products | order `Counts.cpp:177-183` | n/a | n/a | n/a | n/a | n/a | n/a | n/a | no: one item per worker, no stop check | n/a |
 | intervals | order `Intervals.cpp:64-86` | n/a | n/a | n/a | n/a | n/a | n/a | n/a | no: 16 heavy items, no stop check | n/a |
 | half-precision matvec | `CpuMatvecHalf.cpp:219-224` | n/a | n/a | n/a | n/a | n/a | n/a | part: `new float16_t[]` per tile (`:272`) | part: one item per worker, no stop check | n/a |
-| transitive closure | order `Closure.cpp:53` | n/a | n/a | n/a | n/a | n/a | n/a | n/a | yes: `stop_flag` | n/a |
+| transitive closure | order `Closure.cpp:53` | n/a | n/a | n/a | n/a | n/a | n/a | n/a | yes: `check_interrupt` | n/a |
 | sprinkling | `Sprinkler.cpp:44,53` | n/a | n/a | n/a | n/a | n/a | n/a | n/a | part: checks, no fraction | n/a |
 | lazy result on first read | `MemoryMapper::set_runner` (`bindings.cpp:221`) | n/a | n/a | n/a | n/a | n/a | n/a | n/a | yes: watched as "computing a lazy result" | yes (recipes) |
 | work estimate probe | `rate()` (`WorkEstimate.cpp:111`) | n/a | n/a | n/a | no | own constant n = 1024 | n/a | vector (3 x 8 MiB) | n/a | n/a |
@@ -452,13 +450,13 @@ carried, sizes, scratch and progress.
 - **A pooled loop**: `ParallelFor` (inline below `max(threads, 32)` items) ->
   `parallel_for_chunks` (about 16 chunks a thread, pieces that double under 10 ms) -> each claim
   waits on `write_behind_throttled()` -> workers carry the governing plan (`Plan::OnWorker`) ->
-  `long_run_tick` from the calling thread.
+  `LoopProgress` from the calling thread.
 - **A long binding call**: `without_gil` -> from 2^18 elements `run_watched` (the work on the
   calling thread; Ctrl-C poll, progress after 5 s) -> a blocking LAPACK step estimated at 0.5 s or
   more -> `cpu::blocking` -> `run_step_watched` (its own thread, carrying plan, trace state,
   placement request and operation name).
-- **Ctrl-C**: the interrupt poll installed by `bindings.cpp` -> `stop_flag()` -> loops between
-  pieces, `throw_if_stopped` in inner loops, `ParallelCopy` between 64 MiB segments -> `interrupted`
+- **Ctrl-C**: the interrupt poll installed by `bindings.cpp` -> `check_interrupt()` between the
+  pieces of every loop and walk and inside long items, `ParallelCopy` between 64 MiB segments -> `interrupted`
   -> KeyboardInterrupt.
 - **`pc.last_io_trace()`**: `ops._traced` -> `_trace_open` (`debug_trace::start_log`) -> kernels'
   `set_last` and `log_only` lines on the calling thread -> `_trace_close` -> `io_observability`.

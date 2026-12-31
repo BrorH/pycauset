@@ -69,7 +69,7 @@ static void solve_unit_lower(blas_int n1, blas_int n2, const T* a, blas_int lda,
     // B's columns are independent: large solves in column panels, Ctrl-C between them.
     const blas_int step = column_panel(n1, n2, n1);
     for (blas_int c0 = 0; c0 < n2; c0 += step) {
-        if (c0) core::long_run_check_interrupt();
+        if (c0) core::check_interrupt();
         const blas_int w = std::min(step, n2 - c0);
         T* bp = b + static_cast<size_t>(c0) * lda;
         blas::trsm(CblasColMajor, CblasLeft, CblasLower, CblasNoTrans, CblasUnit, n1, w, T(1), a, lda, bp, lda);
@@ -83,7 +83,7 @@ static void subtract_product(blas_int m, blas_int n, blas_int k, const T* a, con
     // level's product is about an eighth of the factorization: seconds at n = 16,000).
     const blas_int step = column_panel(m, n, k);
     for (blas_int c0 = 0; c0 < n; c0 += step) {
-        if (c0) core::long_run_check_interrupt();
+        if (c0) core::check_interrupt();
         const blas_int w = std::min(step, n - c0);
         const T* bp = b + static_cast<size_t>(c0) * ld;
         T* cp = c + static_cast<size_t>(c0) * ld;
@@ -126,7 +126,7 @@ template <typename T>
 static lapack_int factor(int64_t m, int64_t n, T* a, int64_t lda, lapack_int* ipiv) {
     if (double(m) * double(n) * double(std::min(m, n)) <= kLeafWork)
         return blas::getrf(LAPACK_COL_MAJOR, static_cast<lapack_int>(m), static_cast<lapack_int>(n), a, static_cast<lapack_int>(lda), ipiv);
-    core::long_run_check_interrupt();  // Ctrl-C between the recursion's BLAS calls
+    core::check_interrupt();  // Ctrl-C between the recursion's BLAS calls
     const int64_t k = std::min(m, n), n1 = k / 2, n2 = n - n1;
     lapack_int info = factor(m, n1, a, lda, ipiv);  // the left n1 columns
     T* right = a + n1 * lda;

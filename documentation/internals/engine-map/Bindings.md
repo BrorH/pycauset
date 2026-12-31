@@ -619,7 +619,7 @@ progress, lazy.
 | vector write (`vector_setitem`, `bind_vector.cpp:169`) | the row's | n/a | through the row (dense scatter above) | n/a | no | n/a | the row's; one element: class `set` | n/a | no | n/a |
 | `fill` (`bind_matrix.cpp:595`) | part: `element_from_py` | yes | class `fill` | n/a | no | n/a | class `fill` | n/a | K (GIL kept by rule) | n/a |
 | `_norm_axis` (`bind_core.cpp:120`) | yes (float64) | n/a | engine `vector_norms` | engine | engine | engine | **raw** memcpy | `std::vector` | E | n/a |
-| `_write_payload` (`bind_persistence.cpp:307`) | n/a | n/a | own hash + copy | StoredRows cursor, `choose_read_route` | **no** | `kStreamPieceBytes` | sink (`io::Stored`) | none | yes (`long_run_tick`) | n/a |
+| `_write_payload` (`bind_persistence.cpp:307`) | n/a | n/a | own hash + copy | StoredRows cursor, `choose_read_route` | **no** | `kStreamPieceBytes` | sink (`io::Stored`) | none | yes (`LoopProgress`) | n/a |
 | `_payload_checksum` / `_CacheCheck` (`:85`, `:345`) | n/a | n/a | own hash | StoredRows cursor | no | `kStreamPieceBytes` | n/a | none | yes (ticks) | derived: checks saved values |
 | `_save_pending` (`:409`) | n/a | n/a | the recipe's producer | recipe | yes (`entry_plan("save")`), then only `Plan::place` | producer's | section via `Destination` | producer's | **no** for produce (GIL held); S for the checksum | yes: computes a pending result |
 | `_write_dense_section` (`:464`) | given | dense | `convert` | engine | yes (`entry_plan("save_npy")`) | engine | `Destination`; fallback **raw** memcpy `:486` | engine | **no** (raw release) | yes |
