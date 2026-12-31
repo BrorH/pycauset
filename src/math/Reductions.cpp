@@ -42,14 +42,10 @@
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/BlockOps.hpp"
 #include "pycauset/core/Destination.hpp"
-#include "pycauset/core/MemoryPlan.hpp"
-#include "pycauset/core/ObjectFactory.hpp"
-#include <mutex>
 #include "../compute/ooc/Panels.hpp"  // panel_rows
 #include "pycauset/math/Access.hpp"  // access::kTile
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h>
 #include "pycauset/vector/DenseVector.hpp"
-#include "pycauset/core/PromotionResolver.hpp"
 #include "ReduceFamily.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 
@@ -151,9 +147,7 @@ static ReductionValue trace_eager(const MatrixBase& m);
 // sum(L * R^T) by blocks (MEMORY_PLAN.md §3.4.2, step 7: bug catalog 493, 524's trace; 550): each
 // block the zip family's product of L's window against R^T's (mirror tiles of R's storage), summed
 // by the reduce family; the blocks run in parallel (each on one thread) and their sums are added
-// in order. The products are written into scratch matrices made once, in RAM, under the call's
-// plan (core/Destination.hpp: no block's storage is placed by the memory pressure: at 3.3x the
-// RAM each went to a file, 12 GB written for nothing). A block is one panel (ooc::kPanelBytes) of
+// in order. A block is one panel (ooc::kPanelBytes) of
 // whole rows, or access::kTile rows (a page of each of R's stored rows) by as many columns.
 //
 // R^T the transpose of L's own storage (trace(A @ A): the same view of one matrix, factors aside,
@@ -222,55 +216,17 @@ static ReductionValue sum_of_product_blocks(const MatrixBase& l, const MatrixBas
             if constexpr (values::is_compute_v<T>) tiles = values::Reader<T>(l).layout();
         });
 
-    // Scratch for the whole blocks' products: one a thread, made here under a plan that claims them
-    // (RAM), each a destination while a block's product is written into it.
-    const DataType pd = promotion::resolve(promotion::BinaryOp::ElementwiseMultiply, l.get_data_type(),
-                                           rt.get_data_type()).result_dtype;
-    const uint64_t h = std::min(band, rows), w = std::min(width, k);
-    const uint64_t scratch_bytes = h * w * e, threads = std::min<uint64_t>(ThreadPool::get_num_threads(), blocks.size());
-    // The operands' storage read once each (mirrored: one storage, every element once), declared
-    // to the plan: their residency is the plan's, and the read check holds the blocks to it.
-    core::Cost cost;
-    cost.label = "trace";
-    cost.routes[0] = {.name = "blocks", .work_min = 0, .work_want = threads * scratch_bytes, .passes = 1.0};
-    cost.bound_storage = false;
-    core::Plan plan = entry_plan({&l, &rt}, cost);
-    std::vector<std::unique_ptr<MatrixBase>> scratch;
-    if (pd != DataType::BIT)
-        for (uint64_t t = 0; t < threads && (t + 1) * scratch_bytes <= plan.claimed(); ++t)
-            scratch.push_back(ObjectFactory::create_matrix(h, w, pd, Structure::DENSE, ""));
-    std::mutex free_mutex;
-    std::vector<MatrixBase*> free;
-    for (auto& m : scratch) free.push_back(m.get());
-
+    // The operands' storage read once each (mirrored: one storage, every element once): their residency is this plan's,
+    // and the read check holds the blocks to it. A block's product is a step of its own, inside it.
+    const MatrixBase* in[] = {&l, &rt};
+    const core::Plan plan = entry_plan(EntryCost(in));
     std::vector<ReductionValue> part(blocks.size());
     ParallelFor(0, part.size(), [&](size_t q) {
         const Block& b = blocks[q];
         const io::BandAsk asked = tiles ? io::ask_band(*tiles, b.tile, b.first) : io::BandAsk{};
         const io::BandAsk image = tiles && b.mirror.i0 != b.tile.i0 ? io::ask_band(*tiles, b.mirror, b.first) : io::BandAsk{};
         const auto x = block::cut(l, b.r0, b.r1, b.c0, b.c1), y = block::cut(rt, b.r0, b.r1, b.c0, b.c1);
-        MatrixBase* into = nullptr;
-        {
-            std::lock_guard<std::mutex> lock(free_mutex);
-            if (!free.empty()) into = free.back(), free.pop_back();
-        }
-        ReductionValue v;
-        if (into) {
-            std::unique_ptr<MatrixBase> r;
-            std::shared_ptr<MemoryMapper> taken;
-            {
-                core::Destination d(*into);
-                r = elementwise_multiply(*x, *y);
-                taken = d.taken();
-            }
-            v = sum(*r);
-            if (taken) core::assign(*into, *r, taken);  // (its version moves: the next block's sum is its own)
-            r.reset();
-            std::lock_guard<std::mutex> lock(free_mutex);
-            free.push_back(into);
-        } else {
-            v = sum(*elementwise_multiply(*x, *y));
-        }
+        ReductionValue v = sum(*elementwise_multiply(*x, *y));
         if (b.twice) {
             if (v.kind == ReductionValue::Kind::Int) v.i = v.i + v.i;
             else if (v.kind == ReductionValue::Kind::Real) v.r += v.r;

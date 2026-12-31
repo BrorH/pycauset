@@ -40,6 +40,7 @@
 #include <vector>
 
 #include "pycauset/core/ObjectFactory.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/math/DerivedCache.hpp"
 #include "pycauset/math/Reductions.hpp"

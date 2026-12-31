@@ -14,7 +14,6 @@
 #include <cstdio>
 #include <mutex>
 #include <string>
-#include <vector>
 
 namespace pycauset::core::budget {
 
@@ -24,10 +23,6 @@ std::atomic<uint64_t> g_held[3]{0, 0, 0};  // Held::dirty, Held::resident, Held:
 std::atomic<uint64_t> g_limit{0};
 std::atomic<int> g_governing{0};
 thread_local int64_t t_request = -1;
-
-// The live claims made for a mapped range's pages (Claim's `pages`): few, one per running plan.
-std::mutex g_ranged_mutex;
-std::vector<const Claim*> g_ranged;
 
 // The pool's lent bytes when the running calls' claims began (the first of them): what the pool
 // lends past it is taken as theirs.
@@ -237,20 +232,6 @@ bool place_in_ram(uint64_t bytes, bool claimed) {
     }
 }
 
-namespace {
-// The claims for pages of [p, p + bytes): each counted up to its overlap with the range.
-uint64_t claimed_for(const void* p, uint64_t bytes) {
-    const auto lo = reinterpret_cast<uintptr_t>(p), hi = lo + bytes;
-    uint64_t sum = 0;
-    std::lock_guard<std::mutex> lock(g_ranged_mutex);
-    for (const Claim* c : g_ranged) {
-        const auto b = reinterpret_cast<uintptr_t>(c->pages().p), e = b + c->pages().bytes;
-        if (b < hi && lo < e) sum += std::min<uint64_t>(c->bytes(), std::min(hi, e) - std::max(lo, b));
-    }
-    return sum;
-}
-}  // namespace
-
 uint64_t keep_resident(const void* p, uint64_t bytes, uint64_t in_flight) {
     const Account a = account();
     // The range's resident pages: outside the available figure on every system (MemoryGovernor),
@@ -261,9 +242,7 @@ uint64_t keep_resident(const void* p, uint64_t bytes, uint64_t in_flight) {
     // claim of this range, not against it (counted against it, an 11.7 GB file with 24 GB free
     // was let go at every pass of eigvalsh: 501 s against 170). Its part in memory is in `mine`
     // and, as every held page in memory, not owed: only the rest is given back.
-    // So is a claim for the range's own pages (a plan's RAM route over the file).
-    const uint64_t held_for_it = less(std::min<uint64_t>(resident_part(p, bytes), a.resident), mine) +
-                                 std::min(claimed_for(p, bytes), a.claims);
+    const uint64_t held_for_it = less(std::min<uint64_t>(resident_part(p, bytes), a.resident), mine);
     const uint64_t others = less(a.files_now, mine);
     const uint64_t cap = less(a.total, a.private_now + others + less(a.owed(), held_for_it));
     // Clean pages of a mapped file are the system's cache, not PyCauset's memory: the limit does
@@ -277,7 +256,7 @@ uint64_t keep_resident(const void* p, uint64_t bytes, uint64_t in_flight) {
     return fits >= bytes ? bytes : less(fits, in_flight);
 }
 
-Claim::Claim(uint64_t min, uint64_t want, Pages pages, Min floor) : pages_(pages), min_(min) {
+Claim::Claim(uint64_t min, uint64_t want, Min floor) : min_(min) {
     want = std::max(want, min);
     // Past the room, once, what is held by choice is given back first (give_back).
     if (min >= kSmallBytes && min > room()) give_back();
@@ -293,17 +272,9 @@ Claim::Claim(uint64_t min, uint64_t want, Pages pages, Min floor) : pages_(pages
         std::lock_guard<std::mutex> lock(g_base_mutex);
         if (g_claimed.fetch_add(bytes_, std::memory_order_relaxed) == 0) g_lent_base = pool_in_use();
     }
-    if (pages_.bytes) {
-        std::lock_guard<std::mutex> lock(g_ranged_mutex);
-        g_ranged.push_back(this);
-    }
 }
 
 Claim::~Claim() {
-    if (pages_.bytes) {
-        std::lock_guard<std::mutex> lock(g_ranged_mutex);
-        g_ranged.erase(std::find(g_ranged.begin(), g_ranged.end(), this));
-    }
     g_claimed.fetch_sub(bytes_, std::memory_order_relaxed);
 }
 

@@ -51,9 +51,11 @@ public:
     Destination(const Destination&) = delete;
     Destination& operator=(const Destination&) = delete;
 
-    // Takes the destination for a result of `shape`, written as `how` says while `operands` are read: its storage,
-    // or null (no destination on this thread, taken already, or not this result). result() is then the matrix over it.
-    PYCAUSET_DOOR(destination) static MemoryMapper* claim(const Shape& shape, How how, std::span<const MatrixBase* const> operands);
+    // Takes the destination for a result of `shape`, written as `how` says while `operands` are read as `reads`
+    // says: its storage, or null (no destination on this thread, taken already, or not this result). result() is
+    // then the matrix over it.
+    PYCAUSET_DOOR(destination) static MemoryMapper* claim(const Shape& shape, How how, std::span<const MatrixBase* const> operands,
+                                                          Reads reads = Reads::ByElement);
     PYCAUSET_DOOR(destination) static std::unique_ptr<MatrixBase> result();
 
     // A new storage of `bytes` for a (structure, dtype, rows x cols) object: the fresh
@@ -63,9 +65,7 @@ public:
                                                           uint64_t cols, uint64_t bytes);
 
     // The thread's destination set aside while this lives: nothing inside takes it (a lazy
-    // result computed inside a call, a product's operand copies), except through its take(), for
-    // a call whose result reads its operands whole (a product: none may be the destination's
-    // storage). Restored on destruction, taken if take() took it.
+    // result computed inside a call, a product's operand copies). Restored on destruction.
     class PYCAUSET_DOOR(destination) Aside {
     public:
         // Keep::Fresh: a fresh destination stays (only one that holds values is set aside): a call
@@ -76,9 +76,6 @@ public:
         ~Aside();
         Aside(const Aside&) = delete;
         Aside& operator=(const Aside&) = delete;
-        PYCAUSET_DOOR(destination) std::unique_ptr<MatrixBase> take(uint64_t rows, uint64_t cols, DataType dtype, Structure structure,
-                                         bool has_diagonal, bool written_whole,
-                                         std::span<const MatrixBase* const> operands);
 
     private:
         MatrixBase* held_;

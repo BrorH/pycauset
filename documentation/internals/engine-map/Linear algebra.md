@@ -26,20 +26,20 @@ flowchart TD
   B --> LZ["lazy_product: ProductRecipe, pending_result"]
   B --> MN["matmul_now then pack_as by resolve_product_structure"]
   MN --> PN["product_now (LinearAlgebra.cpp:1287)"]
-  PN --> R5i["R5i int panels: Plan(panel_cost), reads working()"]
-  PN --> BM["bounded_matmul, int_matmul_exact (entry plan)"]
+  PN --> R5i["R5i int panels: product_step, reads working()"]
+  PN --> BM["bounded_matmul, int_matmul_exact (product_step)"]
   PN --> R1["R1 identity"]
-  PN --> R2["R2 bit: path count, bit kernels (no plan)"]
-  PN --> R3["R3 triangular: cpu::matmul (no plan)"]
-  PN --> R4["R4, R4b, R4c diagonal (no plan; diagonal x dense through the sink)"]
-  PN --> R5t["R5 thin A: Plan(panel_cost), cpu::product_panels"]
+  PN --> R2["R2 bit: path count, bit kernels (product_step)"]
+  PN --> R3["R3 triangular: cpu::matmul (product_step)"]
+  PN --> R4["R4, R4b, R4c diagonal (product_step; diagonal x dense through the sink)"]
+  PN --> R5t["R5 thin A: product_step, cpu::product_panels"]
   PN --> R5["R5 dense: Plan(matmul_cost), tiled_work(plan)"]
   R5 --> GW["gemm_watched (CpuMatmul.cpp:66)"]
   GW --> T1["K small loops, dot, gemv, syrk"]
   GW --> PG["ooc::panel_gemm (StoredRows again)"]
   GW --> GG["gemm_grid row panels, 2e11 flops"]
   GW --> TG["ooc::tiled_gemm (PoolScratch, write_behind_account)"]
-  GW --> SD["int split dgemm (storage scratch, written through the sink)"]
+  R5 --> SD["cpu::int_product_digits (declared digits, written through the sink)"]
   GW --> BL["blas ?gemm ILP64"]
 ```
 
@@ -48,7 +48,7 @@ flowchart TD
 ```mermaid
 flowchart TD
   V["matrix_vector_multiply (MatVec.cpp:979)"] --> VG["grid: block::matmul"]
-  V --> VP["Plan(matvec_cost) never read back"]
+  V --> VP["matvec_plan: one read of the matrix"]
   V --> VD["diagonal: binary_op"]
   V --> VS["uint64 with signed: dispatch_matmul"]
   V --> VB["bit_split_product, real_complex_product, single_precision_product"]
@@ -116,7 +116,7 @@ flowchart TD
 | determinant | `src/math/Determinant.cpp`, `include/pycauset/math/Determinant.hpp` | pivots by structure, det, slogdet | `determinant`, `slogdet` | bindings | lu_factor, derived-cache | `documentation/internals/Algorithms.md` |
 | matrix functions | `src/math/MatrixFunctions.cpp`, `src/compute/cpu/CpuMatrixFunctions.cpp` | expm, sqrtm, logm routes by structure | `expm`, `sqrtm`, `logm` | bindings | map-family, eigh, gemm_watched, LAPACK Schur | `documentation/internals/Algorithms.md` |
 | GEMM kernels | `src/compute/cpu/CpuMatmul.cpp` | which kernel runs a product, split dgemm for ints | `cpu::matmul`, `gemm_watched` | product dispatch | tiled GEMM, panels, blas, write-behind, long-run | `documentation/internals/Compute Architecture.md` |
-| product panels | `src/compute/cpu/CpuProductPanels.cpp` | exact float panels for integer products | `int_product_panels`, `product_panels`, `panel_route` | R5i, R5 thin | stored-rows, buffer-pool, value-reader | this chapter |
+| product panels | `src/compute/cpu/CpuProductPanels.cpp` | exact float panels for integer products | `int_product_panels`, `product_panels`, `panel_bytes` | R5i, R5 thin | stored-rows, buffer-pool, value-reader | this chapter |
 | matvec kernels | `src/compute/cpu/CpuSolverMatvec.cpp`, `CpuMatvecPacked.cpp`, `CpuMatvecHalf.cpp`, `Popcount.*` | gemv over stored rows, packed, half, bits | `cpu::matrix_vector_multiply`, `packed_matvec`, `half_matvec`, `solve_triangular_packed` | matvec dispatch, triangular solve | stored-rows, order families | `documentation/internals/Compute Architecture.md` |
 | LAPACK wrappers | `src/compute/cpu/CpuLinalg.cpp`, `Blas.hpp`, `BlasFunctions.def` | LAPACK cost, workspace, dense factor and solve | `lapack_cost`, `cpu::eigh`, `cpu::qr`, `cpu::lu_solve`, `trsm_right`, `triangular_inverse` | decompositions, matrix functions | blas, sink | `documentation/internals/Compute Architecture.md` |
 | recursive LU | `src/compute/cpu/LuFactor.hpp` | recursive getrf2 with getrf leaves | `cpu::lu_factor` | slab LU, expm | blas, threads | none |
@@ -142,7 +142,7 @@ flowchart TD
 
 ### Writes and scratch
 - In `src/compute/cpu/CpuLinalg.cpp`, `eigh_t`, `eig_t`, `qr_t`, `svd_dense`, `lstsq_dense` hand their results to the sink (`io::write_rows`), while `lu_solve_t` (`:598`), `cho_solve_t` (`:638`) and `solve_triangular_dense` (`:704-718`) copy B into X and run `?trsm` on `x.data()` directly. The dense solve family writes raw.
-- `int_matmul_via_split_dgemm` (`src/compute/cpu/CpuMatmul.cpp:471-583`) keeps digit matrices and an int64 accumulator (`m x 2n`) as `DenseMatrix` storage with the comment "No RAM check: its buffers are storage" (`:494-495`) and writes the digits and the result through the sink. The plan counts it through `int_split_storage_bytes` (`CpuMatmul.cpp:590`, used in `matmul_cost` `LinearAlgebra.cpp:1216-1278`).
+- `cpu::int_product_digits` (`src/compute/cpu/CpuMatmul.cpp`) keeps the digits of A and of B (one storage each, the digits side by side in a row), one digit product and the 128-bit sums, all declared in `matmul_cost` (`cpu::declare_int_digits`) and made by its plan; it writes the digits and the result through the sink.
 - `triangular_gemm` (`CpuMatmul.cpp:680-748`) builds three `DenseMatrix` scratch blocks through the factory (up to 2 GiB) with no plan; `triangular_kernel` (`:771`) and `bit_x_dense_kernel` (`:856`) allocate a `std::vector<Acc>` per row.
 - `cpu::packed_columns` in `CpuProductPanels.cpp:148-170` holds `n*w` in a `std::vector` and writes `c.data()` raw; the panels themselves go through `io::Stored` held rows and `core::PoolScratch`.
 - `expm_typed` (`src/compute/cpu/CpuMatrixFunctions.cpp:274-419`) holds several `n^2` `std::vector` buffers and writes its result through `io::write_rows`.
@@ -223,7 +223,7 @@ Legend: yes, part, no, n/a. Plan "yes" means a plan is built; sizes "yes" means 
   rule chain (identity, bits, triangles, diagonals) -> `lazy_product` (pending, `ProductRecipe`) or
   `product_now` -> `core::Plan(matmul_cost)` -> `cpu::matmul` (`CpuMatmul.cpp`) -> `gemm_watched`
   -> BLAS per `gemm_grid` panel, `ooc::tiled_gemm` past RAM, or `ooc::panel_gemm` for thin products.
-- **`A @ v`**: `matrix_vector_multiply` (`MatVec.cpp`) -> `Plan(matvec_cost)` -> `cpu::dense_gemv`
+- **`A @ v`**: `matrix_vector_multiply` (`MatVec.cpp`) -> `matvec_plan` -> `cpu::dense_gemv`
   (`panel_gemm`), `cpu::packed_gemv`, `half_matvec_rows`, or the order layer's `bit_matvec`.
 - **`pc.solve(A, b)`**: `solve` (`Decompositions.cpp`) -> triangular branch (`?trsm`, no plan), or
   `lu_factor` (cached) -> `ooc::slab_lu_factor` (one slab in RAM: the recursive `cpu::lu_factor`

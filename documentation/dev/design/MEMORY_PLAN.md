@@ -117,7 +117,7 @@ uint64_t room();                    // diagnostics and the planner; never read b
 An operation declares its cost as data, next to its algebra and dtype rule:
 ```cpp
 struct Route {
-    const char* name;           // "ram.gemm", "ooc.tiled_gemm", "ooc.panel_product", ...
+    const char* name;           // "ram.gemm", "ooc.tiled_gemm", "ram.slab_lu", ...
     uint64_t work_min, work_want;   // working memory, bytes
     double passes(uint64_t work);   // reads of the operands' storage, given the working memory
 };
@@ -327,7 +327,12 @@ shape, How)`), and asks the plan for it by the id it got (`plan.make(id)`):
 - The bytes are the class's own, asked once (`ObjectFactory::storage_bytes`) for the claim, the bound
   and the placement. A plan places what it makes by its id; nothing is matched by size.
 - `cost.result` asks the destination first. Where it takes the result the call declares no new bytes,
-  so its plan claims none for it, and `make` returns the matrix over the destination's storage.
+  so its plan claims none for it, and `make` returns the matrix over the destination's storage. The call
+  says how it reads its operands (`Reads`): element by element, each before the result's there is written
+  (over an operand of the result's own layout), or whole (a product: over no operand's storage).
+- `cost.temp` may say how often the storage is written and read past the memory (once each otherwise);
+  `cost.block<T>` declares rows of a type no matrix holds (a product's 128-bit sums), and
+  `plan.make_block<T>` hands them out as T.
 - `How` says what the plan does to the memory: `Once` (every stored byte written once by the call: not
   cleared) or `Placed` (values among zeros: cleared). The tests fill `Once` storage with a pattern
   (`_fill_new_storage`, on in every suite), so a byte left unwritten shows.
@@ -337,10 +342,13 @@ shape, How)`), and asks the plan for it by the id it got (`plan.make(id)`):
   and what a nested plan may create is added to what the call may create (the bound below).
 
 The loop families and what stands behind them are on it (`EntryCost`, math/EntryPlan.hpp): zip, map,
-scan, reduce (each line reduction's vector), the conversions, `linear_vector`, `diagonal`. Under
+scan, reduce (each line reduction's vector), the conversions, `linear_vector`, `diagonal`; and the
+products: `A @ B` on every route (its result, the operands' digits of an exact integer product), `A @ v`,
+`kron`, the blocks of a trace. Where a product's rule is chosen below the entry, its one storage is made
+there by a plan of its own (`made_matrix`, `made_vector`, math/EntryPlan.hpp). Under
 their plans (`Cost::makes_all`) the call's storage is bounded by what it and the plans nested in it declared, and storage of 1 MiB or
-more placed any other way is a breach of the I/O check ("undeclared"). Not yet: the products, gathers
-and `kron` (§10.3.1's F2b), the factorizations and matrix functions (F2c), and the makers outside the
+more placed any other way is a breach of the I/O check ("undeclared"). Not yet: the gathers, the
+factorizations and matrix functions (F2c), and the makers outside the
 engine's operations (imports, factories, the order layer: F3); their storage is still matched to their
 plan by its bytes (`Plan::place`), and they clear their memory themselves (`UninitializedStorage`).
 
@@ -482,8 +490,7 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    symmetric or antisymmetric class (the width a template argument of its inner loop, its rows a
    panel at a time). `matrix_block_width` is 4 for those classes as for the closure (528);
    `matrix_block_multiply`'s OneDigit sums take them, Exact stays single products. The matvec
-   Cost has `ram.matvec` (working memory: the file's bytes) and `ooc.panel_product` (none
-   required, two panels wanted). The block Krylov basis (472) is a Cost:
+   entry's plan reads the matrix once, two pieces of its file its working memory (as far as the room goes). The block Krylov basis (472) is a Cost:
    one route, `block_krylov`, with V and W its declared temporaries (`krylov_bases`, `Cost::temps`:
    V read every pass and written once, W written a block an expansion, that block read back, and
    read whole only at a restart), each kept or put in a file by the plan beside A by the device
@@ -499,8 +506,7 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    walk reads first) and lets each panel past them go after use. keep_resident is the room plus
    the range's pages in memory, at most the machine's or cgroup's total less the private memory,
    other files' pages and the claims, less two pieces in flight; the user's memory limit does not
-   cap it (it caps what PyCauset allocates, not clean file pages), a claim made for the range's
-   own pages (`budget::Pages`, `Route::pages`) is not counted against it, and a range that fits
+   cap it (it caps what PyCauset allocates, not clean file pages), and a range that fits
    whole is kept whole, with no in-flight deduction (PR 408). Letting go is `core::read_done`
    (Linux: MADV_PAGEOUT where a part is kept, MADV_COLD was not enough to protect it in a 512 MiB cgroup;
    nothing where none is, so a machine with memory still finds the pages, and marking them cold only slowed
@@ -523,8 +529,8 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    `ooc::gemm_grid` (row panels as before, each in blocks of 2,048 columns; a Gram product's
    panel squares, `?syrk` on the diagonal one), and the tiled route's strips are whole blocks;
    its lower triangle is copied a strip
-   at a time. The matmul Cost: `ram.gemm` (working memory: the files and the copies; minimum 0,
-   so it still runs below the tiled minimum, passes one of B per RAM panel) and
+   at a time. The matmul Cost: `ram.gemm` (no working memory of its own: the copies of operands are
+   steps with their own plans; it still runs below the tiled minimum, passes one of B per RAM panel) and
    `ooc.tiled_gemm` (minimum a held strip and two streamed ones a block wide, passes one of B per
    held strip at the room). n = 16,000 in 3 GB: 59.9 s, 11.4 GB read, 2.8 GB written (was 388 s,
    236 GB, 42.7 GB); in RAM 32.5 s (30.2 s in whole rows; 2,048 columns cost 4-8%, 512 cost 31%). Integer products keep their exact k-panels; bit products
@@ -609,8 +615,8 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    A pending product saved past the memory (530, after step 9): the payload section of the
    staging file is mapped as a section being written (`SectionStorage`: shared, writable, its
    header not read) and is the call's destination while the product's producer runs
-   (`MemoryMapper::produce`); the product's dense result takes it (`mm_dense_result`, through
-   `Destination::Aside`, so operand copies never do), the checksum is read back, and after the
+   (`MemoryMapper::produce`); the product's dense result takes it (declared with the
+   destination open, everything else with it aside: `product_now`, so operand copies never do), the checksum is read back, and after the
    rename the lazy object takes the saved file's payload, mapped copy-on-write as a load maps it.
    A product the budget places in RAM is computed there and written once, as before (a file
    mapping's first writes fault page by page: 2.9 s against 0.74 at n = 12,000, run 20261220T021226Z). A realize inside
@@ -845,13 +851,12 @@ under the I/O check: `Plan::place`'s "unplanned" breach).
 `entry_plan({operands}, cost)`: a storage the call reads and its cost does not name is declared
 there, read once (the LAPACK routines, cholesky, the panel product). No engine file outside the
 layer makes a `core::Plan` (the `plan` doors, 0 on tools/doors.json). Left with no operand handed
-over: the matrix-vector product (its cost holds the file's pages as working memory,
-`Route::pages`: declaring them too would count them twice) and the order layer's row pass (its
+over: the order layer's row pass (its
 buffers only: its caller's plan has the bits). Still written in the routines: the costs
 themselves (`own_costs`).
 *First piece (built):* a temporary the decision put in a file has its predicted passes declared
 to the ledger, as an operand has (`record()`, MemoryPlan.cpp); it was judged "undeclared" before.
-*Built:* the maker (§3.6): the loop families' plans make every storage of their calls.
+*Built:* the maker (§3.6): the loop families' and the products' plans make every storage of their calls.
 *Report when done:* every routine moved, and any left out with the reason.
 
 ### 10.3.2 Code reads the mapping without the ledger seeing it

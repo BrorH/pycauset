@@ -147,6 +147,72 @@ def _past_memory_cases():
     }
 
 
+def _product_cases():
+    """Every way a product makes storage: its result, an operand's copy, digits and their 128-bit sums, bits by columns."""
+    n = 1301
+    rng = np.random.default_rng(6)
+    d = rng.random((n, n))
+    e = rng.integers(-(1 << 25), 1 << 25, (n, n))  # (sums past 2^53: the digits)
+    i = rng.integers(-9, 9, (n, n), dtype="int32")
+    b = rng.random((n, n)) < 0.5
+    c = np.triu(b, 1)
+    s = b | b.T
+    h = rng.integers(0, 8, (n, n)).astype("float16")
+    v = rng.random(n)
+    g = rng.integers(0, 5, n)
+    D, E, I, B, C, S, H, V, G = (pc.matrix(d), pc.matrix(e), pc.matrix(i), pc.matrix(b), pc.causal_matrix(c), pc.symmetric(s),
+                                 pc.matrix(h), pc.vector(v), pc.vector(g))
+    T = pc.triu(D)
+    # 1301^2 of 2^25-sized values: exact in Python's integers through two halves.
+    lo, hi = e & 0xFFFF, e >> 16
+    ee = (hi.astype("float64") @ e).astype("int64") * 65536 + (lo.astype("float64") @ e).astype("int64")
+    w, small = rng.random((37, 41)), rng.random((40, 30))
+    return {
+        "A.T @ A": (lambda: D.T @ D, d.T @ d),
+        "digits": (lambda: E @ E, ee),
+        "integer panels": (lambda: I @ I, i.astype("int64") @ i),
+        "integer with float": (lambda: I @ D, i @ d),
+        "bits": (lambda: B @ B, b.astype("int64") @ b),
+        "causal bits": (lambda: C @ C, c.astype("int64") @ c),
+        "bits with float": (lambda: B @ D, b.astype("float64") @ d),
+        "half precision": (lambda: H @ H, (h.astype("float32") @ h.astype("float32")).astype("float16")),
+        "triangles": (lambda: T @ T, np.triu(d) @ np.triu(d)),
+        "thin": (lambda: I @ pc.matrix(d[:, :4]), i @ d[:, :4]),
+        "vector": (lambda: I @ V, i @ v),
+        "bool symmetric vector": (lambda: S @ G, s.astype("int64") @ g),
+        "closure vector": (lambda: (C + C.T) @ G, (c | c.T).astype("int64") @ g),
+        "closure block": (lambda: (C - C.T) @ pc.matrix(d[:, :9]), (c.astype("float64") - c.T) @ d[:, :9]),
+        "kron": (lambda: pc.kron(pc.matrix(w), pc.matrix(small)), np.kron(w, small)),
+        "trace": (lambda: pc.trace(D @ D), np.trace(d @ d)),
+        "power": (lambda: pc.linalg.matrix_power(D, 3), d @ d @ d),
+    }
+
+
+@pytest.mark.parametrize("mib", [1, 20, None])
+def test_a_product_declares_what_it_makes(mib):
+    """In memory and past it: nothing refused, and (the I/O check) nothing made beside the plans."""
+    cases = _product_cases()
+    limit = pc.get_memory_limit()
+    for call, (fn, want) in cases.items():
+        if mib is not None:
+            pc.set_memory_limit(mib << 20)
+        try:
+            got = np.asarray(pc.materialize(fn()) if call != "trace" else fn())
+        finally:
+            pc.set_memory_limit(limit)
+        np.testing.assert_allclose(got, want, rtol=1e-3 if call == "half precision" else 1e-10, err_msg=call)
+
+
+def test_a_product_is_never_written_over_its_operand():
+    rng = np.random.default_rng(8)
+    x, y = rng.random((300, 300)), rng.random((300, 300))
+    for left, right in ((x, y), (y, x), (x, x), (x.T, y), (x, x.T)):
+        X, Y = pc.matrix(x), pc.matrix(y)
+        named = {id(x): X, id(y): Y}
+        of = lambda z: named[id(z)] if id(z) in named else X.T
+        assert np.allclose(np.asarray(pc.matmul(of(left), of(right), out=X)), left @ right, rtol=1e-12)
+
+
 @pytest.mark.parametrize("call", ["multiply", "cumsum", "or", "xor", "triu", "in place", "sum of a product"])
 @pytest.mark.parametrize("mib", [1, 4, 20])
 def test_a_step_that_writes_its_own_temporary_is_not_refused_past_the_memory(call, mib):
