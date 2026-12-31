@@ -74,10 +74,11 @@ build, as a user would. A pull request's Windows build is compiled on the mainta
 that is on and free, and tested on GitHub's runner, which compiles it itself otherwise; the PC runs the
 same tests too, as a check that is shown and not required (`tools/pc_runner/README.md`). GitHub's Windows
 compile is spread over four machines (`windows-share`, `tools/compile_share.py`) when a change reaches many units,
-and `windows` tests the wheel of `windows-build` in halves, as on Linux. On Linux
+and `windows` tests the wheel of `windows-build` in thirds, as on Linux; there the suite with lazy results disabled runs in
+the batch alone, not for `full-ci` (its failures were Linux's too). On Linux
 one job compiles the wheel (`linux-build`) and the jobs of `linux` test it side by side, each on a
-machine of its own: the engine suite in two halves (`--shard`), the atlas with the RAM test, the I/O
-column in two halves (`io-verdict` judges them together) and, in the full tier, the read gate and the
+machine of its own: the engine suite in thirds (`--shard`), the atlas with the RAM test, the I/O
+column in two halves (`io-verdict` judges them together) and, in the full tier, the read gate in thirds (judged there too) and the
 suite with lazy results disabled in two halves. `scope`'s `linux_parts` is that list; a new Linux
 check joins a part there, and a part that has become the longest is split further. A narrow selection
 runs on one machine.
