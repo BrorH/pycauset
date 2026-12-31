@@ -228,8 +228,10 @@ def test_a_solver_makes_its_storage_through_its_plan(call, slab_mib):
     np.testing.assert_allclose(got, want, atol=1e-7)
 
 
-@pytest.mark.parametrize("call, slab_mib, mib", [("lu", 1, 20), ("lu wide", 1, 20), ("inv", 1, 20), ("solve", 1, 20), ("cholesky", 1, 20),
-                                                 ("lu", 0, 12), ("inv", 0, 18), ("qr", 0, 16)])
+@pytest.mark.parametrize("call, slab_mib, mib", [
+    ("lu", 1, 20), ("lu wide", 1, 20), ("inv", 1, 20), ("solve", 1, 20), ("cholesky", 1, 20),
+    ("lu", 0, 12), ("inv", 0, 18), ("qr", 0, 16),
+])
 def test_a_solver_runs_near_its_least_memory(call, slab_mib, mib):
     # The storages of 2 MB beside what the routine holds and the file writer's stripes: what does not fit goes to files.
     f = _solver_cases()[call]
