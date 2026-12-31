@@ -556,8 +556,7 @@ struct ComplexSum {
         double* __restrict zp = reinterpret_cast<double*>(z);
         const auto* __restrict xp = reinterpret_cast<const typename R::Real*>(x);
         if constexpr (!kNan) {
-            std::complex<double>* __restrict zc = z;
-            for (uint64_t q = 0; q < len; ++q) zc[q] += std::complex<double>(x[q]);
+            for (uint64_t q = 0; q < 2 * len; ++q) zp[q] += static_cast<double>(xp[q]);
             return;
         }
         for (uint64_t q = 0; q < 2 * len; q += 2) {
