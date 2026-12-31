@@ -19,6 +19,8 @@ contract every cell is held to unless it declares more (DECLARED, with its reaso
 - every file the call makes is written once, through the shared writer (put <= (1 + SLACK) x its
   size; a file made with nothing put was written through raw pointers: the audit's W-list);
 - no file is made besides its result (a temporary is a second write and a second read);
+- the call completes: a MemoryError past the memory is a problem (until 31 December 2026 the column passed over it as
+  a call that raises, and missed scans and element-wise calls refused for a temporary of their own);
 - operands are read through the stored-rows source (a read through the mapping under the gate's
   conditions bypassed it: the mapped route is the one that stalls past the memory on Windows).
 
@@ -45,6 +47,7 @@ from tests.atlas import reads as R  # noqa: E402
 from tests.atlas import timing as T  # noqa: E402
 
 SLACK = 0.15
+REFUSED = "refused with MemoryError"
 SMALL = 1 << 20  # files under this are not judged (headers, scalars, vectors of a few pages)
 
 # (op, structure, view) or op -> (allowed reads per operand, allowed temporaries, reason).
@@ -98,10 +101,8 @@ KNOWN: set[str] = {
     'unplanned: causal matrix placed # bytes with no plan',
     'unplanned: compute k placed # bytes with no plan',
     'unplanned: computing a lazy result placed # bytes with no plan',
-    'unplanned: copy placed # bytes with no plan',
     'unplanned: diag placed # bytes with no plan',
     'unplanned: eigenvalues and vectors placed # bytes with no plan',
-    'unplanned: element-wise arithmetic placed # bytes with no plan',
     'unplanned: export to NumPy placed # bytes with no plan',
     'unplanned: full placed # bytes with no plan',
     'unplanned: hermitian placed # bytes with no plan',
@@ -111,10 +112,8 @@ KNOWN: set[str] = {
     'unplanned: matrix product placed # bytes with no plan',
     'unplanned: nonzero placed # bytes with no plan',
     'unplanned: ones placed # bytes with no plan',
-    'unplanned: outer product placed # bytes with no plan',
     'unplanned: save placed # bytes with no plan',
     'unplanned: symmetric placed # bytes with no plan',
-    'unplanned: triu placed # bytes with no plan',
     'unplanned: vector (import) placed # bytes with no plan',
     'unplanned: empty placed # bytes with no plan',
     'unplanned: zeros placed # bytes with no plan',
@@ -170,7 +169,10 @@ def run_cell(c) -> dict:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
                 m = L.measure(lambda: op.run(x, y), window=R.WINDOW, cap=R.CAP, **stored)
-        except Exception as e:  # noqa: BLE001 - a refusal reads nothing
+        except MemoryError as e:  # the engine refused a call that fits the disk
+            L.breaches()
+            return dict(row, outcome="problem", problems=[REFUSED], error=str(e)[:160])
+        except Exception as e:  # noqa: BLE001 - a dtype or structure the operation does not take
             return dict(row, outcome="raises", error=f"{type(e).__name__}: {str(e)[:160]}")
     # The engine's own breaches for the cell (plans' declared passes, placements with no plan).
     problems = judge(c, m) + L.breaches()

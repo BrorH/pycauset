@@ -111,3 +111,42 @@ def test_a_closures_mirrored_bits_are_declared():
     s = c + c.T
     x = pc.matrix(np.full((n, n), 0.5, dtype="float32"))
     assert np.array_equal(np.asarray(s > x), ~np.eye(n, dtype=bool))
+
+
+def _past_memory_cases():
+    """Calls whose steps write a temporary of their own: the mirrored half of C + C.T, a symmetric matrix's bits."""
+    n = 1501
+    rng = np.random.default_rng(5)
+    c = np.triu(rng.random((n, n)) < 0.3, 1)
+    d = rng.random((n, n))
+    b = rng.random((n, n)) < 0.5
+    s = b | b.T
+    k = (c | c.T).astype("float64")
+    C, D, B, S = pc.causal_matrix(c), pc.matrix(d), pc.matrix(b), pc.symmetric(s)
+
+    def in_place(m, op, x):
+        m = m.copy()
+        return op(m, x)
+
+    return {
+        "multiply": (lambda: (C + C.T) * D, k * d),
+        "cumsum": (lambda: pc.cumsum(C + C.T, axis=1), np.cumsum(k, axis=1)),
+        "or": (lambda: S | B, s | b),
+        "xor": (lambda: B ^ S, b ^ s),
+        "triu": (lambda: pc.triu(S), np.triu(s)),
+        "in place": (lambda: in_place(D, lambda m, x: m.__imul__(x), C + C.T), d * k),
+        "sum of a product": (lambda: pc.sum(D @ D, axis=1), (d @ d).sum(axis=1)),
+    }
+
+
+@pytest.mark.parametrize("call", ["multiply", "cumsum", "or", "xor", "triu", "in place", "sum of a product"])
+@pytest.mark.parametrize("mib", [1, 4, 20])
+def test_a_step_that_writes_its_own_temporary_is_not_refused_past_the_memory(call, mib):
+    fn, want = _past_memory_cases()[call]
+    limit = pc.get_memory_limit()
+    pc.set_memory_limit(mib << 20)
+    try:
+        got = pc.materialize(fn())
+    finally:
+        pc.set_memory_limit(limit)
+    np.testing.assert_allclose(np.asarray(got), want, rtol=1e-12)

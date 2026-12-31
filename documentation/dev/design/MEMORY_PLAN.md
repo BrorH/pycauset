@@ -333,11 +333,12 @@ shape, How)`), and asks the plan for it by the id it got (`plan.make(id)`):
   (`_fill_new_storage`, on in every suite), so a byte left unwritten shows.
 - An id is made once; a second time, or an id the cost did not declare, is a `logic_error`.
 - A storage only known below the entry (C^T's bits for a closure's lower half) is declared in a plan
-  of its own there, nested in the call's: its own decision places it, its bytes are charged to the call.
+  of its own there, nested in the call's: its own decision places it, its bytes are charged to the call,
+  and what a nested plan may create is added to what the call may create (the bound below).
 
 The loop families and what stands behind them are on it (`EntryCost`, math/EntryPlan.hpp): zip, map,
 scan, reduce (each line reduction's vector), the conversions, `linear_vector`, `diagonal`. Under
-their plans (`Cost::makes_all`) the call's storage is bounded by what it declared, and storage of 1 MiB or
+their plans (`Cost::makes_all`) the call's storage is bounded by what it and the plans nested in it declared, and storage of 1 MiB or
 more placed any other way is a breach of the I/O check ("undeclared"). Not yet: the products, gathers
 and `kron` (§10.3.1's F2b), the factorizations and matrix functions (F2c), and the makers outside the
 engine's operations (imports, factories, the order layer: F3); their storage is still matched to their

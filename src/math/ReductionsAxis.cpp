@@ -69,7 +69,7 @@ std::unique_ptr<VectorBase> line_results(const std::vector<Acc>& acc, DataType d
 }
 
 // The dtype of op's line results (`dt`: the sums', reduce_axis's). An exact integer sum may be made uint64 instead
-// (LinesOut::vector), of the same size.
+// (vector_in), of the same size.
 DataType line_dtype(const MatrixBase& m, AxisReduction op, DataType dt) {
     const ReductionValue::Kind kind = value_kind(m);
     switch (op) {

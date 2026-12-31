@@ -49,7 +49,7 @@ struct Plan::State {
     std::unique_ptr<budget::Claim> claim;
     State* governing_before = nullptr;  // the thread's governing plan before this one (top-level only)
     bool governs = false;
-    uint64_t bound = std::numeric_limits<uint64_t>::max();  // storage the call may create
+    std::atomic<uint64_t> bound{std::numeric_limits<uint64_t>::max()};  // storage the call may create
     std::atomic<uint64_t> used{0};                        // storage it has created (workers too)
     std::atomic<uint64_t> unspent{0};                     // the claim's part for the result, not yet drawn
     // The claim's part for the route's work not yet drawn by a step (draw_work; shared: a token
@@ -973,6 +973,24 @@ Plan::Plan(const Cost& cost, Handed handed) : s_(std::make_unique<State>()), sto
         if (files >= budget::kSmallBytes) pycauset::require_storage_room(files, s.op);
     }
     s.unspent = claimed() > pick.work ? claimed() - pick.work : 0;
+    // The storage the call may create: what it declares, and its routes' bound on what they write beside it.
+    uint64_t storage = std::numeric_limits<uint64_t>::max();
+    if (cost.bound_storage) {
+        uint64_t temp_bound = 0;
+        for (int p = 0; p < s.decision.n_parts; ++p) {
+            const Cost& k = cost.n_parts ? *cost.parts[p].cost : cost;
+            temp_bound = std::max(temp_bound, k.routes[pick.routes[static_cast<size_t>(p)]].temp_bytes);
+        }
+        storage = sat_add(cost.result_bytes, std::max(temp_bound, declared - std::min(declared, cost.result_bytes)));
+    }
+    // A plan that makes all of its call's storage counts its own only. What a step inside the call creates is in the
+    // step's plan, and charged to the call like the rest (charge), so it is added to what the call may create
+    // (cumsum(C + C.T) past the memory was refused for the mirrored bits its reader writes).
+    if (outer && outer->makes_all) {
+        uint64_t bound = outer->bound.load(std::memory_order_relaxed);
+        while (!outer->bound.compare_exchange_weak(bound, sat_add(bound, storage), std::memory_order_relaxed)) {
+        }
+    }
     if (!outer) {
         s.governs = true;
         budget::plan_governs(1);
@@ -980,14 +998,7 @@ Plan::Plan(const Cost& cost, Handed handed) : s_(std::make_unique<State>()), sto
         bool ram_routes = true;  // (an out-of-core route places what it did not declare in files)
         for (const int r : pick.routes) ram_routes &= r == 0;
         s.spill = known && (!all_in || !ram_routes);
-        if (cost.bound_storage) {
-            uint64_t temp_bound = 0;
-            for (int p = 0; p < s.decision.n_parts; ++p) {
-                const Cost& k = cost.n_parts ? *cost.parts[p].cost : cost;
-                temp_bound = std::max(temp_bound, k.routes[pick.routes[static_cast<size_t>(p)]].temp_bytes);
-            }
-            s.bound = std::max(sat_add(cost.result_bytes, std::max(temp_bound, declared - std::min(declared, cost.result_bytes))), room);
-        }
+        if (cost.bound_storage) s.bound = std::max(storage, room);
         s.file_room->store(room > claimed() ? room - claimed() : 0);
         s.scratch = new ScratchTally;
         s.scratch->allowance.fetch_add(static_cast<int64_t>(claimed()), std::memory_order_relaxed);
@@ -1127,10 +1138,11 @@ void charge(Plan::State& s, uint64_t bytes) {
     while (!s.used.compare_exchange_weak(used, sat_add(used, bytes), std::memory_order_relaxed)) {
     }
     used = sat_add(used, bytes);
-    if (used > s.bound) {
+    const uint64_t bound = s.bound.load(std::memory_order_relaxed);
+    if (used > bound) {
         throw pycauset::storage_error(
             std::string(s.op) + ": refused: computing it this way would create " + human(static_cast<double>(used)) +
-            " of storage, more than its plan declared (the limit is " + human(static_cast<double>(s.bound)) +
+            " of storage, more than its plan declared (the limit is " + human(static_cast<double>(bound)) +
             ": its result, its temporaries and the memory free at the plan): it would fill the machine's memory "
             "and disk. Nothing was computed (please report the call: the route does not scale to this size)");
     }
@@ -1177,7 +1189,8 @@ bool Plan::place(uint64_t bytes) {
             return budget::thread_request() == budget::kInRam;
         }
     }
-    if (s) charge(*s, bytes);
+    // (Small storage under a plan that makes all of its call's: a step's trivial plan states none of it.)
+    if (s && (bytes >= budget::kSmallBytes || !s->makes_all)) charge(*s, bytes);
     const bool covered = s && (draw(*s, bytes) || (m && m->by != s && draw(*m->by, bytes)));
     if (s && !covered && s->spill && bytes >= budget::kSmallBytes && budget::thread_request() != budget::kInRam)
         return false;  // (the call's storage past its claim: a file, see the constructor)
