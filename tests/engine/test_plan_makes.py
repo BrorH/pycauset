@@ -7,10 +7,10 @@ writes whole comes filled with a pattern in every test (conftest too), so a valu
 
 import re
 
+import pycauset as pc
+
 import numpy as np
 import pytest
-
-import pycauset as pc
 
 nat = pc._native
 N = 1024
@@ -87,11 +87,19 @@ def test_an_operand_written_out_as_bits_does_not_go_into_the_destination():
     assert np.array_equal(np.asarray(M), m ^ s)
 
 
-@pytest.mark.parametrize("op", ["sum", "prod", "max", "min", "ptp", "any", "all", "argmax", "argmin", "count_nonzero", "nansum", "nanmean"])
+OPS = ("sum", "prod", "max", "min", "ptp", "any", "all", "argmax", "argmin", "count_nonzero", "nansum", "nanmean")
+
+
+@pytest.mark.parametrize("op", OPS)
 @pytest.mark.parametrize("dtype", ["float32", "int16", "uint64"])
 def test_a_long_axis_reduction_declares_its_vector(op, dtype):
     x = np.ones((1 << 18, 3), dtype=dtype)
-    got, planned = _plans(lambda: getattr(pc.matrix(x), op)(axis=1) if op in ("any", "all") else getattr(pc, op)(pc.matrix(x), axis=1))
+
+    def run():
+        m = pc.matrix(x)
+        return getattr(m, op)(axis=1) if hasattr(m, op) else getattr(pc, op)(m, axis=1)
+
+    got, planned = _plans(run)
     assert np.array_equal(np.asarray(got), getattr(np, op)(x, axis=1))
     stored = len(nat._storage_buffer(got))
     assert stored < (1 << 20) or any(p >= stored for p in planned), planned

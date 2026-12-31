@@ -41,12 +41,9 @@ void storages_of(const MatrixBase& m, const F& f) {
     }
     f(core::Operand{mp.get(), mp->get_data_size()});
 }
-std::vector<core::Operand> operands_of(std::span<const MatrixBase* const> in) {
-    std::vector<core::Operand> ops;
-    ops.reserve(in.size());
+void operands_of(std::span<const MatrixBase* const> in, std::vector<core::Operand>& out) {
     for (const MatrixBase* m : in)
-        if (m) storages_of(*m, [&](const core::Operand& o) { ops.push_back(o); });
-    return ops;
+        if (m) storages_of(*m, [&](const core::Operand& o) { out.push_back(o); });
 }
 
 // A family's one route over its operands.
@@ -64,7 +61,8 @@ core::Plan entry_plan(const EntryCost& c) {
     for (const MatrixBase* m : c.in)
         if (tiny && m) storages_of(*m, [&](const core::Operand& o) { tiny = tiny && o.bytes < core::budget::kSmallBytes; });
     if (tiny) return core::Plan(static_cast<const core::Stores&>(c));
-    const std::vector<core::Operand> ops = operands_of(c.in);
+    std::vector<core::Operand> ops;
+    operands_of(c.in, ops);
     core::Cost cost;
     static_cast<core::Stores&>(cost) = c;
     cost.makes_all = true;
@@ -83,7 +81,8 @@ std::unique_ptr<MatrixBase> zeros(const core::Shape& shape) {
 
 core::Plan entry_plan(std::span<const MatrixBase* const> in, uint64_t result, bool result_file,
                       uint64_t work, Work need) {
-    const std::vector<core::Operand> ops = operands_of(in);
+    std::vector<core::Operand> ops;
+    operands_of(in, ops);
     return entry_plan(std::span<const core::Operand>(ops), result, result_file, work, 1.0, need);
 }
 
@@ -106,7 +105,8 @@ core::Plan entry_plan(std::initializer_list<const MatrixBase*> reads, core::Cost
     std::vector<core::Operand> ops;
     for (int i = 0; i < cost.n_operands; ++i) ops.push_back(cost.operand(i));
     if (cost.n_parts == 0) {
-        const std::vector<core::Operand> read = operands_of(reads);
+        std::vector<core::Operand> read;
+        operands_of(reads, read);
         const auto named = [&](const core::Operand& o) {
             return std::any_of(ops.begin(), ops.end(), [&](const core::Operand& x) { return x.storage == o.storage; });
         };
