@@ -98,7 +98,7 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<VectorBase>> LineReductio
 
 template <typename C>
 bool LineReductions<C>::add_sums(const MatrixBase& a, bool by_rows, std::complex<double> k,
-                                 std::vector<typename SumOf<C>::Line>& out) {
+                                 std::vector<typename rules::Rules<C>::Wide>& out) {
     if constexpr (rules::Rules<C>::is_int) {
         return false;  // (a pending sum of integers takes the product route: reduce_axis)
     } else {

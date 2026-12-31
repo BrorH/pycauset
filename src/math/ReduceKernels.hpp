@@ -32,7 +32,8 @@ struct LineReductions {
     static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<VectorBase>> nansum_count(const MatrixBase& a, bool by_rows,
                                                                                             int axis, DataType dt);
     // out[q] += k * the sum of line q, unrounded; false (nothing added) for bits read with explicit reads.
-    static bool add_sums(const MatrixBase& a, bool by_rows, std::complex<double> k, std::vector<typename SumOf<C>::Line>& out);
+    // (No type of an anonymous namespace in these signatures: a member that names one is local to its unit.)
+    static bool add_sums(const MatrixBase& a, bool by_rows, std::complex<double> k, std::vector<typename rules::Rules<C>::Wide>& out);
     // The p-norm of each line, or with axis -1 of every element at once.
     static void norms(const MatrixBase& a, double p, int axis, bool by_rows, std::vector<double>& out);
 };
