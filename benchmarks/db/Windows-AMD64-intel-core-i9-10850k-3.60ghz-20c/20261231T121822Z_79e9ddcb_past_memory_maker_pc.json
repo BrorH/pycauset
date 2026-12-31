@@ -1,0 +1,175 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "79e9ddcba0d4f2e84ea26976653c9f18e47183e3",
+  "time": "2026-12-31T12:11:29Z",
+  "author_time": "2026-12-31T12:11:29Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-j3vg45",
+  "subject": "Bug catalog: rebuild BUG_CATALOG.md from documentation/dev/catalog/ [skip ci]"
+ },
+ "benchmarks": [
+  {
+   "group": "past_memory_maker_pc",
+   "name": "as_add[op=as_add]",
+   "fullname": "past_memory_maker_pc::past_memory_maker_pc::as_add[op=as_add]",
+   "params": {
+    "op": "as_add"
+   },
+   "param": "as_add",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_before": 8819814400,
+    "kernel_peak_after": 9472045056,
+    "private_before": 8819814400,
+    "peak_wset": 22483300352,
+    "device_read": 46666958848,
+    "device_written": 23358631936,
+    "ledger_read": 33838211072,
+    "ledger_written": 23327993856,
+    "ledger_mapped_read": 13824425984,
+    "ledger_mapped_written": 6144,
+    "outside_peak_private": 9472036864,
+    "lowest_available": 5532680192,
+    "numpy": true,
+    "plan": {
+     "refused": false,
+     "work": 268435456,
+     "peak": 738197504,
+     "read": 46656000000.0,
+     "write": 23328000000.0
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 38.44349330000023,
+    "max": 42.70251649999955,
+    "mean": 40.21052343999982,
+    "stddev": 1.6737982451406155,
+    "rounds": 5,
+    "median": 40.09446089999983,
+    "iqr": 1.8303699000016422,
+    "q1": 38.990888299998915,
+    "q3": 40.82125820000056,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 38.44349330000023,
+    "hd15iqr": 42.70251649999955,
+    "ops": 0.024869111726241296,
+    "total": 201.05261719999908,
+    "iterations": 1,
+    "data": [
+     42.70251649999955,
+     38.44349330000023,
+     40.82125820000056,
+     38.990888299998915,
+     40.09446089999983
+    ]
+   }
+  },
+  {
+   "group": "past_memory_maker_pc",
+   "name": "a_cumsum1[op=a_cumsum1]",
+   "fullname": "past_memory_maker_pc::past_memory_maker_pc::a_cumsum1[op=a_cumsum1]",
+   "params": {
+    "op": "a_cumsum1"
+   },
+   "param": "a_cumsum1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_before": 8776974336,
+    "kernel_peak_after": 9293320192,
+    "private_before": 8774389760,
+    "peak_wset": 22207598592,
+    "device_read": 23332559872,
+    "device_written": 23354851328,
+    "ledger_read": 9911107584,
+    "ledger_written": 23327993856,
+    "ledger_mapped_read": 13681872000,
+    "ledger_mapped_written": 6144,
+    "outside_peak_private": 9293312000,
+    "lowest_available": 5856247808,
+    "numpy": true,
+    "plan": {
+     "refused": false,
+     "work": 251658240,
+     "peak": 721420288,
+     "read": 23328000000.0,
+     "write": 23328000000.0
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 30.72788639999999,
+    "max": 36.55623360000027,
+    "mean": 32.973556140000255,
+    "stddev": 2.606703077848959,
+    "rounds": 5,
+    "median": 31.859214999998585,
+    "iqr": 4.008602499999142,
+    "q1": 30.857921600001646,
+    "q3": 34.86652410000079,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 30.72788639999999,
+    "hd15iqr": 36.55623360000027,
+    "ops": 0.030327332476793395,
+    "total": 164.86778070000128,
+    "iterations": 1,
+    "data": [
+     34.86652410000079,
+     30.857921600001646,
+     31.859214999998585,
+     36.55623360000027,
+     30.72788639999999
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-31T12:18:21.859764+00:00",
+ "version": "5.1.0",
+ "suite": "past_memory_maker_pc",
+ "argv": [
+  "d31b"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "pr1158-4ecdb78b, MSVC 19.51",
+  "pycauset": "C:\\scratch\\pr1158_4ecdb78b",
+  "script": "p11_big.py, 8 GB held so the result goes to a file",
+  "sample": "median of one process",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.149
+}

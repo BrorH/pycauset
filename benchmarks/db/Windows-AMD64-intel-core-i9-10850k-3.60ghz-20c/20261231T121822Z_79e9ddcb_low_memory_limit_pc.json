@@ -1,0 +1,951 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "79e9ddcba0d4f2e84ea26976653c9f18e47183e3",
+  "time": "2026-12-31T12:11:29Z",
+  "author_time": "2026-12-31T12:11:29Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-j3vg45",
+  "subject": "Bug catalog: rebuild BUG_CATALOG.md from documentation/dev/catalog/ [skip ci]"
+ },
+ "benchmarks": [
+  {
+   "group": "low_memory_limit_pc",
+   "name": "(C + C.T) * D, n 6000, limit 4 MiB[op=(C + C.T) * D, n 6000, limit 4 MiB]",
+   "fullname": "low_memory_limit_pc::low_memory_limit_pc::(C + C.T) * D, n 6000, limit 4 MiB[op=(C + C.T) * D, n 6000, limit 4 MiB]",
+   "params": {
+    "op": "(C + C.T) * D, n 6000, limit 4 MiB"
+   },
+   "param": "(C + C.T) * D, n 6000, limit 4 MiB",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "right"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 8.450000041193562e-05,
+    "max": 8.450000041193562e-05,
+    "mean": 8.450000041193562e-05,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 8.450000041193562e-05,
+    "iqr": 0.0,
+    "q1": 8.450000041193562e-05,
+    "q3": 8.450000041193562e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 8.450000041193562e-05,
+    "hd15iqr": 8.450000041193562e-05,
+    "ops": 11834.319468935175,
+    "total": 8.450000041193562e-05,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "low_memory_limit_pc",
+   "name": "cumsum(C + C.T, axis=1), n 6000, limit 4 MiB[op=cumsum(C + C.T, axis=1), n 6000, limit 4 MiB]",
+   "fullname": "low_memory_limit_pc::low_memory_limit_pc::cumsum(C + C.T, axis=1), n 6000, limit 4 MiB[op=cumsum(C + C.T, axis=1), n 6000, limit 4 MiB]",
+   "params": {
+    "op": "cumsum(C + C.T, axis=1), n 6000, limit 4 MiB"
+   },
+   "param": "cumsum(C + C.T, axis=1), n 6000, limit 4 MiB",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "right"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.23755200000050536,
+    "max": 0.23755200000050536,
+    "mean": 0.23755200000050536,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.23755200000050536,
+    "iqr": 0.0,
+    "q1": 0.23755200000050536,
+    "q3": 0.23755200000050536,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.23755200000050536,
+    "hd15iqr": 0.23755200000050536,
+    "ops": 4.209604633923826,
+    "total": 0.23755200000050536,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "low_memory_limit_pc",
+   "name": "S | B, n 6000, limit 4 MiB[op=S | B, n 6000, limit 4 MiB]",
+   "fullname": "low_memory_limit_pc::low_memory_limit_pc::S | B, n 6000, limit 4 MiB[op=S | B, n 6000, limit 4 MiB]",
+   "params": {
+    "op": "S | B, n 6000, limit 4 MiB"
+   },
+   "param": "S | B, n 6000, limit 4 MiB",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "right"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.009916299999531475,
+    "max": 0.009916299999531475,
+    "mean": 0.009916299999531475,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.009916299999531475,
+    "iqr": 0.0,
+    "q1": 0.009916299999531475,
+    "q3": 0.009916299999531475,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.009916299999531475,
+    "hd15iqr": 0.009916299999531475,
+    "ops": 100.84406482732955,
+    "total": 0.009916299999531475,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "low_memory_limit_pc",
+   "name": "B ^ S, n 6000, limit 4 MiB[op=B ^ S, n 6000, limit 4 MiB]",
+   "fullname": "low_memory_limit_pc::low_memory_limit_pc::B ^ S, n 6000, limit 4 MiB[op=B ^ S, n 6000, limit 4 MiB]",
+   "params": {
+    "op": "B ^ S, n 6000, limit 4 MiB"
+   },
+   "param": "B ^ S, n 6000, limit 4 MiB",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "right"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.008844699999826844,
+    "max": 0.008844699999826844,
+    "mean": 0.008844699999826844,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.008844699999826844,
+    "iqr": 0.0,
+    "q1": 0.008844699999826844,
+    "q3": 0.008844699999826844,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.008844699999826844,
+    "hd15iqr": 0.008844699999826844,
+    "ops": 113.06205976681825,
+    "total": 0.008844699999826844,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "low_memory_limit_pc",
+   "name": "triu(S), n 6000, limit 4 MiB[op=triu(S), n 6000, limit 4 MiB]",
+   "fullname": "low_memory_limit_pc::low_memory_limit_pc::triu(S), n 6000, limit 4 MiB[op=triu(S), n 6000, limit 4 MiB]",
+   "params": {
+    "op": "triu(S), n 6000, limit 4 MiB"
+   },
+   "param": "triu(S), n 6000, limit 4 MiB",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "right"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00898490000054153,
+    "max": 0.00898490000054153,
+    "mean": 0.00898490000054153,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00898490000054153,
+    "iqr": 0.0,
+    "q1": 0.00898490000054153,
+    "q3": 0.00898490000054153,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00898490000054153,
+    "hd15iqr": 0.00898490000054153,
+    "ops": 111.29784415405057,
+    "total": 0.00898490000054153,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "low_memory_limit_pc",
+   "name": "(C + C.T) * D, n 6000, limit 6 MiB[op=(C + C.T) * D, n 6000, limit 6 MiB]",
+   "fullname": "low_memory_limit_pc::low_memory_limit_pc::(C + C.T) * D, n 6000, limit 6 MiB[op=(C + C.T) * D, n 6000, limit 6 MiB]",
+   "params": {
+    "op": "(C + C.T) * D, n 6000, limit 6 MiB"
+   },
+   "param": "(C + C.T) * D, n 6000, limit 6 MiB",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "right"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00014060000012250384,
+    "max": 0.00014060000012250384,
+    "mean": 0.00014060000012250384,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00014060000012250384,
+    "iqr": 0.0,
+    "q1": 0.00014060000012250384,
+    "q3": 0.00014060000012250384,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00014060000012250384,
+    "hd15iqr": 0.00014060000012250384,
+    "ops": 7112.375527231199,
+    "total": 0.00014060000012250384,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "low_memory_limit_pc",
+   "name": "cumsum(C + C.T, axis=1), n 6000, limit 6 MiB[op=cumsum(C + C.T, axis=1), n 6000, limit 6 MiB]",
+   "fullname": "low_memory_limit_pc::low_memory_limit_pc::cumsum(C + C.T, axis=1), n 6000, limit 6 MiB[op=cumsum(C + C.T, axis=1), n 6000, limit 6 MiB]",
+   "params": {
+    "op": "cumsum(C + C.T, axis=1), n 6000, limit 6 MiB"
+   },
+   "param": "cumsum(C + C.T, axis=1), n 6000, limit 6 MiB",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "right"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.12814280000020517,
+    "max": 0.12814280000020517,
+    "mean": 0.12814280000020517,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.12814280000020517,
+    "iqr": 0.0,
+    "q1": 0.12814280000020517,
+    "q3": 0.12814280000020517,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.12814280000020517,
+    "hd15iqr": 0.12814280000020517,
+    "ops": 7.8037938924262535,
+    "total": 0.12814280000020517,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "low_memory_limit_pc",
+   "name": "S | B, n 6000, limit 6 MiB[op=S | B, n 6000, limit 6 MiB]",
+   "fullname": "low_memory_limit_pc::low_memory_limit_pc::S | B, n 6000, limit 6 MiB[op=S | B, n 6000, limit 6 MiB]",
+   "params": {
+    "op": "S | B, n 6000, limit 6 MiB"
+   },
+   "param": "S | B, n 6000, limit 6 MiB",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "right"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00977469999997993,
+    "max": 0.00977469999997993,
+    "mean": 0.00977469999997993,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00977469999997993,
+    "iqr": 0.0,
+    "q1": 0.00977469999997993,
+    "q3": 0.00977469999997993,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00977469999997993,
+    "hd15iqr": 0.00977469999997993,
+    "ops": 102.30493007479035,
+    "total": 0.00977469999997993,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "low_memory_limit_pc",
+   "name": "B ^ S, n 6000, limit 6 MiB[op=B ^ S, n 6000, limit 6 MiB]",
+   "fullname": "low_memory_limit_pc::low_memory_limit_pc::B ^ S, n 6000, limit 6 MiB[op=B ^ S, n 6000, limit 6 MiB]",
+   "params": {
+    "op": "B ^ S, n 6000, limit 6 MiB"
+   },
+   "param": "B ^ S, n 6000, limit 6 MiB",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "right"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.009009399999740708,
+    "max": 0.009009399999740708,
+    "mean": 0.009009399999740708,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.009009399999740708,
+    "iqr": 0.0,
+    "q1": 0.009009399999740708,
+    "q3": 0.009009399999740708,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.009009399999740708,
+    "hd15iqr": 0.009009399999740708,
+    "ops": 110.99518281226054,
+    "total": 0.009009399999740708,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "low_memory_limit_pc",
+   "name": "triu(S), n 6000, limit 6 MiB[op=triu(S), n 6000, limit 6 MiB]",
+   "fullname": "low_memory_limit_pc::low_memory_limit_pc::triu(S), n 6000, limit 6 MiB[op=triu(S), n 6000, limit 6 MiB]",
+   "params": {
+    "op": "triu(S), n 6000, limit 6 MiB"
+   },
+   "param": "triu(S), n 6000, limit 6 MiB",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "right"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.010601599999972677,
+    "max": 0.010601599999972677,
+    "mean": 0.010601599999972677,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.010601599999972677,
+    "iqr": 0.0,
+    "q1": 0.010601599999972677,
+    "q3": 0.010601599999972677,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.010601599999972677,
+    "hd15iqr": 0.010601599999972677,
+    "ops": 94.32538484781328,
+    "total": 0.010601599999972677,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "low_memory_limit_pc",
+   "name": "(C + C.T) * D, n 6000, limit 20 MiB[op=(C + C.T) * D, n 6000, limit 20 MiB]",
+   "fullname": "low_memory_limit_pc::low_memory_limit_pc::(C + C.T) * D, n 6000, limit 20 MiB[op=(C + C.T) * D, n 6000, limit 20 MiB]",
+   "params": {
+    "op": "(C + C.T) * D, n 6000, limit 20 MiB"
+   },
+   "param": "(C + C.T) * D, n 6000, limit 20 MiB",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "right"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00022160000025905902,
+    "max": 0.00022160000025905902,
+    "mean": 0.00022160000025905902,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00022160000025905902,
+    "iqr": 0.0,
+    "q1": 0.00022160000025905902,
+    "q3": 0.00022160000025905902,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00022160000025905902,
+    "hd15iqr": 0.00022160000025905902,
+    "ops": 4512.635373785925,
+    "total": 0.00022160000025905902,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "low_memory_limit_pc",
+   "name": "cumsum(C + C.T, axis=1), n 6000, limit 20 MiB[op=cumsum(C + C.T, axis=1), n 6000, limit 20 MiB]",
+   "fullname": "low_memory_limit_pc::low_memory_limit_pc::cumsum(C + C.T, axis=1), n 6000, limit 20 MiB[op=cumsum(C + C.T, axis=1), n 6000, limit 20 MiB]",
+   "params": {
+    "op": "cumsum(C + C.T, axis=1), n 6000, limit 20 MiB"
+   },
+   "param": "cumsum(C + C.T, axis=1), n 6000, limit 20 MiB",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "right"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.12831360000018321,
+    "max": 0.12831360000018321,
+    "mean": 0.12831360000018321,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.12831360000018321,
+    "iqr": 0.0,
+    "q1": 0.12831360000018321,
+    "q3": 0.12831360000018321,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.12831360000018321,
+    "hd15iqr": 0.12831360000018321,
+    "ops": 7.7934061549093165,
+    "total": 0.12831360000018321,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "low_memory_limit_pc",
+   "name": "S | B, n 6000, limit 20 MiB[op=S | B, n 6000, limit 20 MiB]",
+   "fullname": "low_memory_limit_pc::low_memory_limit_pc::S | B, n 6000, limit 20 MiB[op=S | B, n 6000, limit 20 MiB]",
+   "params": {
+    "op": "S | B, n 6000, limit 20 MiB"
+   },
+   "param": "S | B, n 6000, limit 20 MiB",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "right"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.010747299999820825,
+    "max": 0.010747299999820825,
+    "mean": 0.010747299999820825,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.010747299999820825,
+    "iqr": 0.0,
+    "q1": 0.010747299999820825,
+    "q3": 0.010747299999820825,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.010747299999820825,
+    "hd15iqr": 0.010747299999820825,
+    "ops": 93.04662566567153,
+    "total": 0.010747299999820825,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "low_memory_limit_pc",
+   "name": "B ^ S, n 6000, limit 20 MiB[op=B ^ S, n 6000, limit 20 MiB]",
+   "fullname": "low_memory_limit_pc::low_memory_limit_pc::B ^ S, n 6000, limit 20 MiB[op=B ^ S, n 6000, limit 20 MiB]",
+   "params": {
+    "op": "B ^ S, n 6000, limit 20 MiB"
+   },
+   "param": "B ^ S, n 6000, limit 20 MiB",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "right"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.009182700000565092,
+    "max": 0.009182700000565092,
+    "mean": 0.009182700000565092,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.009182700000565092,
+    "iqr": 0.0,
+    "q1": 0.009182700000565092,
+    "q3": 0.009182700000565092,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.009182700000565092,
+    "hd15iqr": 0.009182700000565092,
+    "ops": 108.90043232801477,
+    "total": 0.009182700000565092,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "low_memory_limit_pc",
+   "name": "triu(S), n 6000, limit 20 MiB[op=triu(S), n 6000, limit 20 MiB]",
+   "fullname": "low_memory_limit_pc::low_memory_limit_pc::triu(S), n 6000, limit 20 MiB[op=triu(S), n 6000, limit 20 MiB]",
+   "params": {
+    "op": "triu(S), n 6000, limit 20 MiB"
+   },
+   "param": "triu(S), n 6000, limit 20 MiB",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "right"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.008564299999306968,
+    "max": 0.008564299999306968,
+    "mean": 0.008564299999306968,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.008564299999306968,
+    "iqr": 0.0,
+    "q1": 0.008564299999306968,
+    "q3": 0.008564299999306968,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.008564299999306968,
+    "hd15iqr": 0.008564299999306968,
+    "ops": 116.76377521582862,
+    "total": 0.008564299999306968,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "low_memory_limit_pc",
+   "name": "X ^= S, n 6000, limit 1 MiB[op=X ^= S, n 6000, limit 1 MiB]",
+   "fullname": "low_memory_limit_pc::low_memory_limit_pc::X ^= S, n 6000, limit 1 MiB[op=X ^= S, n 6000, limit 1 MiB]",
+   "params": {
+    "op": "X ^= S, n 6000, limit 1 MiB"
+   },
+   "param": "X ^= S, n 6000, limit 1 MiB",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "right"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.009348599999611906,
+    "max": 0.009348599999611906,
+    "mean": 0.009348599999611906,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.009348599999611906,
+    "iqr": 0.0,
+    "q1": 0.009348599999611906,
+    "q3": 0.009348599999611906,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.009348599999611906,
+    "hd15iqr": 0.009348599999611906,
+    "ops": 106.96788824439099,
+    "total": 0.009348599999611906,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "low_memory_limit_pc",
+   "name": "Y *= C + C.T, n 6000, limit 1 MiB[op=Y *= C + C.T, n 6000, limit 1 MiB]",
+   "fullname": "low_memory_limit_pc::low_memory_limit_pc::Y *= C + C.T, n 6000, limit 1 MiB[op=Y *= C + C.T, n 6000, limit 1 MiB]",
+   "params": {
+    "op": "Y *= C + C.T, n 6000, limit 1 MiB"
+   },
+   "param": "Y *= C + C.T, n 6000, limit 1 MiB",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "right"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.01878969999961555,
+    "max": 0.01878969999961555,
+    "mean": 0.01878969999961555,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.01878969999961555,
+    "iqr": 0.0,
+    "q1": 0.01878969999961555,
+    "q3": 0.01878969999961555,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.01878969999961555,
+    "hd15iqr": 0.01878969999961555,
+    "ops": 53.220647483486204,
+    "total": 0.01878969999961555,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "low_memory_limit_pc",
+   "name": "cumsum(C + C.T, axis=1), n 12000, limit 400 MiB[op=cumsum(C + C.T, axis=1), n 12000, limit 400 MiB]",
+   "fullname": "low_memory_limit_pc::low_memory_limit_pc::cumsum(C + C.T, axis=1), n 12000, limit 400 MiB[op=cumsum(C + C.T, axis=1), n 12000, limit 400 MiB]",
+   "params": {
+    "op": "cumsum(C + C.T, axis=1), n 12000, limit 400 MiB"
+   },
+   "param": "cumsum(C + C.T, axis=1), n 12000, limit 400 MiB",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "right"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.4985999999998967,
+    "max": 0.4985999999998967,
+    "mean": 0.4985999999998967,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.4985999999998967,
+    "iqr": 0.0,
+    "q1": 0.4985999999998967,
+    "q3": 0.4985999999998967,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.4985999999998967,
+    "hd15iqr": 0.4985999999998967,
+    "ops": 2.005615724027692,
+    "total": 0.4985999999998967,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "low_memory_limit_pc",
+   "name": "(C + C.T) * row, n 12000, limit 400 MiB[op=(C + C.T) * row, n 12000, limit 400 MiB]",
+   "fullname": "low_memory_limit_pc::low_memory_limit_pc::(C + C.T) * row, n 12000, limit 400 MiB[op=(C + C.T) * row, n 12000, limit 400 MiB]",
+   "params": {
+    "op": "(C + C.T) * row, n 12000, limit 400 MiB"
+   },
+   "param": "(C + C.T) * row, n 12000, limit 400 MiB",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "right"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.5413334000004397,
+    "max": 0.5413334000004397,
+    "mean": 0.5413334000004397,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.5413334000004397,
+    "iqr": 0.0,
+    "q1": 0.5413334000004397,
+    "q3": 0.5413334000004397,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.5413334000004397,
+    "hd15iqr": 0.5413334000004397,
+    "ops": 1.8472904128937688,
+    "total": 0.5413334000004397,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "low_memory_limit_pc",
+   "name": "cumsum(C + C.T, axis=1), n 12000, limit 900 MiB[op=cumsum(C + C.T, axis=1), n 12000, limit 900 MiB]",
+   "fullname": "low_memory_limit_pc::low_memory_limit_pc::cumsum(C + C.T, axis=1), n 12000, limit 900 MiB[op=cumsum(C + C.T, axis=1), n 12000, limit 900 MiB]",
+   "params": {
+    "op": "cumsum(C + C.T, axis=1), n 12000, limit 900 MiB"
+   },
+   "param": "cumsum(C + C.T, axis=1), n 12000, limit 900 MiB",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "right"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.4976405999996132,
+    "max": 0.4976405999996132,
+    "mean": 0.4976405999996132,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.4976405999996132,
+    "iqr": 0.0,
+    "q1": 0.4976405999996132,
+    "q3": 0.4976405999996132,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.4976405999996132,
+    "hd15iqr": 0.4976405999996132,
+    "ops": 2.009482345292521,
+    "total": 0.4976405999996132,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "low_memory_limit_pc",
+   "name": "(C + C.T) * row, n 12000, limit 900 MiB[op=(C + C.T) * row, n 12000, limit 900 MiB]",
+   "fullname": "low_memory_limit_pc::low_memory_limit_pc::(C + C.T) * row, n 12000, limit 900 MiB[op=(C + C.T) * row, n 12000, limit 900 MiB]",
+   "params": {
+    "op": "(C + C.T) * row, n 12000, limit 900 MiB"
+   },
+   "param": "(C + C.T) * row, n 12000, limit 900 MiB",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "right"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.5132333000001381,
+    "max": 0.5132333000001381,
+    "mean": 0.5132333000001381,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.5132333000001381,
+    "iqr": 0.0,
+    "q1": 0.5132333000001381,
+    "q3": 0.5132333000001381,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.5132333000001381,
+    "hd15iqr": 0.5132333000001381,
+    "ops": 1.9484316391779934,
+    "total": 0.5132333000001381,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "low_memory_limit_pc",
+   "name": "cumsum(C + C.T, axis=1), n 12000, limit 1400 MiB[op=cumsum(C + C.T, axis=1), n 12000, limit 1400 MiB]",
+   "fullname": "low_memory_limit_pc::low_memory_limit_pc::cumsum(C + C.T, axis=1), n 12000, limit 1400 MiB[op=cumsum(C + C.T, axis=1), n 12000, limit 1400 MiB]",
+   "params": {
+    "op": "cumsum(C + C.T, axis=1), n 12000, limit 1400 MiB"
+   },
+   "param": "cumsum(C + C.T, axis=1), n 12000, limit 1400 MiB",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "right"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.6752153999996153,
+    "max": 0.6752153999996153,
+    "mean": 0.6752153999996153,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.6752153999996153,
+    "iqr": 0.0,
+    "q1": 0.6752153999996153,
+    "q3": 0.6752153999996153,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.6752153999996153,
+    "hd15iqr": 0.6752153999996153,
+    "ops": 1.4810088750946286,
+    "total": 0.6752153999996153,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "low_memory_limit_pc",
+   "name": "(C + C.T) * row, n 12000, limit 1400 MiB[op=(C + C.T) * row, n 12000, limit 1400 MiB]",
+   "fullname": "low_memory_limit_pc::low_memory_limit_pc::(C + C.T) * row, n 12000, limit 1400 MiB[op=(C + C.T) * row, n 12000, limit 1400 MiB]",
+   "params": {
+    "op": "(C + C.T) * row, n 12000, limit 1400 MiB"
+   },
+   "param": "(C + C.T) * row, n 12000, limit 1400 MiB",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "right"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.6261405999994167,
+    "max": 0.6261405999994167,
+    "mean": 0.6261405999994167,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.6261405999994167,
+    "iqr": 0.0,
+    "q1": 0.6261405999994167,
+    "q3": 0.6261405999994167,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.6261405999994167,
+    "hd15iqr": 0.6261405999994167,
+    "ops": 1.5970853830608198,
+    "total": 0.6261405999994167,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "low_memory_limit_pc",
+   "name": "cumsum(C + C.T, axis=1), n 12000, limit 1700 MiB[op=cumsum(C + C.T, axis=1), n 12000, limit 1700 MiB]",
+   "fullname": "low_memory_limit_pc::low_memory_limit_pc::cumsum(C + C.T, axis=1), n 12000, limit 1700 MiB[op=cumsum(C + C.T, axis=1), n 12000, limit 1700 MiB]",
+   "params": {
+    "op": "cumsum(C + C.T, axis=1), n 12000, limit 1700 MiB"
+   },
+   "param": "cumsum(C + C.T, axis=1), n 12000, limit 1700 MiB",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "right"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.7782170000000406,
+    "max": 0.7782170000000406,
+    "mean": 0.7782170000000406,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.7782170000000406,
+    "iqr": 0.0,
+    "q1": 0.7782170000000406,
+    "q3": 0.7782170000000406,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.7782170000000406,
+    "hd15iqr": 0.7782170000000406,
+    "ops": 1.2849886342754628,
+    "total": 0.7782170000000406,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "low_memory_limit_pc",
+   "name": "(C + C.T) * row, n 12000, limit 1700 MiB[op=(C + C.T) * row, n 12000, limit 1700 MiB]",
+   "fullname": "low_memory_limit_pc::low_memory_limit_pc::(C + C.T) * row, n 12000, limit 1700 MiB[op=(C + C.T) * row, n 12000, limit 1700 MiB]",
+   "params": {
+    "op": "(C + C.T) * row, n 12000, limit 1700 MiB"
+   },
+   "param": "(C + C.T) * row, n 12000, limit 1700 MiB",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "right"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.577657800000452,
+    "max": 0.577657800000452,
+    "mean": 0.577657800000452,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.577657800000452,
+    "iqr": 0.0,
+    "q1": 0.577657800000452,
+    "q3": 0.577657800000452,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.577657800000452,
+    "hd15iqr": 0.577657800000452,
+    "ops": 1.7311287063019276,
+    "total": 0.577657800000452,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-31T12:18:21.545076+00:00",
+ "version": "5.1.0",
+ "suite": "low_memory_limit_pc",
+ "argv": [
+  "d31b"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "pr1158-4ecdb78b, MSVC 19.51",
+  "pycauset": "C:\\scratch\\pr1158_4ecdb78b",
+  "script": "lowmem.py",
+  "sample": "median of one process",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.156
+}
