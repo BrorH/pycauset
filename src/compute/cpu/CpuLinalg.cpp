@@ -413,7 +413,7 @@ void qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
         if (info != 0) throw std::runtime_error("qr: ?geqrf failed");
     }
     // R: the upper triangle of the factored columns' first k rows (c's columns are R's rows).
-    if (rm.get_structure() == Structure::TRIANGULAR)
+    if (rm.rows() == rm.cols())  // (packed: qr_cost)
         io::write_each_row<T>(rm, static_cast<uint64_t>(n), [&](uint64_t i, T* dst) {
             for (uint64_t j = i; j < static_cast<uint64_t>(n); ++j) dst[j - i] = c[j * static_cast<size_t>(m) + i];
         });

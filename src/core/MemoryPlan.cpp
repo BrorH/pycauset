@@ -515,8 +515,10 @@ struct Candidate {
 uint64_t with_writer(const Cost& k, int r) {
     const Route& route = k.routes[r];
     if (r != 0 || !k.result_file) return route.work_min;
-    return std::max(route.work_min,
-                    sat_add(std::min(route.work_writing, route.work_min), RangeWriter::least_held(k.result_bytes)));
+    uint64_t most = k.main_result() < 0 ? k.result_bytes : 0;  // (each result by its own writer, one after the other)
+    for (int i = 0; i < k.stores(); ++i)
+        if (k.store(i).kind == Store::Result) most = std::max(most, k.store(i).bytes);
+    return std::max(route.work_min, sat_add(std::min(route.work_writing, route.work_min), RangeWriter::least_held(most)));
 }
 
 // Whether f(i) for a result of the part, the call's storage i.

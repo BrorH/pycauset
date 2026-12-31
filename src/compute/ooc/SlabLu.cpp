@@ -882,7 +882,7 @@ void slab_lu_unpack(const T* f, bool f_file, const MatrixBase& fs, uint64_t m, u
     ChunkPieces chunks;
     for (uint64_t j0 = 0; j0 < n; j0 += uc) chunks.add(j0, std::min(n, j0 + uc), 0, m);
     // (By columns: pieces of the rows of U and of a dense L; a square L's are its stored rows, in their order.)
-    io::Stored ls(l, /*whole=*/true, /*scattered=*/l.get_structure() != Structure::TRIANGULAR), us(u, /*whole=*/true, /*scattered=*/true);
+    io::Stored ls(l, /*whole=*/true, /*scattered=*/m != k), us(u, /*whole=*/true, /*scattered=*/true);
     auto lr = ls.rows<T>(), ur = us.rows<T>();
     walk(F, std::move(chunks.pieces), io::Passes::once, factor_route(fs, F), [&](const io::RowPiece& piece) {
         const uint64_t j0 = piece.r0, j1 = piece.r1;

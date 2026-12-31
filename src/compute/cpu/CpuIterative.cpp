@@ -204,9 +204,9 @@ struct TopkOut {
     DataType values_dtype, vectors_dtype;
     uint64_t n = 0;
     uint64_t k = 0;
-    core::StoreId values_id, vectors_id;
-    std::unique_ptr<VectorBase> values;
-    std::unique_ptr<MatrixBase> vectors;
+    core::StoreId values_id{}, vectors_id{};
+    std::unique_ptr<VectorBase> values{};
+    std::unique_ptr<MatrixBase> vectors{};
     void declare(core::Stores& cost) {
         if (vectors_dtype != DataType::UNKNOWN) vectors_id = cost.returned("eigenvectors", {n, k, vectors_dtype}, core::How::Once);
         values_id = cost.returned("eigenvalues", core::Shape::vector(k, values_dtype), core::How::Once);
