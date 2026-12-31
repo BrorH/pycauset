@@ -78,9 +78,6 @@ def _derived_cache_per_suite(request):
 # needs a plan. PYCAUSET_IO_CHECK=0 turns it off (a local run measuring speed).
 IO_CHECK = os.environ.get("PYCAUSET_IO_CHECK", "1") != "0"
 pc._native._io_ledger_set_checking(IO_CHECK)
-# With it, new storage that a call says it writes whole (core::How::Once) comes filled with a pattern instead of
-# whatever the memory held, so a value or a padding byte it left out shows in every suite, the atlas included.
-pc._native._fill_new_storage(IO_CHECK)
 
 
 # Breaches the suites still cause, by kind (tests/atlas/io_column.py, KNOWN): this list may only shrink.
@@ -89,6 +86,14 @@ from tests.atlas.io_column import KNOWN as IO_KNOWN  # noqa: E402
 from tests.atlas.io_column import kind as io_kind  # noqa: E402
 
 IO_COLLECT = os.environ.get("PYCAUSET_IO_COLLECT", "")
+
+
+@pytest.fixture(autouse=True)
+def _new_storage_filled(request):
+    """With the I/O check, new storage that a call says it writes whole (core::How::Once) comes filled with a
+    pattern instead of whatever the memory held, so a value or a padding byte it left out shows in every suite.
+    Not in a timed test, which would time the filling."""
+    pc._native._fill_new_storage(IO_CHECK and "timed" not in request.keywords)
 
 
 @pytest.fixture(autouse=True)
