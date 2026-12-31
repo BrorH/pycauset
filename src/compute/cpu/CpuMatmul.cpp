@@ -88,7 +88,7 @@ void gemm_watched(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N
     const blas_int ldc = out.ldc;
     // op(A)'s row 0 and op(B)'s column 0 as strided vectors.
     const blas_int inc_a = a_rows ? 1 : lda, inc_b = b_rows ? ldb : 1;
-    if (K == 0) {  // an empty inner dimension: zeros (?syrk's xerbla rejects its leading dimension 0)
+    if (M == 0 || N == 0 || K == 0) {  // nothing to multiply: zeros where C has elements (?syrk's xerbla rejects a leading dimension 0)
         if (!add)
             for (blas_int i = 0; i < M; ++i) std::fill_n(c + static_cast<size_t>(i) * ldc, N, T(0));
         return;
