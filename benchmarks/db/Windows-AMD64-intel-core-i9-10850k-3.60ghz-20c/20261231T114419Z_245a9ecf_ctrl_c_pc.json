@@ -1,0 +1,3435 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "245a9ecf61d35e0acf70b9e03558a6491b01b321",
+  "time": "2026-12-31T11:30:40Z",
+  "author_time": "2026-12-31T12:30:40+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-j3vg45",
+  "subject": "CI: the read gate and the test suites on more machines (#1161)"
+ },
+ "benchmarks": [
+  {
+   "group": "ctrl_c_pc",
+   "name": "C @ C, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=C @ C, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::C @ C, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=C @ C, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "C @ C, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "C @ C, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 6029; uninterrupted 1.22 s; notice after 0.07 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.07,
+    "max": 0.07,
+    "mean": 0.07,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.07,
+    "iqr": 0.0,
+    "q1": 0.07,
+    "q3": 0.07,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.07,
+    "hd15iqr": 0.07,
+    "ops": 14.285714285714285,
+    "total": 0.07,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "C @ C, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=C @ C, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::C @ C, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=C @ C, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "C @ C, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "C @ C, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 14022; uninterrupted 1.39 s; notice after 0.09 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.1,
+    "max": 0.1,
+    "mean": 0.1,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.1,
+    "iqr": 0.0,
+    "q1": 0.1,
+    "q3": 0.1,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.1,
+    "hd15iqr": 0.1,
+    "ops": 10.0,
+    "total": 0.1,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "A @ A, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=A @ A, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::A @ A, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=A @ A, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "A @ A, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "A @ A, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 3728; uninterrupted 1.51 s; notice after 0.04 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.0,
+    "max": 1.0,
+    "mean": 1.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.0,
+    "iqr": 0.0,
+    "q1": 1.0,
+    "q3": 1.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.0,
+    "hd15iqr": 1.0,
+    "ops": 1.0,
+    "total": 1.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "A @ A, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=A @ A, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::A @ A, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=A @ A, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "A @ A, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "A @ A, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 6025; uninterrupted 1.06 s; notice after 0.05 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.13,
+    "max": 0.13,
+    "mean": 0.13,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.13,
+    "iqr": 0.0,
+    "q1": 0.13,
+    "q3": 0.13,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.13,
+    "hd15iqr": 0.13,
+    "ops": 7.692307692307692,
+    "total": 0.13,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "int @ int, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=int @ int, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::int @ int, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=int @ int, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "int @ int, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "int @ int, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 4000; uninterrupted 0.98 s; notice after 0.59 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.59,
+    "max": 0.59,
+    "mean": 0.59,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.59,
+    "iqr": 0.0,
+    "q1": 0.59,
+    "q3": 0.59,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.59,
+    "hd15iqr": 0.59,
+    "ops": 1.6949152542372883,
+    "total": 0.59,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "int @ int, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=int @ int, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::int @ int, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=int @ int, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "int @ int, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "int @ int, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 8000; uninterrupted 1.49 s; notice after 0.05 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.06,
+    "max": 0.06,
+    "mean": 0.06,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.06,
+    "iqr": 0.0,
+    "q1": 0.06,
+    "q3": 0.06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.06,
+    "hd15iqr": 0.06,
+    "ops": 16.666666666666668,
+    "total": 0.06,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "triangular solve, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=triangular solve, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::triangular solve, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=triangular solve, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "triangular solve, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "triangular solve, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 4731; uninterrupted 1.04 s; notice after 0.05 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.05,
+    "max": 0.05,
+    "mean": 0.05,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.05,
+    "iqr": 0.0,
+    "q1": 0.05,
+    "q3": 0.05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.05,
+    "hd15iqr": 0.05,
+    "ops": 20.0,
+    "total": 0.05,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "triangular solve, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=triangular solve, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::triangular solve, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=triangular solve, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "triangular solve, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "triangular solve, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 11023; uninterrupted 0.96 s; notice after 0.03 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03,
+    "max": 0.03,
+    "mean": 0.03,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.03,
+    "iqr": 0.0,
+    "q1": 0.03,
+    "q3": 0.03,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.03,
+    "hd15iqr": 0.03,
+    "ops": 33.333333333333336,
+    "total": 0.03,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "lower triangular solve, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=lower triangular solve, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::lower triangular solve, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=lower triangular solve, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "lower triangular solve, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "lower triangular solve, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 4000; uninterrupted 1.23 s; notice after 0.02 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.02,
+    "max": 0.02,
+    "mean": 0.02,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.02,
+    "iqr": 0.0,
+    "q1": 0.02,
+    "q3": 0.02,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.02,
+    "hd15iqr": 0.02,
+    "ops": 50.0,
+    "total": 0.02,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "lower triangular solve, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=lower triangular solve, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::lower triangular solve, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=lower triangular solve, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "lower triangular solve, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "lower triangular solve, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 6623; uninterrupted 0.99 s; notice after 0.07 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.07,
+    "max": 0.07,
+    "mean": 0.07,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.07,
+    "iqr": 0.0,
+    "q1": 0.07,
+    "q3": 0.07,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.07,
+    "hd15iqr": 0.07,
+    "ops": 14.285714285714285,
+    "total": 0.07,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "eigh, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=eigh, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::eigh, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=eigh, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "eigh, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "eigh, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 2000; uninterrupted 0.92 s; notice after 0.01 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.6,
+    "max": 0.6,
+    "mean": 0.6,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.6,
+    "iqr": 0.0,
+    "q1": 0.6,
+    "q3": 0.6,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.6,
+    "hd15iqr": 0.6,
+    "ops": 1.6666666666666667,
+    "total": 0.6,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "eigh, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=eigh, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::eigh, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=eigh, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "eigh, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "eigh, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 2914; uninterrupted 1.33 s; notice after 0.09 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.86,
+    "max": 0.86,
+    "mean": 0.86,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.86,
+    "iqr": 0.0,
+    "q1": 0.86,
+    "q3": 0.86,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.86,
+    "hd15iqr": 0.86,
+    "ops": 1.1627906976744187,
+    "total": 0.86,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "eigvalsh k, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=eigvalsh k, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::eigvalsh k, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=eigvalsh k, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "eigvalsh k, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "eigvalsh k, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 3000; uninterrupted 1.51 s; notice after 0.1 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.1,
+    "max": 0.1,
+    "mean": 0.1,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.1,
+    "iqr": 0.0,
+    "q1": 0.1,
+    "q3": 0.1,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.1,
+    "hd15iqr": 0.1,
+    "ops": 10.0,
+    "total": 0.1,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "eigvalsh k, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=eigvalsh k, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::eigvalsh k, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=eigvalsh k, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "eigvalsh k, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "eigvalsh k, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 3000; uninterrupted 0.85 s; notice after 0.08 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.08,
+    "max": 0.08,
+    "mean": 0.08,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.08,
+    "iqr": 0.0,
+    "q1": 0.08,
+    "q3": 0.08,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.08,
+    "hd15iqr": 0.08,
+    "ops": 12.5,
+    "total": 0.08,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "svd, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=svd, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::svd, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=svd, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "svd, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "svd, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 1625; uninterrupted 1.25 s; notice after 0.02 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.82,
+    "max": 0.82,
+    "mean": 0.82,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.82,
+    "iqr": 0.0,
+    "q1": 0.82,
+    "q3": 0.82,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.82,
+    "hd15iqr": 0.82,
+    "ops": 1.2195121951219512,
+    "total": 0.82,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "svd, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=svd, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::svd, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=svd, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "svd, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "svd, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 1941; uninterrupted 1.28 s; notice after 0.0 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.8,
+    "max": 0.8,
+    "mean": 0.8,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.8,
+    "iqr": 0.0,
+    "q1": 0.8,
+    "q3": 0.8,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.8,
+    "hd15iqr": 0.8,
+    "ops": 1.25,
+    "total": 0.8,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "qr, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=qr, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::qr, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=qr, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "qr, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "qr, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 2751; uninterrupted 1.34 s; notice after 0.0 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.2,
+    "max": 0.2,
+    "mean": 0.2,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.2,
+    "iqr": 0.0,
+    "q1": 0.2,
+    "q3": 0.2,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.2,
+    "hd15iqr": 0.2,
+    "ops": 5.0,
+    "total": 0.2,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "qr, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=qr, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::qr, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=qr, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "qr, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "qr, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 3000; uninterrupted 0.83 s; notice after 0.02 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.09,
+    "max": 0.09,
+    "mean": 0.09,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.09,
+    "iqr": 0.0,
+    "q1": 0.09,
+    "q3": 0.09,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.09,
+    "hd15iqr": 0.09,
+    "ops": 11.11111111111111,
+    "total": 0.09,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "inv, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=inv, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::inv, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=inv, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "inv, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "inv, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 2976; uninterrupted 1.17 s; notice after 0.04 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.04,
+    "max": 0.04,
+    "mean": 0.04,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.04,
+    "iqr": 0.0,
+    "q1": 0.04,
+    "q3": 0.04,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.04,
+    "hd15iqr": 0.04,
+    "ops": 25.0,
+    "total": 0.04,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "inv, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=inv, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::inv, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=inv, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "inv, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "inv, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 5275; uninterrupted 1.17 s; notice after 0.1 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.14,
+    "max": 0.14,
+    "mean": 0.14,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.14,
+    "iqr": 0.0,
+    "q1": 0.14,
+    "q3": 0.14,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.14,
+    "hd15iqr": 0.14,
+    "ops": 7.142857142857142,
+    "total": 0.14,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "det, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=det, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::det, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=det, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "det, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "det, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 4558; uninterrupted 1.12 s; notice after 0.01 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.14,
+    "max": 0.14,
+    "mean": 0.14,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.14,
+    "iqr": 0.0,
+    "q1": 0.14,
+    "q3": 0.14,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.14,
+    "hd15iqr": 0.14,
+    "ops": 7.142857142857142,
+    "total": 0.14,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "det, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=det, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::det, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=det, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "det, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "det, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 8077; uninterrupted 1.12 s; notice after 0.01 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.05,
+    "max": 0.05,
+    "mean": 0.05,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.05,
+    "iqr": 0.0,
+    "q1": 0.05,
+    "q3": 0.05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.05,
+    "hd15iqr": 0.05,
+    "ops": 20.0,
+    "total": 0.05,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "cholesky, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=cholesky, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::cholesky, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=cholesky, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "cholesky, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "cholesky, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 5761; uninterrupted 1.17 s; notice after 0.07 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.73,
+    "max": 0.73,
+    "mean": 0.73,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.73,
+    "iqr": 0.0,
+    "q1": 0.73,
+    "q3": 0.73,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.73,
+    "hd15iqr": 0.73,
+    "ops": 1.36986301369863,
+    "total": 0.73,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "cholesky, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=cholesky, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::cholesky, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=cholesky, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "cholesky, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "cholesky, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 10546; uninterrupted 1.31 s; notice after 0.0 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03,
+    "max": 0.03,
+    "mean": 0.03,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.03,
+    "iqr": 0.0,
+    "q1": 0.03,
+    "q3": 0.03,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.03,
+    "hd15iqr": 0.03,
+    "ops": 33.333333333333336,
+    "total": 0.03,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "expm, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=expm, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::expm, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=expm, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "expm, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "expm, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 1600; uninterrupted 1.43 s; notice after 0.09 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.09,
+    "max": 0.09,
+    "mean": 0.09,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.09,
+    "iqr": 0.0,
+    "q1": 0.09,
+    "q3": 0.09,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.09,
+    "hd15iqr": 0.09,
+    "ops": 11.11111111111111,
+    "total": 0.09,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "expm, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=expm, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::expm, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=expm, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "expm, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "expm, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 2612; uninterrupted 1.27 s; notice after 0.12 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.12,
+    "max": 0.12,
+    "mean": 0.12,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.12,
+    "iqr": 0.0,
+    "q1": 0.12,
+    "q3": 0.12,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.12,
+    "hd15iqr": 0.12,
+    "ops": 8.333333333333334,
+    "total": 0.12,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "cumsum, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=cumsum, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::cumsum, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=cumsum, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "cumsum, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "cumsum, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 19013; uninterrupted 0.98 s; notice after 0.04 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.12,
+    "max": 0.12,
+    "mean": 0.12,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.12,
+    "iqr": 0.0,
+    "q1": 0.12,
+    "q3": 0.12,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.12,
+    "hd15iqr": 0.12,
+    "ops": 8.333333333333334,
+    "total": 0.12,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "cumsum, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=cumsum, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::cumsum, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=cumsum, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "cumsum, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "cumsum, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 20000; uninterrupted 0.68 s; notice after 0.08 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.23,
+    "max": 0.23,
+    "mean": 0.23,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.23,
+    "iqr": 0.0,
+    "q1": 0.23,
+    "q3": 0.23,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.23,
+    "hd15iqr": 0.23,
+    "ops": 4.3478260869565215,
+    "total": 0.23,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "sin, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=sin, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::sin, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=sin, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "sin, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "sin, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 10891; uninterrupted 0.80 s; notice after 0.01 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.02,
+    "max": 0.02,
+    "mean": 0.02,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.02,
+    "iqr": 0.0,
+    "q1": 0.02,
+    "q3": 0.02,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.02,
+    "hd15iqr": 0.02,
+    "ops": 50.0,
+    "total": 0.02,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "sin, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=sin, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::sin, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=sin, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "sin, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "sin, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 20000; uninterrupted 0.41 s; notice after None s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.08,
+    "max": 0.08,
+    "mean": 0.08,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.08,
+    "iqr": 0.0,
+    "q1": 0.08,
+    "q3": 0.08,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.08,
+    "hd15iqr": 0.08,
+    "ops": 12.5,
+    "total": 0.08,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "add, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=add, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::add, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=add, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "add, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "add, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 20000; uninterrupted 0.80 s; notice after 0.0 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.04,
+    "max": 0.04,
+    "mean": 0.04,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.04,
+    "iqr": 0.0,
+    "q1": 0.04,
+    "q3": 0.04,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.04,
+    "hd15iqr": 0.04,
+    "ops": 25.0,
+    "total": 0.04,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "add, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=add, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::add, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=add, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "add, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "add, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 20000; uninterrupted 0.52 s; notice after None s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.02,
+    "max": 0.02,
+    "mean": 0.02,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.02,
+    "iqr": 0.0,
+    "q1": 0.02,
+    "q3": 0.02,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.02,
+    "hd15iqr": 0.02,
+    "ops": 50.0,
+    "total": 0.02,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "norm, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=norm, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::norm, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=norm, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "norm, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "norm, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 10000; uninterrupted 1.57 s; notice after 0.08 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.08,
+    "max": 0.08,
+    "mean": 0.08,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.08,
+    "iqr": 0.0,
+    "q1": 0.08,
+    "q3": 0.08,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.08,
+    "hd15iqr": 0.08,
+    "ops": 12.5,
+    "total": 0.08,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "norm, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=norm, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::norm, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=norm, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "norm, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "norm, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 20000; uninterrupted 0.58 s; notice after 0.1 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.11,
+    "max": 0.11,
+    "mean": 0.11,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.11,
+    "iqr": 0.0,
+    "q1": 0.11,
+    "q3": 0.11,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.11,
+    "hd15iqr": 0.11,
+    "ops": 9.090909090909092,
+    "total": 0.11,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "gather, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=gather, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::gather, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=gather, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "gather, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "gather, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 13876; uninterrupted 1.07 s; notice after 0.06 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.13,
+    "max": 0.13,
+    "mean": 0.13,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.13,
+    "iqr": 0.0,
+    "q1": 0.13,
+    "q3": 0.13,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.13,
+    "hd15iqr": 0.13,
+    "ops": 7.692307692307692,
+    "total": 0.13,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "gather, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=gather, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::gather, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=gather, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "gather, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "gather, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 18000; uninterrupted 0.83 s; notice after None s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.06,
+    "max": 0.06,
+    "mean": 0.06,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.06,
+    "iqr": 0.0,
+    "q1": 0.06,
+    "q3": 0.06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.06,
+    "hd15iqr": 0.06,
+    "ops": 16.666666666666668,
+    "total": 0.06,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "transpose, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=transpose, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::transpose, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=transpose, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "transpose, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "transpose, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 17814; uninterrupted 1.06 s; notice after 0.03 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.11,
+    "max": 0.11,
+    "mean": 0.11,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.11,
+    "iqr": 0.0,
+    "q1": 0.11,
+    "q3": 0.11,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.11,
+    "hd15iqr": 0.11,
+    "ops": 9.090909090909092,
+    "total": 0.11,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "transpose, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=transpose, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::transpose, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=transpose, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "transpose, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "transpose, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 20000; uninterrupted 0.58 s; notice after 0.01 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.2,
+    "max": 0.2,
+    "mean": 0.2,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.2,
+    "iqr": 0.0,
+    "q1": 0.2,
+    "q3": 0.2,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.2,
+    "hd15iqr": 0.2,
+    "ops": 5.0,
+    "total": 0.2,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "nonzero, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=nonzero, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::nonzero, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=nonzero, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "nonzero, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "nonzero, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 15925; uninterrupted 1.00 s; notice after 0.08 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.12,
+    "max": 0.12,
+    "mean": 0.12,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.12,
+    "iqr": 0.0,
+    "q1": 0.12,
+    "q3": 0.12,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.12,
+    "hd15iqr": 0.12,
+    "ops": 8.333333333333334,
+    "total": 0.12,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "nonzero, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=nonzero, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::nonzero, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=nonzero, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "nonzero, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "nonzero, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 16000; uninterrupted 0.40 s; notice after None s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.12,
+    "max": 0.12,
+    "mean": 0.12,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.12,
+    "iqr": 0.0,
+    "q1": 0.12,
+    "q3": 0.12,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.12,
+    "hd15iqr": 0.12,
+    "ops": 8.333333333333334,
+    "total": 0.12,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "kron, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=kron, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::kron, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=kron, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "kron, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "kron, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 160; uninterrupted 0.83 s; notice after 0.01 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.1,
+    "max": 0.1,
+    "mean": 0.1,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.1,
+    "iqr": 0.0,
+    "q1": 0.1,
+    "q3": 0.1,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.1,
+    "hd15iqr": 0.1,
+    "ops": 10.0,
+    "total": 0.1,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "kron, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=kron, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::kron, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=kron, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "kron, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "kron, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 160; uninterrupted 0.45 s; notice after None s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.13,
+    "max": 0.13,
+    "mean": 0.13,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.13,
+    "iqr": 0.0,
+    "q1": 0.13,
+    "q3": 0.13,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.13,
+    "hd15iqr": 0.13,
+    "ops": 7.692307692307692,
+    "total": 0.13,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "intervals, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=intervals, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::intervals, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=intervals, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "intervals, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "intervals, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 10261; uninterrupted 1.14 s; notice after 0.05 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.05,
+    "max": 0.05,
+    "mean": 0.05,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.05,
+    "iqr": 0.0,
+    "q1": 0.05,
+    "q3": 0.05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.05,
+    "hd15iqr": 0.05,
+    "ops": 20.0,
+    "total": 0.05,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "intervals, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=intervals, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::intervals, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=intervals, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "intervals, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "intervals, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 23286; uninterrupted 1.25 s; notice after 0.11 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.22,
+    "max": 0.22,
+    "mean": 0.22,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.22,
+    "iqr": 0.0,
+    "q1": 0.22,
+    "q3": 0.22,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.22,
+    "hd15iqr": 0.22,
+    "ops": 4.545454545454546,
+    "total": 0.22,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "links, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=links, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::links, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=links, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "links, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "links, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 47953; uninterrupted 0.92 s; notice after 0.09 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.09,
+    "max": 0.09,
+    "mean": 0.09,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.09,
+    "iqr": 0.0,
+    "q1": 0.09,
+    "q3": 0.09,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.09,
+    "hd15iqr": 0.09,
+    "ops": 11.11111111111111,
+    "total": 0.09,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "save, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=save, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::save, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=save, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "save, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "save, 1 thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 17149; uninterrupted 0.99 s; notice after 0.1 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.19,
+    "max": 0.19,
+    "mean": 0.19,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.19,
+    "iqr": 0.0,
+    "q1": 0.19,
+    "q3": 0.19,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.19,
+    "hd15iqr": 0.19,
+    "ops": 5.2631578947368425,
+    "total": 0.19,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "save, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=save, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::save, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop[op=save, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "save, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "save, all thread(s), call of about 0.8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 13854; uninterrupted 0.88 s; notice after 0.0 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.11,
+    "max": 0.11,
+    "mean": 0.11,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.11,
+    "iqr": 0.0,
+    "q1": 0.11,
+    "q3": 0.11,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.11,
+    "hd15iqr": 0.11,
+    "ops": 9.090909090909092,
+    "total": 0.11,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "intervals, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=intervals, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::intervals, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=intervals, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "intervals, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "intervals, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 24230; uninterrupted 12.22 s; notice after 0.02 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.02,
+    "max": 0.02,
+    "mean": 0.02,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.02,
+    "iqr": 0.0,
+    "q1": 0.02,
+    "q3": 0.02,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.02,
+    "hd15iqr": 0.02,
+    "ops": 50.0,
+    "total": 0.02,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "intervals, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=intervals, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::intervals, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=intervals, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "intervals, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "intervals, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 53558; uninterrupted 15.13 s; notice after 0.67 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.24,
+    "max": 1.24,
+    "mean": 1.24,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.24,
+    "iqr": 0.0,
+    "q1": 1.24,
+    "q3": 1.24,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.24,
+    "hd15iqr": 1.24,
+    "ops": 0.8064516129032259,
+    "total": 1.24,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "C @ C, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=C @ C, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::C @ C, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=C @ C, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "C @ C, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "C @ C, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 13881; uninterrupted 13.76 s; notice after 0.09 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.09,
+    "max": 0.09,
+    "mean": 0.09,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.09,
+    "iqr": 0.0,
+    "q1": 0.09,
+    "q3": 0.09,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.09,
+    "hd15iqr": 0.09,
+    "ops": 11.11111111111111,
+    "total": 0.09,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "C @ C, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=C @ C, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::C @ C, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=C @ C, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "C @ C, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "C @ C, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 31274; uninterrupted 15.15 s; notice after 0.12 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.16,
+    "max": 0.16,
+    "mean": 0.16,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.16,
+    "iqr": 0.0,
+    "q1": 0.16,
+    "q3": 0.16,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.16,
+    "hd15iqr": 0.16,
+    "ops": 6.25,
+    "total": 0.16,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "A @ A, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=A @ A, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::A @ A, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=A @ A, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "A @ A, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "A @ A, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 8000; uninterrupted 15.15 s; notice after 0.04 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.28,
+    "max": 0.28,
+    "mean": 0.28,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.28,
+    "iqr": 0.0,
+    "q1": 0.28,
+    "q3": 0.28,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.28,
+    "hd15iqr": 0.28,
+    "ops": 3.571428571428571,
+    "total": 0.28,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "A @ A, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=A @ A, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::A @ A, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=A @ A, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "A @ A, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "A @ A, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 14000; uninterrupted 12.29 s; notice after 0.04 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.06,
+    "max": 0.06,
+    "mean": 0.06,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.06,
+    "iqr": 0.0,
+    "q1": 0.06,
+    "q3": 0.06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.06,
+    "hd15iqr": 0.06,
+    "ops": 16.666666666666668,
+    "total": 0.06,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "int @ int, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=int @ int, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::int @ int, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=int @ int, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "int @ int, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "int @ int, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 9000; uninterrupted 11.34 s; notice after 0.4 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.41,
+    "max": 0.41,
+    "mean": 0.41,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.41,
+    "iqr": 0.0,
+    "q1": 0.41,
+    "q3": 0.41,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.41,
+    "hd15iqr": 0.41,
+    "ops": 2.4390243902439024,
+    "total": 0.41,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "int @ int, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=int @ int, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::int @ int, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=int @ int, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "int @ int, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "int @ int, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 9000; uninterrupted 2.22 s; notice after 0.04 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.05,
+    "max": 0.05,
+    "mean": 0.05,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.05,
+    "iqr": 0.0,
+    "q1": 0.05,
+    "q3": 0.05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.05,
+    "hd15iqr": 0.05,
+    "ops": 20.0,
+    "total": 0.05,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "triangular solve, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=triangular solve, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::triangular solve, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=triangular solve, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "triangular solve, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "triangular solve, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 13358; uninterrupted 8.81 s; notice after 0.03 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03,
+    "max": 0.03,
+    "mean": 0.03,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.03,
+    "iqr": 0.0,
+    "q1": 0.03,
+    "q3": 0.03,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.03,
+    "hd15iqr": 0.03,
+    "ops": 33.333333333333336,
+    "total": 0.03,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "triangular solve, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=triangular solve, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::triangular solve, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=triangular solve, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "triangular solve, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "triangular solve, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 20000; uninterrupted 3.12 s; notice after 0.09 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.09,
+    "max": 0.09,
+    "mean": 0.09,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.09,
+    "iqr": 0.0,
+    "q1": 0.09,
+    "q3": 0.09,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.09,
+    "hd15iqr": 0.09,
+    "ops": 11.11111111111111,
+    "total": 0.09,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "lower triangular solve, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=lower triangular solve, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::lower triangular solve, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=lower triangular solve, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "lower triangular solve, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "lower triangular solve, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 10802; uninterrupted 9.79 s; notice after 0.14 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.14,
+    "max": 0.14,
+    "mean": 0.14,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.14,
+    "iqr": 0.0,
+    "q1": 0.14,
+    "q3": 0.14,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.14,
+    "hd15iqr": 0.14,
+    "ops": 7.142857142857142,
+    "total": 0.14,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "lower triangular solve, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=lower triangular solve, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::lower triangular solve, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=lower triangular solve, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "lower triangular solve, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "lower triangular solve, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 20000; uninterrupted 5.70 s; notice after 0.05 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.05,
+    "max": 0.05,
+    "mean": 0.05,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.05,
+    "iqr": 0.0,
+    "q1": 0.05,
+    "q3": 0.05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.05,
+    "hd15iqr": 0.05,
+    "ops": 20.0,
+    "total": 0.05,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "eigh, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=eigh, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::eigh, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=eigh, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "eigh, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "eigh, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 4635; uninterrupted 12.13 s; notice after 0.01 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 10.0,
+    "max": 10.0,
+    "mean": 10.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 10.0,
+    "iqr": 0.0,
+    "q1": 10.0,
+    "q3": 10.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 10.0,
+    "hd15iqr": 10.0,
+    "ops": 0.1,
+    "total": 10.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "eigh, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=eigh, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::eigh, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=eigh, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "eigh, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "eigh, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 6000; uninterrupted 12.58 s; notice after 0.07 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 10.54,
+    "max": 10.54,
+    "mean": 10.54,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 10.54,
+    "iqr": 0.0,
+    "q1": 10.54,
+    "q3": 10.54,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 10.54,
+    "hd15iqr": 10.54,
+    "ops": 0.09487666034155598,
+    "total": 10.54,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "eigvalsh k, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=eigvalsh k, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::eigvalsh k, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=eigvalsh k, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "eigvalsh k, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "eigvalsh k, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 7091; uninterrupted 10.84 s; notice after 0.09 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.09,
+    "max": 0.09,
+    "mean": 0.09,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.09,
+    "iqr": 0.0,
+    "q1": 0.09,
+    "q3": 0.09,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.09,
+    "hd15iqr": 0.09,
+    "ops": 11.11111111111111,
+    "total": 0.09,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "eigvalsh k, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=eigvalsh k, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::eigvalsh k, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=eigvalsh k, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "eigvalsh k, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "eigvalsh k, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 9980; uninterrupted 8.69 s; notice after 0.04 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.04,
+    "max": 0.04,
+    "mean": 0.04,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.04,
+    "iqr": 0.0,
+    "q1": 0.04,
+    "q3": 0.04,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.04,
+    "hd15iqr": 0.04,
+    "ops": 25.0,
+    "total": 0.04,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "svd, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=svd, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::svd, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=svd, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "svd, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "svd, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 3379; uninterrupted 12.92 s; notice after 0.01 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 11.07,
+    "max": 11.07,
+    "mean": 11.07,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 11.07,
+    "iqr": 0.0,
+    "q1": 11.07,
+    "q3": 11.07,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 11.07,
+    "hd15iqr": 11.07,
+    "ops": 0.09033423667570009,
+    "total": 11.07,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "svd, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=svd, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::svd, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=svd, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "svd, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "svd, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 4149; uninterrupted 14.61 s; notice after 0.08 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 12.52,
+    "max": 12.52,
+    "mean": 12.52,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 12.52,
+    "iqr": 0.0,
+    "q1": 12.52,
+    "q3": 12.52,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 12.52,
+    "hd15iqr": 12.52,
+    "ops": 0.07987220447284345,
+    "total": 12.52,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "qr, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=qr, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::qr, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=qr, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "qr, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "qr, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 6000; uninterrupted 13.11 s; notice after 0.02 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.47,
+    "max": 4.47,
+    "mean": 4.47,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4.47,
+    "iqr": 0.0,
+    "q1": 4.47,
+    "q3": 4.47,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4.47,
+    "hd15iqr": 4.47,
+    "ops": 0.2237136465324385,
+    "total": 4.47,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "qr, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=qr, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::qr, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=qr, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "qr, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "qr, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 7963; uninterrupted 12.13 s; notice after 0.11 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 3.99,
+    "max": 3.99,
+    "mean": 3.99,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 3.99,
+    "iqr": 0.0,
+    "q1": 3.99,
+    "q3": 3.99,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3.99,
+    "hd15iqr": 3.99,
+    "ops": 0.2506265664160401,
+    "total": 3.99,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "inv, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=inv, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::inv, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=inv, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "inv, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "inv, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 7019; uninterrupted 12.55 s; notice after 0.22 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.25,
+    "max": 0.25,
+    "mean": 0.25,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.25,
+    "iqr": 0.0,
+    "q1": 0.25,
+    "q3": 0.25,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.25,
+    "hd15iqr": 0.25,
+    "ops": 4.0,
+    "total": 0.25,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "inv, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=inv, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::inv, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=inv, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "inv, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "inv, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 12000; uninterrupted 9.91 s; notice after 0.08 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.15,
+    "max": 0.15,
+    "mean": 0.15,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.15,
+    "iqr": 0.0,
+    "q1": 0.15,
+    "q3": 0.15,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.15,
+    "hd15iqr": 0.15,
+    "ops": 6.666666666666667,
+    "total": 0.15,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "det, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=det, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::det, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=det, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "det, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "det, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 10000; uninterrupted 10.62 s; notice after 0.43 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.48,
+    "max": 0.48,
+    "mean": 0.48,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.48,
+    "iqr": 0.0,
+    "q1": 0.48,
+    "q3": 0.48,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.48,
+    "hd15iqr": 0.48,
+    "ops": 2.0833333333333335,
+    "total": 0.48,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "det, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=det, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::det, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=det, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "det, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "det, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 14000; uninterrupted 5.52 s; notice after 0.06 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.16,
+    "max": 0.16,
+    "mean": 0.16,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.16,
+    "iqr": 0.0,
+    "q1": 0.16,
+    "q3": 0.16,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.16,
+    "hd15iqr": 0.16,
+    "ops": 6.25,
+    "total": 0.16,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "cholesky, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=cholesky, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::cholesky, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=cholesky, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "cholesky, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "cholesky, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 12000; uninterrupted 9.07 s; notice after 0.14 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.16,
+    "max": 0.16,
+    "mean": 0.16,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.16,
+    "iqr": 0.0,
+    "q1": 0.16,
+    "q3": 0.16,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.16,
+    "hd15iqr": 0.16,
+    "ops": 6.25,
+    "total": 0.16,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "cholesky, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=cholesky, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::cholesky, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=cholesky, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "cholesky, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "cholesky, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 16000; uninterrupted 3.88 s; notice after 0.16 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.2,
+    "max": 0.2,
+    "mean": 0.2,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.2,
+    "iqr": 0.0,
+    "q1": 0.2,
+    "q3": 0.2,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.2,
+    "hd15iqr": 0.2,
+    "ops": 5.0,
+    "total": 0.2,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "expm, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=expm, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::expm, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=expm, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "expm, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "expm, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 3200; uninterrupted 11.45 s; notice after 0.01 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.87,
+    "max": 0.87,
+    "mean": 0.87,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.87,
+    "iqr": 0.0,
+    "q1": 0.87,
+    "q3": 0.87,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.87,
+    "hd15iqr": 0.87,
+    "ops": 1.1494252873563218,
+    "total": 0.87,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "expm, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=expm, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::expm, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=expm, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "expm, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "expm, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 6000; uninterrupted 13.01 s; notice after 0.11 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.21,
+    "max": 0.21,
+    "mean": 0.21,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.21,
+    "iqr": 0.0,
+    "q1": 0.21,
+    "q3": 0.21,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.21,
+    "hd15iqr": 0.21,
+    "ops": 4.761904761904762,
+    "total": 0.21,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "cumsum, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=cumsum, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::cumsum, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=cumsum, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "cumsum, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "cumsum, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 20000; uninterrupted 1.13 s; notice after 0.1 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.21,
+    "max": 0.21,
+    "mean": 0.21,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.21,
+    "iqr": 0.0,
+    "q1": 0.21,
+    "q3": 0.21,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.21,
+    "hd15iqr": 0.21,
+    "ops": 4.761904761904762,
+    "total": 0.21,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "cumsum, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=cumsum, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::cumsum, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=cumsum, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "cumsum, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "cumsum, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 20000; uninterrupted 0.74 s; notice after 0.06 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.23,
+    "max": 0.23,
+    "mean": 0.23,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.23,
+    "iqr": 0.0,
+    "q1": 0.23,
+    "q3": 0.23,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.23,
+    "hd15iqr": 0.23,
+    "ops": 4.3478260869565215,
+    "total": 0.23,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "sin, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=sin, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::sin, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=sin, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "sin, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "sin, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 20000; uninterrupted 2.72 s; notice after 0.07 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.11,
+    "max": 0.11,
+    "mean": 0.11,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.11,
+    "iqr": 0.0,
+    "q1": 0.11,
+    "q3": 0.11,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.11,
+    "hd15iqr": 0.11,
+    "ops": 9.090909090909092,
+    "total": 0.11,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "sin, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=sin, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::sin, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=sin, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "sin, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "sin, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 20000; uninterrupted 0.39 s; notice after None s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.11,
+    "max": 0.11,
+    "mean": 0.11,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.11,
+    "iqr": 0.0,
+    "q1": 0.11,
+    "q3": 0.11,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.11,
+    "hd15iqr": 0.11,
+    "ops": 9.090909090909092,
+    "total": 0.11,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "add, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=add, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::add, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=add, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "add, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "add, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 20000; uninterrupted 0.88 s; notice after 0.01 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.04,
+    "max": 0.04,
+    "mean": 0.04,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.04,
+    "iqr": 0.0,
+    "q1": 0.04,
+    "q3": 0.04,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.04,
+    "hd15iqr": 0.04,
+    "ops": 25.0,
+    "total": 0.04,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "add, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=add, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::add, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=add, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "add, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "add, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 20000; uninterrupted 0.54 s; notice after None s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.01,
+    "max": 0.01,
+    "mean": 0.01,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.01,
+    "iqr": 0.0,
+    "q1": 0.01,
+    "q3": 0.01,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.01,
+    "hd15iqr": 0.01,
+    "ops": 100.0,
+    "total": 0.01,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "norm, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=norm, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::norm, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=norm, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "norm, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "norm, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 20000; uninterrupted 6.28 s; notice after 0.06 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.06,
+    "max": 0.06,
+    "mean": 0.06,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.06,
+    "iqr": 0.0,
+    "q1": 0.06,
+    "q3": 0.06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.06,
+    "hd15iqr": 0.06,
+    "ops": 16.666666666666668,
+    "total": 0.06,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "norm, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=norm, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::norm, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=norm, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "norm, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "norm, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 20000; uninterrupted 0.58 s; notice after 0.03 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.04,
+    "max": 0.04,
+    "mean": 0.04,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.04,
+    "iqr": 0.0,
+    "q1": 0.04,
+    "q3": 0.04,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.04,
+    "hd15iqr": 0.04,
+    "ops": 25.0,
+    "total": 0.04,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "gather, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=gather, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::gather, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=gather, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "gather, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "gather, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 18000; uninterrupted 1.85 s; notice after 0.1 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.2,
+    "max": 0.2,
+    "mean": 0.2,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.2,
+    "iqr": 0.0,
+    "q1": 0.2,
+    "q3": 0.2,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.2,
+    "hd15iqr": 0.2,
+    "ops": 5.0,
+    "total": 0.2,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "gather, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=gather, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::gather, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=gather, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "gather, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "gather, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 18000; uninterrupted 0.89 s; notice after None s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.05,
+    "max": 0.05,
+    "mean": 0.05,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.05,
+    "iqr": 0.0,
+    "q1": 0.05,
+    "q3": 0.05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.05,
+    "hd15iqr": 0.05,
+    "ops": 20.0,
+    "total": 0.05,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "transpose, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=transpose, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::transpose, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=transpose, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "transpose, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "transpose, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 20000; uninterrupted 1.31 s; notice after 0.07 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.15,
+    "max": 0.15,
+    "mean": 0.15,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.15,
+    "iqr": 0.0,
+    "q1": 0.15,
+    "q3": 0.15,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.15,
+    "hd15iqr": 0.15,
+    "ops": 6.666666666666667,
+    "total": 0.15,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "transpose, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=transpose, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::transpose, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=transpose, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "transpose, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "transpose, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 20000; uninterrupted 0.59 s; notice after None s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.23,
+    "max": 0.23,
+    "mean": 0.23,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.23,
+    "iqr": 0.0,
+    "q1": 0.23,
+    "q3": 0.23,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.23,
+    "hd15iqr": 0.23,
+    "ops": 4.3478260869565215,
+    "total": 0.23,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "nonzero, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=nonzero, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::nonzero, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=nonzero, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "nonzero, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "nonzero, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 16000; uninterrupted 0.98 s; notice after 0.06 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.11,
+    "max": 0.11,
+    "mean": 0.11,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.11,
+    "iqr": 0.0,
+    "q1": 0.11,
+    "q3": 0.11,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.11,
+    "hd15iqr": 0.11,
+    "ops": 9.090909090909092,
+    "total": 0.11,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "nonzero, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=nonzero, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::nonzero, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=nonzero, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "nonzero, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "nonzero, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 16000; uninterrupted 0.43 s; notice after None s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.09,
+    "max": 0.09,
+    "mean": 0.09,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.09,
+    "iqr": 0.0,
+    "q1": 0.09,
+    "q3": 0.09,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.09,
+    "hd15iqr": 0.09,
+    "ops": 11.11111111111111,
+    "total": 0.09,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "kron, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=kron, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::kron, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=kron, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "kron, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "kron, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 160; uninterrupted 0.82 s; notice after 0.01 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.08,
+    "max": 0.08,
+    "mean": 0.08,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.08,
+    "iqr": 0.0,
+    "q1": 0.08,
+    "q3": 0.08,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.08,
+    "hd15iqr": 0.08,
+    "ops": 12.5,
+    "total": 0.08,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "kron, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=kron, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::kron, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=kron, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "kron, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "kron, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 160; uninterrupted 0.42 s; notice after None s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.11,
+    "max": 0.11,
+    "mean": 0.11,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.11,
+    "iqr": 0.0,
+    "q1": 0.11,
+    "q3": 0.11,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.11,
+    "hd15iqr": 0.11,
+    "ops": 9.090909090909092,
+    "total": 0.11,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "links, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=links, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::links, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=links, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "links, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "links, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 90000; uninterrupted 3.25 s; notice after 0.02 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.02,
+    "max": 0.02,
+    "mean": 0.02,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.02,
+    "iqr": 0.0,
+    "q1": 0.02,
+    "q3": 0.02,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.02,
+    "hd15iqr": 0.02,
+    "ops": 50.0,
+    "total": 0.02,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "save, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=save, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::save, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=save, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "save, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "save, 1 thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 20000; uninterrupted 1.26 s; notice after 0.01 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.11,
+    "max": 0.11,
+    "mean": 0.11,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.11,
+    "iqr": 0.0,
+    "q1": 0.11,
+    "q3": 0.11,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.11,
+    "hd15iqr": 0.11,
+    "ops": 9.090909090909092,
+    "total": 0.11,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "ctrl_c_pc",
+   "name": "save, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=save, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "fullname": "ctrl_c_pc::ctrl_c_pc::save, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop[op=save, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop]",
+   "params": {
+    "op": "save, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop"
+   },
+   "param": "save, all thread(s), call of about 8 s: seconds from Ctrl-C to the stop",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": "n 20000; uninterrupted 1.43 s; notice after 0.06 s; stopped"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.16,
+    "max": 0.16,
+    "mean": 0.16,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.16,
+    "iqr": 0.0,
+    "q1": 0.16,
+    "q3": 0.16,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.16,
+    "hd15iqr": 0.16,
+    "ops": 6.25,
+    "total": 0.16,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-31T11:44:19.817194+00:00",
+ "version": "5.1.0",
+ "suite": "ctrl_c_pc",
+ "argv": [
+  "d31"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "pr1143-d870926c, MSVC 19.51",
+  "pycauset": "C:\\scratch\\pr1143_d870926c",
+  "script": "tests/engine/test_ctrl_c.py",
+  "sample": "median of one process",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.155
+}
