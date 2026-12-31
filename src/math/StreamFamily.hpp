@@ -1301,11 +1301,58 @@ bool side_by_side(const Step& step, const std::array<const MatrixBase*, N>& in, 
     return true;
 }
 
+// The result of one value before it is stored: a bool, the compute type C narrowed to a small integer, C's real type
+// narrowed to half precision, else the stored type itself.
+template <typename C, typename Out>
+using value_t = std::conditional_t<std::is_same_v<Out, bool>, bool,
+                std::conditional_t<std::is_same_v<Out, float16_t>, typename rules::real_of<C>::type,
+                std::conditional_t<std::is_integral_v<Out> && std::is_integral_v<C>, C, Out>>>;
+
+// Any step without a running value of one pair of types and options, its loops behind pointers, called once a span. The
+// walk (elements_of) is compiled for these alone, once, in StreamWalks*.cpp: a functor compiles its span loops only.
+template <typename C, typename Out, size_t N, bool kM, bool kO, bool kI>
+struct AnyStep {
+    using Value = C;
+    using Result = Out;
+    using V = value_t<C, Out>;
+    static constexpr bool kMeasured = kM, kOnlyRead = kO, kSame = kI, kScaled = N == 1 && rules::Rules<C>::scaled_reads;
+    const void* step;
+    V (*value_of)(const void*, const std::array<C, N>&);
+    Out (*one_of)(const void*, const std::array<C, N>&);
+    void (*span_of)(const void*, const Args<C, N>&, uint64_t, Out*);
+    void (*bits_of)(const void*, const Args<C, N>&, uint64_t, uint64_t*, uint64_t);  // (a bool result's)
+    V value(const std::array<C, N>& v) const { return value_of(step, v); }
+    Out one(const std::array<C, N>& v) const { return one_of(step, v); }
+    void span(const Args<C, N>& x, uint64_t len, Out* o) const { span_of(step, x, len, o); }
+    void bits(const Args<C, N>& x, uint64_t len, uint64_t* w, uint64_t b) const { bits_of(step, x, len, w, b); }
+};
+
 // The entry of a step without a running value: into `out`, a result the caller created (dense, an upper triangle, the
 // symmetric family, a diagonal or an identity) of element type Step::Result. The call's plan is the caller's.
 // `zeroed`: its storage is zeros (zeros_beside_diagonal).
 template <typename Step, size_t N>
+void elements_of(const Step& step, const std::array<const MatrixBase*, N>& in, MatrixBase& out, bool zeroed);
+
+template <typename Step, size_t N>
 void elements(const Step& step, const std::array<const MatrixBase*, N>& in, MatrixBase& out, bool zeroed = false) {
+    using C = typename Step::Value;
+    using Out = typename Step::Result;
+    using Any = AnyStep<C, Out, N, Step::kMeasured, Step::kOnlyRead, Step::kSame>;
+    static_assert(Step::kScaled == Any::kScaled);
+    static_assert(std::is_same_v<decltype(step.value(std::declval<const std::array<C, N>&>())), typename Any::V>);
+    Any any{&step, [](const void* s, const std::array<C, N>& v) { return static_cast<const Step*>(s)->value(v); },
+            [](const void* s, const std::array<C, N>& v) { return static_cast<const Step*>(s)->one(v); },
+            [](const void* s, const Args<C, N>& x, uint64_t len, Out* o) { static_cast<const Step*>(s)->span(x, len, o); }, nullptr};
+    if constexpr (rules::Rules<Out>::is_bool)
+        any.bits_of = [](const void* s, const Args<C, N>& x, uint64_t len, uint64_t* w, uint64_t b) {
+            static_cast<const Step*>(s)->bits(x, len, w, b);
+        };
+    elements_of(any, in, out, zeroed);
+}
+
+#ifdef PYCAUSET_STREAM_WALKS  // (StreamWalks*.cpp alone: no other unit can compile the walk again)
+template <typename Step, size_t N>
+void elements_of(const Step& step, const std::array<const MatrixBase*, N>& in, MatrixBase& out, bool zeroed) {
     using C = typename Step::Value;
     using Out = typename Step::Result;
     constexpr bool kBool = rules::Rules<Out>::is_bool;
@@ -1584,6 +1631,7 @@ void elements(const Step& step, const std::array<const MatrixBase*, N>& in, Matr
     stored.finish();
     bounds.record(out);
 }
+#endif  // PYCAUSET_STREAM_WALKS
 
 // ---- A functor as a step without a running value (Each), for one operand (the
 // map family) as for two and three (the zip family): the span loops, one a combination of values and constants, and the
