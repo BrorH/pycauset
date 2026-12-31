@@ -170,6 +170,8 @@ def run_cell(c) -> dict:
                 warnings.simplefilter("ignore")
                 m = L.measure(lambda: op.run(x, y), window=R.WINDOW, cap=R.CAP, **stored)
         except MemoryError as e:  # the engine refused a call that fits the disk
+            if str(e).startswith("Export to NumPy: "):  # (NumPy's array is RAM: no file could hold it)
+                return dict(row, outcome="raises", error=str(e)[:160])
             L.breaches()
             return dict(row, outcome="problem", problems=[REFUSED], error=str(e)[:160])
         except Exception as e:  # noqa: BLE001 - a dtype or structure the operation does not take
