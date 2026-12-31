@@ -258,14 +258,7 @@ inline std::shared_ptr<const MatrixBase> as_stored_line(const MatrixBase& a) {
     if (!a.is_transposed() || (a.rows() != 1 && a.cols() != 1) || a.get_structure() != Structure::DENSE || a.is_subview() ||
         a.get_data_type() == DataType::BIT)
         return nullptr;
-    std::shared_ptr<MatrixBase> line;
-    visit_matrix(a, [&](const auto& typed) {
-        using T = element_t<decltype(typed)>;
-        if constexpr (std::is_same_v<std::decay_t<decltype(typed)>, DenseMatrix<T>> && !std::is_same_v<T, bool>)
-            line = std::make_shared<DenseMatrix<T>>(a.rows(), a.cols(), a.shared_mapper());
-    });
-    if (line) line->set_scalar(a.get_scalar()), line->set_conjugated(a.is_conjugated());
-    return line;
+    return a.line_clone();
 }
 
 // The reader. Built once per operand per call (one class dispatch); segment() is then a call
