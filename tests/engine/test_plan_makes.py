@@ -149,7 +149,7 @@ def _past_memory_cases():
 
 
 def _product_cases():
-    """Every way a product makes storage: its result, an operand's copy, digits and their 128-bit sums, bits by columns."""
+    """Every way a product makes storage: its result, an operand's copy, digits, 128-bit sums, bits by columns."""
     n = 1301
     rng = np.random.default_rng(6)
     d = rng.random((n, n))
@@ -161,7 +161,8 @@ def _product_cases():
     h = rng.integers(0, 8, (n, n)).astype("float16")
     v = rng.random(n)
     g = rng.integers(0, 5, n)
-    D, E, I, B, C, S, H, V, G = (pc.matrix(d), pc.matrix(e), pc.matrix(i), pc.matrix(b), pc.causal_matrix(c), pc.symmetric(s),
+    D, E, I, B, C, S, H, V, G = (pc.matrix(d), pc.matrix(e), pc.matrix(i), pc.matrix(b), pc.causal_matrix(c),
+                                 pc.symmetric(s),
                                  pc.matrix(h), pc.vector(v), pc.vector(g))
     T = pc.triu(D)
     # 1301^2 of 2^25-sized values: exact in Python's integers through two halves.
@@ -197,7 +198,8 @@ def test_a_product_declares_what_it_makes(mib):
     if mib is not None:
         del cases["triangles"]  # (its three dense blocks are working memory: refused where they do not fit)
         if os.environ.get("PYCAUSET_LAZY") == "0":
-            del cases["power"]  # (eager, its powers go to files past the shared writer, before this test too: the bug list, 31 December)
+            # Eager, its powers go to files past the shared writer, before this test too (the bug list, 31 December).
+            del cases["power"]
     for call, (fn, want) in cases.items():
         if mib is not None:
             pc.set_memory_limit(mib << 20)
@@ -205,7 +207,8 @@ def test_a_product_declares_what_it_makes(mib):
             got = pc.materialize(fn()) if call != "trace" else fn()
         finally:
             pc.set_memory_limit(limit)
-        np.testing.assert_allclose(np.asarray(got), want, rtol=1e-3 if call == "half precision" else 1e-10, err_msg=call)
+        rtol = 1e-3 if call == "half precision" else 1e-10
+        np.testing.assert_allclose(np.asarray(got), want, rtol=rtol, err_msg=call)
 
 
 @pytest.mark.parametrize("right", ["another", "itself", "its transpose"])
