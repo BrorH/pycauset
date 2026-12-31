@@ -188,7 +188,7 @@ TEST(MemoryBudget, ClaimsAreCountedWhileTheyLive) {
     namespace b = pycauset::core::budget;
     const uint64_t before = b::claimed();
     {
-        const b::Claim c(0, uint64_t{1} << 20, "test");
+        const b::Claim c(0, uint64_t{1} << 20);
         EXPECT_LE(c.bytes(), uint64_t{1} << 20);
         EXPECT_EQ(b::claimed(), before + c.bytes());
     }
@@ -198,7 +198,7 @@ TEST(MemoryBudget, ClaimsAreCountedWhileTheyLive) {
 TEST(MemoryBudget, AClaimAboveTheRoomRefuses) {
     namespace b = pycauset::core::budget;
     const uint64_t impossible = MemoryGovernor::instance().get_total_system_ram() + (uint64_t{1} << 40);
-    EXPECT_THROW(b::Claim(impossible, impossible, "test"), pycauset::storage_error);
+    EXPECT_THROW(b::Claim(impossible, impossible), pycauset::storage_error);
     EXPECT_FALSE(b::fits(impossible));
     EXPECT_FALSE(b::fits(impossible, b::Margin::half));
     EXPECT_TRUE(b::fits(1024, b::Margin::half));
@@ -215,7 +215,7 @@ TEST(MemoryBudget, PlacementSeesTheClaims) {
     if (room < (uint64_t{64} << 20)) GTEST_SKIP() << "too little free memory";
     const uint64_t probe = room / 4;
     ASSERT_TRUE(b::place_in_ram(probe));
-    const b::Claim c(room - probe / 2, room - probe / 2, "test");  // leaves less than probe
+    const b::Claim c(room - probe / 2, room - probe / 2);  // leaves less than probe
     EXPECT_FALSE(b::place_in_ram(probe));
 }
 
@@ -236,7 +236,7 @@ TEST(MemoryBudget, AClaimsTakenBuffersAreCountedOnce) {
     std::this_thread::sleep_for(std::chrono::milliseconds(60));  // a fresh reading of the process
     b::set_limit(g.read_pressure().process_private + 512 * mb);
     {
-        const b::Claim c(bytes, bytes, "test");
+        const b::Claim c(bytes, bytes);
         const uint64_t claimed_room = b::room();
         const pycauset::core::PoolScratch<char> block(bytes);  // (a kernel's buffer from the pool)
         std::memset(block.get(), 1, bytes);  // resident: in the private memory now
@@ -259,11 +259,11 @@ TEST(MemoryBudget, AClaimForTheRangeIsNotCountedAgainstKeepingIt) {
     g.set_available_override(g.get_safety_margin() + want + 32 * mb);  // room for part of the range
     uint64_t other = 0, own = 0;
     {
-        const b::Claim c(want, want, "test");
+        const b::Claim c(want, want);
         other = b::keep_resident(range.get(), bytes, 0);
     }
     {
-        const b::Claim c(want, want, "test", b::Pages{range.get(), bytes});
+        const b::Claim c(want, want, b::Pages{range.get(), bytes});
         own = b::keep_resident(range.get(), bytes, 0);
     }
     g.set_available_override(0);

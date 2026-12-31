@@ -173,7 +173,7 @@ std::unique_ptr<MatrixBase> binary_function(const MatrixBase& a, const MatrixBas
     const FnInfo& fi = info(f);
     const DataType da = a.get_data_type(), db = b.get_data_type();
     DataType r = result_dtype(fi, da, db);
-    (void)zip::broadcast_shape(a, b, fi.name);
+    if (const std::string bad = zip::broadcast_error(a, b); !bad.empty()) throw std::invalid_argument(fi.name + bad);
     if (fi.rule == Rule::Logical)
         return as_bits(a, b, f == BinaryFn::LogicalAnd ? BitwiseOp::And : f == BinaryFn::LogicalOr ? BitwiseOp::Or : BitwiseOp::Xor);
     if (r == DataType::BIT)  // (Extremum of two bools)
@@ -198,7 +198,7 @@ std::unique_ptr<MatrixBase> binary_function(const MatrixBase& a, const MatrixBas
     if (zip::runs_transposed(a, b, alg.absorbs)) return binary_function(*a.transpose(), *b.transpose(), f)->transpose();
     const auto rs = zip::result_class(alg, a, b, r, [f](const MatrixBase& x, const MatrixBase& y) { return binary_function(x, y, f); });
     const DataType compute = promotion::compute_dtype_for(r, r, promotion::Compute::Arithmetic);
-    return zip::run(fi.name, a, b, r, rs, [&](const MatrixBase& x, const MatrixBase& y, MatrixBase& out) {
+    return zip::run(a, b, r, rs, [&](const MatrixBase& x, const MatrixBase& y, MatrixBase& out) {
         fi.kernel(f, x, y, out, compute);
     });
 }

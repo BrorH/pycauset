@@ -105,8 +105,8 @@ struct Route {
 struct Cost;
 
 // A part of a composed cost (an inverse: the factor, then the solve): the part's own cost (an
-// entry's, whose plan is made inside the call as a nested plan and takes this part's decision
-// instead of deciding again) and, for each of the part's storages (its index order), the composed
+// entry's, whose plan is made inside the call as a nested plan, handed this part's decision
+// (Plan::part) instead of deciding again) and, for each of the part's storages (its index order), the composed
 // cost's storage it is (-1: the part's own, kept in the part's working memory). Parts run one after
 // the other and share the claim; storages they share are placed once for the call.
 struct Part {
@@ -115,7 +115,9 @@ struct Part {
 };
 
 struct Cost {
-    const char* op = "";      // the operation, in a refusal and the trace (the call's own name wins)
+    // The routine's own label, written by the function that states its cost: printed in the trace,
+    // never compared (a refusal names the call: operation_name; the label only outside every call).
+    const char* label = "";
     uint64_t result_bytes = 0;
     Route routes[4];
     int n_routes = 1;
@@ -162,7 +164,7 @@ struct Decision {
         double read = 0, write = 0;  // predicted device bytes
     };
     struct PartPick {
-        const char* op = "";
+        const char* label = "";  // Cost::label
         int route = 0;
         const char* route_name = "";
         uint64_t work = 0;
@@ -185,12 +187,28 @@ class Plan {
 public:
     struct State;
     Plan();  // no plan (to be assigned one)
-    PYCAUSET_DOOR(plan) explicit Plan(const Cost& cost);
+    // A part of a composed plan (Cost::parts), handed to the routine that runs it: a plan made with it
+    // takes that part's route and work and decides nothing. Empty: a plan of its own.
+    class Handed {
+    public:
+        Handed() : Handed(nullptr, 0) {}
+
+    private:
+        friend class Plan;
+        Handed(State* of, size_t part) : of_(of), part_(part) {}
+        State* of_;
+        size_t part_;
+    };
+    PYCAUSET_DOOR(plan) explicit Plan(const Cost& cost, Handed handed = {});
+    // Part `i` of this composed plan (empty when it is itself nested in another call's plan: the
+    // parts then decide in what that call leaves). It must not outlive this plan.
+    Handed part(size_t i) const;
     Plan(Plan&&) noexcept;
     Plan& operator=(Plan&&) noexcept;
     ~Plan();
 
     const Route& route() const;
+    int route_index() const;  // its index in the cost (Cost::routes); 0 with no plan
     uint64_t claimed() const;  // the working memory this plan holds
     uint64_t floor() const;    // of it, granted past the room (a step's min: step())
     // The working memory the route may use: its claim, or, a nested plan whose caller's claim covers
@@ -252,13 +270,13 @@ public:
     // The same for a call that reads `bytes` of `storage` (a view's window of a larger file: the
     // window is what must stay in memory, not the file).
     static Residency of(const MemoryMapper& storage, uint64_t bytes);
-    // Refuses (pycauset::storage_error, the budget's one text naming `what` and `hint`) an
+    // Refuses (pycauset::storage_error, the budget's one text with `hint`) an
     // allocation of `bytes` that is not PyCauset's own (an export into NumPy) unless it fits: the
     // trivial plan of a result in RAM that may use half the reserve (budget::Margin::half).
-    static void require_export(const std::string& what, uint64_t bytes, const char* hint);
+    static void require_export(uint64_t bytes, const char* hint);
     // Working memory a step of the call holds beside the plan's own claim (a band's rows past
-    // 64 MB: access::bands): up to `want`, at most half the room now, claimed (a budget::Claim
-    // named `op`: the write-behind, the derived cache and placements see it) and taken off the
+    // 64 MB: access::bands): up to `want`, at most half the room now, claimed (a budget::Claim:
+    // the write-behind, the derived cache and placements see it) and taken off the
     // room the governing plan's Resident records still have (E4 sites 34-35: it was claimed
     // outside the plan, and a gather's dropped at once). A plan of that claim alone, held for the
     // step (never governing). `min` is granted past the room if need be, within half of
@@ -267,7 +285,8 @@ public:
     // claimed() and the Resident records see it; below it the step would read its operand several
     // times over: catalog 487); more than `min` only when more than `useful` fits. claimed() 0 when
     // neither is granted.
-    PYCAUSET_DOOR(step) static Plan step(const char* op, uint64_t min, uint64_t useful, uint64_t want);
+    // `label` says what the step holds, for whoever reads the call: nothing reads or prints it.
+    PYCAUSET_DOOR(step) static Plan step(const char* label, uint64_t min, uint64_t useful, uint64_t want);
     // Working memory of `bytes` drawn from the governing plan's claim for its route's work (the
     // route declared it: the panel product's two panels), held while the token lives and given back
     // when it goes; null where the claim's work part does not cover it (or no plan governs), so the
@@ -281,7 +300,7 @@ public:
     // over as the threads that run parts at once (20 on the PC), which no fixed slack covers. Every
     // family's parallel loop whose parts take PoolScratch claims it here. The trivial plan under
     // budget::kSmallBytes, as entry_plan's: a loop of a few microseconds reads no memory figure.
-    PYCAUSET_DOOR(step) static Plan loop(const char* op, uint64_t parts, uint64_t per_part, uint64_t shared = 0);
+    PYCAUSET_DOOR(step) static Plan loop(uint64_t parts, uint64_t per_part, uint64_t shared = 0);
     // Whether storage of `bytes` built only to make the passes that follow faster (bits built from
     // points, from a closure's pairs) is built: when it takes at most half the room, the rest left
     // to the work itself. One rule for every planner that builds such storage (order/RelationMatrix).
@@ -366,6 +385,9 @@ public:
     };
 
 private:
+    // The name in a call's refusals, trace and records: its own (inv runs solve's entry: "inverse"),
+    // the cost's label outside every call.
+    static const char* name_of(const Cost& cost);
     std::unique_ptr<State> s_;
 };
 

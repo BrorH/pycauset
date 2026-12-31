@@ -47,6 +47,16 @@ struct Times {
     }
 };
 
+const char* name_of(ScanOp op) {
+    switch (op) {
+        case ScanOp::Sum: return "cumsum";
+        case ScanOp::Prod: return "cumprod";
+        case ScanOp::NanSum: return "nancumsum";
+        case ScanOp::NanProd: return "nancumprod";
+    }
+    return "scan";
+}
+
 // r + x or r * x along a line, every prefix kept: a step of the once-through loop. F is Plus / Times:
 //     R first(R x) const;                // the running value after a line's first element
 //     bool operator()(R& r, R x) const;  // r <- r op x; false where an integer result does not fit R
@@ -61,11 +71,11 @@ struct Prefixes {
         bool started = false;
     };
     F f;
-    const char* name;  // (for the error)
+    ScanOp op;  // (for the error)
     DataType dt;
 
     [[noreturn]] void overflow() const {
-        throw std::overflow_error(std::string(name) + ": a running value does not fit " + dtype_name(dt) +
+        throw std::overflow_error(std::string(name_of(op)) + ": a running value does not fit " + dtype_name(dt) +
                                   " (PyCauset does not wrap; NumPy would)");
     }
     static PYCAUSET_SCALAR_INLINE bool same_bits(const R& a, const R& b) { return std::memcmp(&a, &b, sizeof(R)) == 0; }
@@ -135,7 +145,7 @@ std::unique_ptr<MatrixBase> prefixes(const MatrixBase& a, stream::Lines lines, c
     // its size: with PR 632 that estimate also decides a disk refusal).
     const stream::ResultClass c = stream::result_class(step, a, lines);
     const MatrixBase* const in[] = {&a};
-    const core::Plan plan = entry_plan(step.name, in, result_bytes_of(a.rows(), a.cols(), step.dt, c.structure), true,
+    const core::Plan plan = entry_plan(in, result_bytes_of(a.rows(), a.cols(), step.dt, c.structure), true,
                                        stream::walk_bytes(a), Work::wanted);
     auto out = stream::run(step, a, lines, step.dt, c);
     pattern::count_loop(*out, work::Route::scan);
@@ -145,11 +155,11 @@ std::unique_ptr<MatrixBase> prefixes(const MatrixBase& a, stream::Lines lines, c
 
 // (A function, not a lambda in scan's: MSVC takes an outer generic lambda's type alias from another instantiation.)
 template <typename R, typename F, typename... Outs>
-std::unique_ptr<MatrixBase> stored_in(const MatrixBase& a, stream::Lines lines, DataType result, const F& f, const char* name,
+std::unique_ptr<MatrixBase> stored_in(const MatrixBase& a, stream::Lines lines, DataType result, const F& f, ScanOp op,
                                       std::tuple<Outs...>*) {
     std::unique_ptr<MatrixBase> out;
     visit_dtype_in<Outs...>(result, [&](auto tag) {
-        out = prefixes(a, lines, Prefixes<R, typename decltype(tag)::type, F>{f, name, result});
+        out = prefixes(a, lines, Prefixes<R, typename decltype(tag)::type, F>{f, op, result});
     });
     return out;
 }
@@ -160,34 +170,24 @@ std::unique_ptr<MatrixBase> stored_in(const MatrixBase& a, stream::Lines lines, 
 // as its rows, the result transposed.
 template <typename F>
 std::unique_ptr<MatrixBase> scan(const MatrixBase& a, stream::Lines lines, DataType compute, DataType result, const F& f,
-                                 const char* name) {
+                                 ScanOp op) {
     using stream::Lines;
     if (lines != Lines::One) {
         const Structure s = a.get_structure();
         if (a.is_transposed() && (s == Structure::DENSE || s == Structure::TRIANGULAR))
-            return scan(*a.transpose(), lines == Lines::Rows ? Lines::Columns : Lines::Rows, compute, result, f, name)->transpose();
+            return scan(*a.transpose(), lines == Lines::Rows ? Lines::Columns : Lines::Rows, compute, result, f, op)->transpose();
         const bool own_transpose = !a.is_subview() && a.rows() == a.cols() &&
                                    (s == Structure::SYMMETRIC || is_diagonal_family(s));
-        if (lines == Lines::Columns && own_transpose) return scan(a, Lines::Rows, compute, result, f, name)->transpose();
+        if (lines == Lines::Columns && own_transpose) return scan(a, Lines::Rows, compute, result, f, op)->transpose();
     }
     std::unique_ptr<MatrixBase> out;
     visit_dtype(compute, [&](auto ct) {
         using R = typename decltype(ct)::type;
         if constexpr (values::is_compute_v<R>)
-            out = stored_in<R>(a, lines, result, f, name, static_cast<stored_as<R, promotion::Compute::Running>*>(nullptr));
+            out = stored_in<R>(a, lines, result, f, op, static_cast<stored_as<R, promotion::Compute::Running>*>(nullptr));
     });
-    if (!out) throw std::logic_error(std::string(name) + ": no loop runs in " + dtype_name(compute) + " into " + dtype_name(result));
+    if (!out) throw std::logic_error(std::string(name_of(op)) + ": no loop runs in " + dtype_name(compute) + " into " + dtype_name(result));
     return out;
-}
-
-const char* name_of(ScanOp op) {
-    switch (op) {
-        case ScanOp::Sum: return "cumsum";
-        case ScanOp::Prod: return "cumprod";
-        case ScanOp::NanSum: return "nancumsum";
-        case ScanOp::NanProd: return "nancumprod";
-    }
-    return "scan";
 }
 
 }  // namespace
@@ -205,10 +205,10 @@ std::unique_ptr<MatrixBase> accumulate(const MatrixBase& m, ScanOp op, int axis,
     const DataType compute = promotion::compute_dtype_for(result, m.get_data_type(), promotion::Compute::Running);
     const stream::Lines lines = axis == -1 ? stream::Lines::One : axis == 1 ? stream::Lines::Rows : stream::Lines::Columns;
     switch (op) {
-        case ScanOp::Sum: return scan(m, lines, compute, result, Plus<false>{}, name);
-        case ScanOp::Prod: return scan(m, lines, compute, result, Times<false>{}, name);
-        case ScanOp::NanSum: return scan(m, lines, compute, result, Plus<true>{}, name);
-        case ScanOp::NanProd: return scan(m, lines, compute, result, Times<true>{}, name);
+        case ScanOp::Sum: return scan(m, lines, compute, result, Plus<false>{}, op);
+        case ScanOp::Prod: return scan(m, lines, compute, result, Times<false>{}, op);
+        case ScanOp::NanSum: return scan(m, lines, compute, result, Plus<true>{}, op);
+        case ScanOp::NanProd: return scan(m, lines, compute, result, Times<true>{}, op);
     }
     throw std::invalid_argument("scan: unknown operation");
 }

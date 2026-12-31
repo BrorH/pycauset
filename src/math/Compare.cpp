@@ -83,7 +83,7 @@ static std::unique_ptr<MatrixBase> compare_pair(const MatrixBase& a, const Matri
             // With s on the left: s < u, s <= u and s != u hold where s < 0; s > u, s >= u, s == u fail.
             const CompareOp sop = a_unsigned ? mirrored(op) : op;
             const bool holds = sop == CompareOp::Lt || sop == CompareOp::Le || sop == CompareOp::Ne;
-            const auto as_u = zip::run("compare", a, b, promotion::kTruth, {},
+            const auto as_u = zip::run(a, b, promotion::kTruth, {},
                                        [op, wide = a_unsigned ? da : db](const MatrixBase& x, const MatrixBase& y, MatrixBase& out) {
                                            detail::zip_compare(op, x, y, out, wide);
                                        });
@@ -91,7 +91,7 @@ static std::unique_ptr<MatrixBase> compare_pair(const MatrixBase& a, const Matri
             return bitwise(*as_u, *sign, holds ? BitwiseOp::Or : BitwiseOp::And);
         }
     }
-    return zip::run("compare", a, b, promotion::kTruth, rs,
+    return zip::run(a, b, promotion::kTruth, rs,
                     [op, compute](const MatrixBase& x, const MatrixBase& y, MatrixBase& out) {
                         detail::zip_compare(op, x, y, out, compute);
                     });
@@ -103,7 +103,7 @@ std::unique_ptr<MatrixBase> compare(const MatrixBase& a, const MatrixBase& b, Co
     // operand on the left is swapped to the right, so the scalar kernels have it on one side only.
     const bool sa = a.rows() == 1 && a.cols() == 1, sb = b.rows() == 1 && b.cols() == 1;
     if (sa && !sb) return compare(b, a, mirrored(op));
-    (void)zip::broadcast_shape(a, b, "compare");
+    if (const std::string bad = zip::broadcast_error(a, b); !bad.empty()) throw std::invalid_argument("compare" + bad);
     // The orientation rule (ZipEntry.hpp), before the storage tier's conversion, which would
     // write a transposed operand out in its read order (uint8 M.T != 0 13.7 ms at n = 2000, M != 0 1.1).
     if (zip::runs_transposed(a, b, false)) return compare(*a.transpose(), *b.transpose(), op)->transpose();

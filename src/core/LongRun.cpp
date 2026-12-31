@@ -193,7 +193,7 @@ OperationName::~OperationName() {
     if (!previous_)
         if (const OperationEndHook hook = g_operation_end.load(std::memory_order_acquire)) hook();
 }
-const char* operation_name() { return t_name; }
+const char* operation_name(NameKey) { return t_name; }
 
 OperationPhase::OperationPhase(const char* phase) noexcept {
     if (OpState* op = t_op) {

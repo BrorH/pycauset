@@ -38,7 +38,7 @@ template <typename Step>
 std::unique_ptr<MatrixBase> made(const MatrixBase& a, Structure st, bool has_diagonal, DataType out_dt, const Step& step) {
     const uint64_t rows = a.rows(), n = a.cols();
     const std::array<const MatrixBase*, 1> in{&a};
-    const core::Plan plan = entry_plan("map", in, result_bytes_of(rows, n, out_dt, st), true, band_walk_bytes(a), Work::wanted);
+    const core::Plan plan = entry_plan(in, result_bytes_of(rows, n, out_dt, st), true, band_walk_bytes(a), Work::wanted);
     MatrixOptions opts;
     opts.has_diagonal = st == Structure::TRIANGULAR && has_diagonal;
     const bool zeroed = stream::zeros_beside_diagonal(step, a, st);

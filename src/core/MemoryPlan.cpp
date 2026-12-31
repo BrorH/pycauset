@@ -21,7 +21,6 @@
 #include <cstdlib>
 #include <thread>
 #include <atomic>
-#include <cstring>
 #include <cstdio>
 #include <limits>
 #include <mutex>
@@ -43,6 +42,7 @@ struct Plan::State {
     ScratchTally* step_of = nullptr;
     uint64_t step_bytes = 0;
     Route route;
+    int route_index = 0;
     const char* op = "";
     std::unique_ptr<budget::Claim> claim;
     State* governing_before = nullptr;  // the thread's governing plan before this one (top-level only)
@@ -92,10 +92,8 @@ struct Plan::State {
     };
     std::mutex slots_m;
     std::vector<Slot> slots;
-    // A composed plan's parts: for each, the part's storages as the decision's (Part::map), and the
-    // next part a nested plan may take.
+    // A composed plan's parts: for each, the part's storages as the decision's (Part::map).
     std::vector<std::vector<int>> part_maps;
-    size_t next_part = 0;
     bool is_part = false;      // a nested plan that took its part's decision
     uint64_t part_work = 0;    // (its work)
     const State* parent = nullptr;  // (the governing plan whose decision it took)
@@ -268,11 +266,6 @@ uint64_t sat_add(uint64_t a, uint64_t b) {
 }
 
 using budget::human;
-
-const char* name_of(const Cost& c) {
-    const char* name = operation_name();  // the call's own name (inv runs solve's entry: "inverse")
-    return name ? name : c.op;
-}
 
 // The one rule (E4): RAM storage is Resident; a file is Resident if `bytes` of it fit in the room
 // left, which it then draws down (pages are resident once however often they are read; two
@@ -665,7 +658,7 @@ Decision record_of(const Model& m, const Candidate& c, const Figures& f) {
         const Cost& k = *m.parts[static_cast<size_t>(p)].cost;
         const Route& r = k.routes[c.routes[static_cast<size_t>(p)]];
         Decision::PartPick& pick = d.parts[p];
-        pick.op = k.op;
+        pick.label = k.label;
         pick.route = c.routes[static_cast<size_t>(p)];
         pick.route_name = r.name;
         pick.work = std::min(c.work, std::max(r.work_want, r.work_min));
@@ -716,8 +709,8 @@ std::string Decision::text() const {
     std::string out;
     char buf[200];
     for (int p = 0; p < n_parts; ++p) {
-        std::snprintf(buf, sizeof buf, "%s%s: %s (work %s, passes %.2f)", p ? "; " : "", parts[p].op,
-                      parts[p].route_name, budget::human(double(parts[p].work)).c_str(), parts[p].passes);
+        std::snprintf(buf, sizeof buf, "%s%s%s%s (work %s, passes %.2f)", p ? "; " : "", parts[p].label,
+                      *parts[p].label ? ": " : "", parts[p].route_name, budget::human(double(parts[p].work)).c_str(), parts[p].passes);
         out += buf;
     }
     for (const Storage& s : storages) {
@@ -762,43 +755,51 @@ const Decision& Plan::decision() const {
     return s_->is_part && s_->parent ? s_->parent->decision : s_->decision;
 }
 
-Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
+const char* Plan::name_of(const Cost& cost) {
+    const char* name = operation_name(NameKey());
+    return name ? name : *cost.label ? cost.label : "the call";
+}
+
+Plan::Handed Plan::part(size_t i) const {
+    return s_ && s_->governs && i < s_->part_maps.size() ? Handed(s_.get(), i) : Handed();
+}
+
+Plan::Plan(const Cost& cost, Handed handed) : s_(std::make_unique<State>()) {
     State& s = *s_;
     s.op = name_of(cost);
     State* const outer = t_governing;
-    // A part of the governing plan's composed cost (an inverse's factor, then its solve): takes the
+    // A part handed over by the governing plan (an inverse's factor, then its solve): takes the
     // part's decision (route and work) and claims nothing; the call never re-decides halfway.
-    if (outer && !outer->part_maps.empty() && !cost.n_parts) {
-        for (size_t p = outer->next_part; p < outer->part_maps.size(); ++p) {
-            const Decision::PartPick& pick = outer->decision.parts[p];
-            if (std::strcmp(pick.op, cost.op) != 0 || pick.route >= cost.n_routes) continue;
-            outer->next_part = p + 1;
-            s.is_part = true;
-            s.parent = outer;
-            s.route = cost.routes[pick.route];
-            s.route.passes = pick.passes;
-            s.part_work = pick.work;
-            // (its operands that exist now, the factor an earlier part made: where the decision put them)
-            const std::vector<int>& map = outer->part_maps[p];
-            for (int i = 0; i < cost.n_operands && static_cast<size_t>(i) < map.size(); ++i) {
-                const Operand& o = cost.operand(i);
-                if (!o.storage || o.storage->is_pending() || map[static_cast<size_t>(i)] < 0) continue;
-                const bool kept = outer->decision.storages[static_cast<size_t>(map[static_cast<size_t>(i)])].kept;
-                const std::lock_guard<std::mutex> lock(outer->records_m);
-                bool seen = false;
-                for (const auto& r : outer->records) seen |= r.first == o.storage;
-                if (!seen)
-                    outer->records.push_back(record_entry(
-                        *o.storage, kept || o.storage->is_heap() ? Residency::Resident : Residency::Streamed));
-            }
-            if (debug_trace::logging()) {
-                char line[256];
-                std::snprintf(line, sizeof line, "plan: %s; route %s; claim 0; result %llu; passes %.2f | part %s of the call's plan",
-                              s.op, s.route.name, static_cast<unsigned long long>(cost.result_bytes), s.route.passes, cost.op);
-                debug_trace::log_only(line);
-            }
-            return;
+    if (State* const whole = handed.of_) {
+        const size_t p = handed.part_;
+        const Decision::PartPick& pick = whole->decision.parts[p];
+        if (pick.route >= cost.n_routes) throw std::logic_error("Plan: a part planned with another cost than its own");
+        s.is_part = true;
+        s.parent = whole;
+        s.route = cost.routes[pick.route];
+        s.route_index = pick.route;
+        s.route.passes = pick.passes;
+        s.part_work = pick.work;
+        // (its operands that exist now, the factor an earlier part made: where the decision put them)
+        const std::vector<int>& map = whole->part_maps[p];
+        for (int i = 0; i < cost.n_operands && static_cast<size_t>(i) < map.size(); ++i) {
+            const Operand& o = cost.operand(i);
+            if (!o.storage || o.storage->is_pending() || map[static_cast<size_t>(i)] < 0) continue;
+            const bool kept = whole->decision.storages[static_cast<size_t>(map[static_cast<size_t>(i)])].kept;
+            const std::lock_guard<std::mutex> lock(whole->records_m);
+            bool seen = false;
+            for (const auto& r : whole->records) seen |= r.first == o.storage;
+            if (!seen)
+                whole->records.push_back(record_entry(
+                    *o.storage, kept || o.storage->is_heap() ? Residency::Resident : Residency::Streamed));
         }
+        if (debug_trace::logging()) {
+            char line[256];
+            std::snprintf(line, sizeof line, "plan: %s; route %s; claim 0; result %llu; passes %.2f | part %s of the call's plan",
+                          s.op, s.route.name, static_cast<unsigned long long>(cost.result_bytes), s.route.passes, cost.label);
+            debug_trace::log_only(line);
+        }
+        return;
     }
     const bool known = budget::known();
     // A nested plan draws from its caller's claim where that covers it.
@@ -854,7 +855,7 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
             work_min = std::max(work_min, model.parts[p].cost->routes[pick.routes[p]].work_min);
         const uint64_t min = std::min(work_min, room);  // (a nested plan's rest is its caller's)
         const Route& r = model.parts[0].cost->routes[pick.routes[0]];
-        s.claim = std::make_unique<budget::Claim>(min, wanted(), s.op, budget::Pages{r.pages, r.pages_bytes});
+        s.claim = std::make_unique<budget::Claim>(min, wanted(), budget::Pages{r.pages, r.pages_bytes});
         // Granted less than the decision needs (the machine's free memory fell since it was read):
         // decided again within the grant, which is the call's now. The work is grown to fill the
         // room, so any fall, however small, left a kept storage uncovered: it went to a file while
@@ -874,6 +875,7 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
     s.decision = record_of(model, pick, f);
     const Cost& first = cost.n_parts ? *cost.parts[0].cost : cost;
     s.route = first.routes[pick.routes[0]];
+    s.route_index = pick.routes[0];
     // (The passes over the call's operands: of the parts that read one; an inverse's solve reads
     // the factor, the call's temporary. The read check's: a routine reading past them decides its
     // passes itself; a part's own plan declares nothing more.)
@@ -1035,6 +1037,8 @@ const Route& Plan::route() const {
     return s_ ? s_->route : none;
 }
 
+int Plan::route_index() const { return s_ ? s_->route_index : 0; }
+
 uint64_t Plan::claimed() const { return s_ && s_->claim ? s_->claim->bytes() : 0; }
 uint64_t Plan::floor() const { return s_ && s_->claim ? s_->claim->min() : 0; }
 
@@ -1080,7 +1084,7 @@ bool Plan::place(uint64_t bytes) {
     // The I/O check: storage of 1 MiB or more placed inside an operation with no governing plan
     // (and not the user's: Outside) is a result or temporary nobody planned (core/IoLedger.hpp).
     if (!s && bytes >= (uint64_t{1} << 20) && t_outside_depth == 0 && io_ledger::checking())
-        if (const char* op = operation_name()) {
+        if (const char* op = operation_name(NameKey())) {
             char line[200];
             std::snprintf(line, sizeof line, "unplanned: %s placed %llu bytes with no plan", op,
                           static_cast<unsigned long long>(bytes));
@@ -1148,20 +1152,20 @@ Residency Plan::of(const MemoryMapper& storage, uint64_t bytes) {
     return storage.is_pending() ? Residency::Resident : record(*s, storage, bytes);
 }
 
-void Plan::require_export(const std::string& what, uint64_t bytes, const char* hint) {
+void Plan::require_export(uint64_t bytes, const char* hint) {
     const auto fits = [&] { return budget::fits(bytes, budget::Margin::half); };
     if (!fits() && !(budget::give_back() && fits()) && !(budget::give_back(budget::GiveBack::files) && fits()))
-        budget::refuse(what, bytes, "the new array", hint, budget::Margin::half);
+        budget::refuse("Export to NumPy", bytes, "the new array", hint, budget::Margin::half);
 }
 
-Plan Plan::loop(const char* op, uint64_t parts, uint64_t per_part, uint64_t shared) {
+Plan Plan::loop(uint64_t parts, uint64_t per_part, uint64_t shared) {
     const uint64_t at_once = std::min<uint64_t>(parts, std::max<size_t>(ThreadPool::get_num_threads(), 1));
     const uint64_t need = at_once * per_part + shared;
     if (need < budget::kSmallBytes) return Plan();  // (a small call reads no figure, as entry_plan's)
-    return step(op, need, 0, need);
+    return step("loop", need, 0, need);
 }
 
-Plan Plan::step(const char* op, uint64_t min, uint64_t useful, uint64_t want) {
+Plan Plan::step(const char*, uint64_t min, uint64_t useful, uint64_t want) {
     Plan p;
     if (want <= useful) return p;  // (nothing claimed whatever the room: no figure read)
     // The floor is granted past the room (other claims), never past the machine: at most half of
@@ -1171,16 +1175,13 @@ Plan Plan::step(const char* op, uint64_t min, uint64_t useful, uint64_t want) {
     if (min <= useful) min = 0;
     const uint64_t more = std::min(want, budget::room() / 2);
     if (more <= useful && !min) return p;
-    auto claim = std::make_unique<budget::Claim>(min, more > useful ? more : min, op, budget::Pages{},
-                                                 budget::Min::overdraft);
+    auto claim = std::make_unique<budget::Claim>(min, more > useful ? more : min, budget::Pages{}, budget::Min::overdraft);
     if (claim->bytes() <= useful && !min) return p;
     if (State* gov = t_governing) {
         const std::lock_guard<std::mutex> lock(gov->records_m);
         gov->resident_room -= std::min(gov->resident_room, claim->bytes());
     }
     p.s_ = std::make_unique<State>();
-    p.s_->op = op;
-    p.s_->route.name = op;
     p.s_->claim = std::move(claim);
     if (t_governing && t_governing->scratch) {  // (the step's claim covers its scratch too)
         p.s_->step_of = t_governing->scratch;

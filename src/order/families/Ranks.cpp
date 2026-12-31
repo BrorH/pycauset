@@ -26,7 +26,7 @@ std::vector<uint32_t> chain_ranks(const Relation& m) {
     const uint64_t n = L.rows;
     std::vector<uint32_t> r(n, 1);
     if (n == 0) return r;
-    const core::Plan plan = family_plan("chain_ranks", m, 0);
+    const core::Plan plan = family_plan(m, 0);
     work::add(double(m.layout().stored()), work::Route::order);  // (a pair each: core/WorkCount.hpp)
     if (const DominanceChart* ch = m.dominance())  // the chart's sweeps (Sweeps.cpp), the same ranks
         if (dominance_ranks(m, *ch, r.data())) return r;

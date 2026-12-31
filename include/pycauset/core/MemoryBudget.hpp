@@ -148,7 +148,7 @@ PYCAUSET_DOOR(budget) uint64_t keep_resident(const void* p, uint64_t bytes, uint
 
 // Working memory for the length of a call. Granted: `want` when it fits the room, else what fits
 // (halved while the pressure is rising, `min` only while it is high), never below `min`; below
-// `min` the claim throws pycauset::storage_error naming `what` before anything is allocated.
+// `min` the claim throws pycauset::storage_error naming the call before anything is allocated.
 // `pages`, when given, is the mapped range whose pages the claim is for (keep_resident).
 // Min::overdraft: `min` is granted past the room, never refused (Plan::step's floor: the memory
 // below which a step reads its operand several times over; counted in claimed() like any claim).
@@ -167,7 +167,7 @@ PYCAUSET_DOOR(budget) uint64_t room_giving_back_files();
 enum class Min { refused, overdraft };
 class Claim {
 public:
-    Claim(uint64_t min, uint64_t want, const char* what, Pages pages = {}, Min floor = Min::refused);
+    Claim(uint64_t min, uint64_t want, Pages pages = {}, Min floor = Min::refused);
     ~Claim();
     Claim(const Claim&) = delete;
     Claim& operator=(const Claim&) = delete;

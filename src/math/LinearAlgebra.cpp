@@ -8,7 +8,6 @@
 #include "LinearAlgebraShared.hpp"
 #include "../compute/ooc/Panels.hpp"      // kPanelBytes
 #include "../compute/ooc/TiledGemm.hpp"  // gemm_grid
-#include <cstring>
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/Gather.hpp"
@@ -147,7 +146,7 @@ static std::unique_ptr<MatrixBase> int_matmul_exact(const MatrixBase& a, const M
     // The call's plan before anything is made: b's int64 copy claimed as working memory, the
     // result placed by the claim.
     const MatrixBase* in[] = {&a, &b};
-    const core::Plan plan = entry_plan("matmul", in, result_bytes_of(n, m, target, Structure::DENSE), true,
+    const core::Plan plan = entry_plan(in, result_bytes_of(n, m, target, Structure::DENSE), true,
                                        k * m * sizeof(int64_t));
     std::vector<int64_t> bv(k * m);
     if (k * m != 0) read_rows(b, 0, k, bv.data());
@@ -285,7 +284,7 @@ std::unique_ptr<MatrixBase> nonnegative_int_power(const MatrixBase& a, uint64_t 
     // The call's plan before its first matrix: the uint64 copy of a, the running power and the
     // product being made live together (three n x n uint64 storages), placed once by its claim.
     const MatrixBase* in[] = {&a};
-    const core::Plan plan = entry_plan("matrix_power", in, 3 * result_bytes_of<uint64_t>(n, n, Structure::DENSE));
+    const core::Plan plan = entry_plan(in, 3 * result_bytes_of<uint64_t>(n, n, Structure::DENSE));
     const bool upper = s == Structure::TRIANGULAR && !a.is_transposed() && !a.is_subview();
     auto words = [](const MatrixBase& m) { return cls::expect<DenseMatrix<uint64_t>>(m).data(PYCAUSET_READ); };
     auto product = [&](const MatrixBase& x, const MatrixBase& y) {
@@ -603,7 +602,7 @@ std::unique_ptr<VectorBase> pending_product_diagonal(const MatrixBase& mat, int6
     for (uint64_t b0 = 0; b0 < n; b0 += band) {
         const uint64_t b1 = std::min(n, b0 + band);
         auto prod = elementwise_multiply(*block::cut(*l, r0 + b0, r0 + b1, 0, k), *block::cut(*rt, c0 + b0, c0 + b1, 0, k));
-        auto row = as_row_matrix(*reduce_axis(*prod, "sum", 1));
+        auto row = as_row_matrix(*reduce_axis(*prod, AxisReduction::Sum, 1));
         if (row->get_data_type() != dt) row = convert(*row, dt, Keep::Dense);
         if (b0 == 0 && b1 == n) {
             out = std::move(row);
@@ -1145,7 +1144,7 @@ static core::Cost panel_cost(const core::Route& route, uint64_t elems, DataType 
     uint64_t e = 0;
     visit_dtype(t, [&](auto tag) { e = sizeof(typename decltype(tag)::type); });
     core::Cost cost;
-    cost.op = "matmul";
+    cost.label = "matmul";
     cost.result_bytes = elems * e;
     cost.routes[0] = route;
     cost.routes[0].temp_bytes = ooc::kPanelBytes;
@@ -1203,7 +1202,9 @@ static Structure packed_product(const MatrixBase& a, const MatrixBase& b, DataTy
     return s == Structure::SYMMETRIC || s == Structure::HERMITIAN ? s : Structure::DENSE;
 }
 
-static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType c, DataType r) {
+// `tiled`: the index of the tiled route (none: -1).
+static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType c, DataType r, int& tiled) {
+    tiled = -1;
     const uint64_t m = a.rows(), k = a.cols(), n = b.cols();
     uint64_t e = 0;  // the BLAS element's bytes (0: no tiled route)
     visit_dtype(c, [&](auto tag) {
@@ -1242,7 +1243,7 @@ static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType
     // Reads of the operands that do not stay in memory: A once, B once per strip of C's rows.
     const double ab = double(std::max<uint64_t>(m * k + k * n, 1));
     auto passes = [=](uint64_t strips) { return (double(m * k) + double(k * n) * double(strips)) / ab; };
-    cost.op = "matmul";
+    cost.label = "matmul";
     // (A packed result: its upper triangle.)
     cost.result_bytes = (packed_product(a, b, c) == Structure::DENSE ? m * n : m * (m + 1) / 2) * ce;
     uint64_t temps = 2 * copies + (c != r ? m * n * 16 : 0) + ooc::kPanelBytes;
@@ -1286,6 +1287,7 @@ static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType
         cost.n_routes = 2;
     }
     if (e && want + files && step < m && k >= 2 && !thin) {
+        tiled = 1;
         cost.routes[1] = core::Route{"ooc.tiled_gemm", ooc::tiled_gemm_min(k, e, grid), want + files + 2 * ooc::kPanelBytes, temps, 1.0};
         // (B is read once per held strip of the work the plan grants.)
         cost.routes[1].passes_at = [=](uint64_t work) {
@@ -1306,9 +1308,8 @@ static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType
 
 // The tiled route's working memory in bytes, 0 for the RAM route (cpu::matmul's `tiled`). A nested
 // plan whose caller's claim covers the route has no claim of its own: the route's want.
-static uint64_t tiled_work(const core::Plan& plan) {
-    const core::Route& route = plan.route();
-    return std::strcmp(route.name, "ooc.tiled_gemm") == 0 ? (plan.claimed() ? plan.claimed() : route.work_want) : 0;
+static uint64_t tiled_work(const core::Plan& plan, int tiled) {
+    return plan.route_index() == tiled ? (plan.claimed() ? plan.claimed() : plan.route().work_want) : 0;
 }
 
 static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const MatrixBase& b) {
@@ -1423,7 +1424,7 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
     // none: the KNOWN "matrix product" breach, tests/atlas/io_column.py).
     auto route_plan = [&](DataType dt, Structure st, uint64_t work = 0) {
         const MatrixBase* in[] = {&a, &b};
-        return entry_plan("matmul", in, result_bytes_of(m, n, dt, st), true, work);
+        return entry_plan(in, result_bytes_of(m, n, dt, st), true, work);
     };
 
     // R2 bit-packed.
@@ -1640,7 +1641,8 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
         if (c != r) return convert(*res, r, Keep::Structure);
         return res;
     }
-    const core::Plan plan = entry_plan({&a, &b}, matmul_cost(a, b, c, r));
+    int tiled;
+    const core::Plan plan = entry_plan({&a, &b}, matmul_cost(a, b, c, r, tiled));
     // Operands as DenseMatrix<c> (mm_dense_operand). One operand used twice (A @ A) is written
     // out once; a symmetric one is S @ S^T, one stored matrix with its transpose (?syrk).
     const bool same = &a == &b;
@@ -1650,7 +1652,7 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
     std::unique_ptr<MatrixBase> at = same && ha && sa == Structure::SYMMETRIC ? ha->transpose() : nullptr;
     const MatrixBase& B = same ? (at ? *at : A) : (hb ? *hb : b);
     auto res = mm_dense_result(dest, a, b, m, n, c, packed_product(a, b, c));
-    cpu::matmul(A, B, *res, tiled_work(plan));
+    cpu::matmul(A, B, *res, tiled_work(plan, tiled));
     if (c != r) return convert(*res, r, Keep::Structure);
     return res;
 }
@@ -1677,13 +1679,14 @@ std::unique_ptr<MatrixBase> dense_product_sum(std::span<const std::pair<const Ma
     std::unique_ptr<MatrixBase> res;
     for (size_t t = 0; t < terms.size(); ++t) {
         const auto& [a, b] = terms[t];
-        const core::Plan plan = entry_plan({a, b}, matmul_cost(*a, *b, c, c));
+        int tiled;
+        const core::Plan plan = entry_plan({a, b}, matmul_cost(*a, *b, c, c, tiled));
         if (t == 0) {
             std::optional<UninitializedStorage> u;
             if (m > 1 && n > 1 && a0.cols() > 0) u.emplace();  // the first term's ?gemm writes every element
             res = ObjectFactory::create_matrix(m, n, c, Structure::DENSE);
         }
-        cpu::matmul(*a, *b, *res, tiled_work(plan), t > 0);
+        cpu::matmul(*a, *b, *res, tiled_work(plan, tiled), t > 0);
     }
     return res;
 }

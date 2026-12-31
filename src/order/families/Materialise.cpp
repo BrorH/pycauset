@@ -22,7 +22,7 @@ std::unique_ptr<TriangularMatrix<bool>> materialise(const Relation& m) {
     if (!L.triangle() || L.diag || L.rows != L.cols)
         throw std::logic_error("materialise: a strict upper triangle (natural labelling) only");
     const uint64_t n = L.rows;
-    const core::Plan plan = family_plan("materialise", m, triangle_bytes(n));
+    const core::Plan plan = family_plan(m, triangle_bytes(n));
     work::add(double(m.layout().stored()), work::Route::order);  // (a pair each: core/WorkCount.hpp)
     auto out = std::make_unique<TriangularMatrix<bool>>(n, "");
     if (n < 2) return out;

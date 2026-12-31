@@ -113,7 +113,9 @@ void bind_core(py::module_& m) {
           py::arg("x"));
 
     m.def("_reduce_axis", [](const pycauset::MatrixBase& mat, const std::string& op, int axis) -> py::object {
-        auto out = ::without_gil(kEarly, [](auto& mat, auto& op, auto& axis) { return pycauset::reduce_axis(mat, op, axis); }, mat, op, axis);
+        const auto which = pycauset::axis_reduction_by_name(op);
+        if (!which) throw std::invalid_argument("reduce_axis: unknown reduction " + op);
+        auto out = ::without_gil(kEarly, [](auto& mat, auto& which, auto& axis) { return pycauset::reduce_axis(mat, which, axis); }, mat, *which, axis);
         if (!out) return py::none();
         return py::cast(std::shared_ptr<pycauset::VectorBase>(out.release()));
     }, py::arg("x").none(false), py::arg("op"), py::arg("axis"),
