@@ -200,10 +200,23 @@ adds a kernel to one of the two headers, never a unit. Measured on Linux (GCC 13
 | the twelve units of a compute type | | 67-79 s, 1.3 GB each |
 | together | 993 CPU-s | 954 CPU-s |
 
-What `Reductions.cpp` still takes is mostly the value reader's constructor, which every unit that
-makes a `values::Reader<C>` compiles again. Compiled apart, GCC inlines and spills differently: a
-kernel's row function is `PYCAUSET_NOINLINE` and its per-element step `PYCAUSET_SCALAR_INLINE`
-where that was measured (`ReduceAccumulators.hpp`), and such a split is counted old against new.
+Compiled apart, GCC inlines and spills differently: a kernel's row function is `PYCAUSET_NOINLINE` and
+its per-element step `PYCAUSET_SCALAR_INLINE` where that was measured (`ReduceAccumulators.hpp`), and
+such a split is counted old against new.
+
+**The value reader's constructor, once.** `values::Reader<C>` (Values.hpp) is instantiated in
+`Values*.cpp` and declared `extern template` everywhere else, but that does not cover a member
+defined in the class (it is inline): each unit that makes a reader compiled the constructor again,
+with its binding of every class and stored dtype, about 2 to 3 s for each compute type, though the
+units called the one in `Values*.cpp` (two calls in `Reductions.cpp` aside). It is defined after the
+class now. Keep it, and anything else heavy in an `extern template` class, out of the class body.
+The smaller units then lost inlined row helpers: GCC lets inlining grow a unit by 40% of its size,
+and about 20 of 227 calls at 32 x 32 took 300 to 1,600 instructions more. The engine is compiled with
+60% (`--param=inline-unit-growth=60`, CMakeLists.txt), which gives them back; 80% and more took
+longer to compile. The number is tuned to GCC 13,
+the release wheels' compiler: measure it again when that changes. Measured on Linux
+(GCC 13, Release, 4 jobs, 31 December 2026): the build 4,626 -> 4,151 CPU-s; units over 2.5 GB 9 -> 0;
+the longest, `ElementwiseMath.cpp`, 308 -> 287 s and 3.7 -> 2.4 GB.
 
 **The element-wise walk compiled once.** Every functor of the map and zip families once compiled the whole
 once-through walk (reading, tiles, mirrored halves, the sink) for each of its types: nine tenths of a zip unit's code. The walk

@@ -289,7 +289,7 @@ const C* rows_block(const Side<C>& S, Rows by, uint64_t i0, uint64_t i1, uint64_
         if (S.r.rows(i0, i1, buf)) return buf;
     }
     if (const uint64_t stride = S.bits ? S.r.bit_storage().stride : 0) {  // (dense bits: whole rows of words)
-        typename values::Reader<C>::BitRun r;
+        typename values::Reader<C>::BitRun r{};
         S.r.bit_run(i0, 0, r);
         if (n == 1)
             for (uint64_t q = 0; q < i1 - i0; ++q) buf[q] = r.words[q * stride] & 1u ? r.v1 : r.v0;
