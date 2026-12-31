@@ -301,7 +301,18 @@ set(PYCAUSET_SOURCES
     src/math/Reductions.cpp
     src/math/ReductionsAxis.cpp
     src/math/Scans.cpp
-    src/math/ReductionsAxisOrder.cpp
+    src/math/ReduceInt8.cpp
+    src/math/ReduceInt16.cpp
+    src/math/ReduceInt32.cpp
+    src/math/ReduceInt64.cpp
+    src/math/ReduceUInt8.cpp
+    src/math/ReduceUInt16.cpp
+    src/math/ReduceUInt32.cpp
+    src/math/ReduceUInt64.cpp
+    src/math/ReduceFloat32.cpp
+    src/math/ReduceFloat64.cpp
+    src/math/ReduceComplex64.cpp
+    src/math/ReduceComplex128.cpp
     src/math/ValueBounds.cpp
     src/math/CausalMatrix.cpp
     src/causet/Spacetime.cpp

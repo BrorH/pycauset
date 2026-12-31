@@ -1,8 +1,8 @@
 #pragma once
 // The reduce family's accumulators (ReduceFamily.hpp's contract) and the helpers they use: one
-// templated accumulator per reduction, shared by the whole-matrix reductions (Reductions.cpp) and
-// the reductions along an axis (ReductionsAxis.cpp). Compiled into both units: everything here is
-// in an anonymous namespace (CLAUDE.md: a header compiled into several units).
+// templated accumulator per reduction, shared by the whole-matrix reductions (ReduceWhole.hpp) and
+// the reductions along an axis (ReduceLines.hpp). Compiled into a unit per compute type and the
+// entries': everything here is in an anonymous namespace (CLAUDE.md: a header compiled into several units).
 
 #include "pycauset/core/ObjectFactory.hpp"  // (vector_of)
 #include "pycauset/core/ClassQuestions.hpp"
@@ -931,7 +931,7 @@ template <typename C, bool kNan = false>
 using SumOf = std::conditional_t<rules::Rules<C>::is_complex, ComplexSum<C, kNan>,
                                  std::conditional_t<rules::Rules<C>::is_real, RealSum<C, kNan>, IntSum<C>>>;
 template <typename C, bool kNan = false>
-using ExtremesOf = std::conditional_t<rules::Rules<C>::is_complex, ComplexExt<C, kNan>, RealExt<C, kNan>>;
+using ExtremesOf = std::conditional_t<rules::Rules<C>::is_complex, ComplexExt<C, kNan>, RealExt<C, kNan && rules::Rules<C>::is_real>>;
 
 // f(C{}) in the compute type of m's reduction of kind k.
 template <typename F>
@@ -1382,6 +1382,59 @@ struct ArgOf {
     }
 };
 
+inline void add_magnitude(StoredMagnitudes& acc, double x) {
+    x = std::abs(x);
+    if (!std::isfinite(x)) {
+        acc.nonfinite = true;
+    } else if (x != 0.0) {
+        acc.hi = std::max(acc.hi, x);
+        acc.lo = std::min(acc.lo, x);
+    }
+}
+// The magnitudes of the values read (each part of a complex one), on the reduce family: which
+// values occur, not how often.
+template <typename C>
+struct Magnitudes {
+    // (|re| and |im| of -x, conj(x) and -conj(x) are x's: a packed kind's upper half holds them all.)
+    static constexpr bool kCounts = false, kNegates = true, kConjugates = true;
+    using R = rules::Rules<C>;
+    StoredMagnitudes m;
+    void values(const C* x, uint64_t len, Mirror) {
+        // As minmax_body: min / max as selects and a sum of a - a (nan iff a nan or an infinity
+        // was seen) vectorize; only a span with one takes the per-element rule.
+        const auto* __restrict p = reinterpret_cast<const typename R::Real*>(x);
+        const uint64_t e = R::parts * len;
+        double lo = m.lo, hi = m.hi, bad = 0.0;
+#pragma omp simd reduction(min : lo) reduction(max : hi) reduction(+ : bad)
+        for (uint64_t q = 0; q < e; ++q) {
+            const double a = std::abs(static_cast<double>(p[q])), nz = a == 0.0 ? lo : a;
+            bad += a - a;
+            hi = hi < a ? a : hi;
+            lo = nz < lo ? nz : lo;
+        }
+        if (bad == bad) {
+            m.lo = lo, m.hi = hi;
+            return;
+        }
+        for (uint64_t q = 0; q < e; ++q) add_magnitude(m, static_cast<double>(p[q]));
+    }
+    void scaled(const C* x, uint64_t len, double k, Mirror) {
+        for (uint64_t q = 0; q < len; ++q) add_magnitude(m, static_cast<double>(R::scaled(x[q], k)));
+    }
+    void repeat(C v, uint64_t, Mirror mi) { values(&v, 1, mi); }
+    bool covers(C v) const {
+        const auto* p = reinterpret_cast<const typename R::Real*>(&v);
+        for (uint64_t q = 0; q < R::parts; ++q) {
+            const double a = std::abs(static_cast<double>(p[q]));
+            if (!(a == 0.0 || (std::isfinite(a) ? m.lo <= a && a <= m.hi : m.nonfinite))) return false;
+        }
+        return true;
+    }
+    void merge(const Magnitudes& o) {
+        m = {std::min(m.lo, o.m.lo), std::max(m.hi, o.m.hi), m.nonfinite || o.m.nonfinite};
+    }
+    bool done() const { return false; }
+};
 
 // The mean of a reduction value over n elements, as a complex number.
 inline std::complex<double> mean_of(const ReductionValue& s, uint64_t n) {
@@ -1391,7 +1444,7 @@ inline std::complex<double> mean_of(const ReductionValue& s, uint64_t n) {
     return v / static_cast<double>(n);
 }
 
-// Along an axis (ReductionsAxis*.cpp): one accumulator a line, from init(line).
+// Along an axis (ReduceLines.hpp): one accumulator a line, from init(line).
 template <typename Acc>
 using Fixed = reduce::Start<Acc>;  // every line's accumulator the same
 
@@ -1401,9 +1454,5 @@ std::vector<Acc> lines_of(const MatrixBase& m, bool by_rows, const Init& init = 
 }
 
 }  // namespace
-
-// The extremes, ptp, any / all and positions of each line (ReductionsAxisOrder.cpp, its own unit
-// for its compile memory).
-std::unique_ptr<VectorBase> reduce_axis_order(const MatrixBase& m, AxisReduction op, bool by_rows);
 
 }  // namespace pycauset
