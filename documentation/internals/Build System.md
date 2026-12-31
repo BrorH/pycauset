@@ -194,14 +194,16 @@ adds a kernel to one of the two headers, never a unit. Measured on Linux (GCC 13
 
 | unit | before | after |
 |---|---|---|
-| `ReductionsAxis.cpp` | 482 s, 4.3 GB | 36 s, 1.7 GB |
-| `Reductions.cpp` | 340 s, 4.0 GB | 65 s, 1.9 GB |
+| `ReductionsAxis.cpp` | 482 s, 4.3 GB | 8 s, 0.6 GB |
+| `Reductions.cpp` | 340 s, 4.0 GB | 79 s, 1.9 GB |
 | `ReductionsAxisOrder.cpp` | 172 s, 2.9 GB | gone |
-| the twelve units of a compute type | | 63-75 s, 1.3 GB each |
-| together | 993 CPU-s | 917 CPU-s |
+| the twelve units of a compute type | | 67-79 s, 1.3 GB each |
+| together | 993 CPU-s | 954 CPU-s |
 
-What the two entry units still take is mostly the value reader's constructor, which every unit
-that makes a `values::Reader<C>` compiles again.
+What `Reductions.cpp` still takes is mostly the value reader's constructor, which every unit that
+makes a `values::Reader<C>` compiles again. Compiled apart, GCC inlines and spills differently: a
+kernel's row function is `PYCAUSET_NOINLINE` and its per-element step `PYCAUSET_SCALAR_INLINE`
+where that was measured (`ReduceAccumulators.hpp`), and such a split is counted old against new.
 
 **One module, no export tables.** The core was a shared library of its own, and on Windows
 both it and the extension exported every symbol (`WINDOWS_EXPORT_ALL_SYMBOLS`): 28,521 names in

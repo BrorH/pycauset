@@ -26,7 +26,7 @@ SECONDS = {
     "ValuesInt": 198, "ZipExtremum": 191, "ElementwisePredicates": 188, "Select": 153,
     "ZipArithmetic": 149, "ElementwiseTranscendental": 147, "ElementwiseParams": 135, "ZipBitwise": 135,
     "CpuMatvecPacked": 135, "ValuesUInt": 131, "Scans": 128, "ZipShiftPower": 103, "ValuesComplex": 101,
-    "ZipDivision": 100, "Reductions": 70, "ReductionsAxis": 38,
+    "ZipDivision": 100, "Reductions": 70,
     **{f"Reduce{t}{bits}": 75 for t, sizes in (("Int", (8, 16, 32, 64)), ("UInt", (8, 16, 32, 64)), ("Float", (32, 64)),
                                                ("Complex", (64, 128))) for bits in sizes},
 }
