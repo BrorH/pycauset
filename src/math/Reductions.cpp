@@ -234,7 +234,7 @@ static ReductionValue sum_of_product_blocks(const MatrixBase& l, const MatrixBas
     cost.label = "trace";
     cost.routes[0] = {.name = "blocks", .work_min = 0, .work_want = threads * scratch_bytes, .passes = 1.0};
     cost.bound_storage = false;
-    core::Plan plan = entry_plan({&l, &rt}, cost);
+    core::Plan plan = entry_plan({&l, &rt}, std::move(cost));
     std::vector<std::unique_ptr<MatrixBase>> scratch;
     if (pd != DataType::BIT)
         for (uint64_t t = 0; t < threads && (t + 1) * scratch_bytes <= plan.claimed(); ++t)

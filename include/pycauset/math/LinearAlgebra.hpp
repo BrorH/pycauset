@@ -177,7 +177,8 @@ std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std::unique
 std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b);
 // SciPy's lu_factor: (LU, piv), LU m x n (L strictly below the diagonal, unit diagonal implied;
 // U on and above it), piv int32 0-based row interchanges; cached (solve reuses it).
-std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> lu_factor(const MatrixBase& a);
+// `part`: the part of a composed plan this one is (lu's factor).
+std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> lu_factor(const MatrixBase& a, core::Plan::Handed part = {});
 // lu_factor's U (on and above the diagonal) and piv, for det and slogdet: past one slab without
 // putting L's rows in LAPACK's order (a pass over L read and written back), so its L is not
 // lu_factor's and it is not kept as lu_factor's derived value; below, lu_factor's (cached) factor.

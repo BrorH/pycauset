@@ -58,7 +58,7 @@ core::Plan entry_plan(const EntryCost& cost);
 // A call's result that is all zeros, whatever it reads.
 std::unique_ptr<MatrixBase> zeros(const core::Shape& shape);
 
-// The plan of a routine that makes its own storage still (gather, save, the products' and factorizations' entries
+// The plan of a routine that makes its own storage still (gather, save, the products' entries
 // until they declare it: MEMORY_PLAN.md §10): a call reading `in` into a new
 // result of `result` bytes: past the memory a file in the backing directory, checked against its
 // disk before it is made, unless `result_file` is false (save's payload, written into the saved
@@ -79,6 +79,6 @@ core::Plan entry_plan(std::span<const core::Operand> in, uint64_t result, bool r
 // storage of theirs the cost does not name is declared to the plan here, read once, so no call
 // reads a file its plan does not know of; a composed cost (Cost::parts) names all its own. `part`:
 // the part of a composed plan this one is (core::Plan::part).
-core::Plan entry_plan(std::initializer_list<const MatrixBase*> reads, core::Cost cost, core::Plan::Handed part = {});
+core::Plan entry_plan(std::initializer_list<const MatrixBase*> reads, core::Cost&& cost, core::Plan::Handed part = {});
 
 }  // namespace pycauset

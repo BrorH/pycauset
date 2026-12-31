@@ -13,7 +13,7 @@
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/LongRun.hpp"
-#include "pycauset/core/ObjectFactory.hpp"
+#include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/Stored.hpp"
 #include "pycauset/core/StoredRows.hpp"  // dense_rows
@@ -45,14 +45,6 @@ template <typename F>
 void each_row(int64_t n, F&& f) {
     ParallelBlocks(static_cast<size_t>(n), static_cast<size_t>(n), [&](size_t b, size_t e) {
         for (size_t i = b; i < e; ++i) f(static_cast<int64_t>(i));
-    });
-}
-
-// dst[j * n + i] = src[i * n + j]: a row-major matrix into column-major order or back.
-template <typename S, typename D>
-void transpose_copy(const S* src, D* dst, int64_t n) {
-    each_row(n, [&](int64_t i) {
-        for (int64_t j = 0; j < n; ++j) dst[j * n + i] = D(src[i * n + j]);
     });
 }
 
@@ -272,17 +264,22 @@ std::complex<double> exp_sinch(std::complex<double> d1, std::complex<double> d2)
 }
 
 template <typename T>
-void expm_typed(const MatrixBase& in, MatrixBase& out, bool upper) {
+void expm_typed(const MatrixBase& in, MatrixBase& out, bool upper, core::Plan& plan, const ExpmCost& stores) {
     using R = typename rules::Rules<T>::Real;
     const auto& A = cls::expect<DenseMatrix<T>>(in);
-    auto& O = cls::expect<DenseMatrix<T>>(out);
     const int64_t n = static_cast<int64_t>(in.rows());
+    // (row(i): row i's n values)
+    const auto write = [&](auto&& row) {
+        io::write_each_row<T>(out, static_cast<uint64_t>(n), [&](uint64_t i, T* o) {
+            std::copy(row(i) + (upper ? i : 0), row(i) + n, o);
+        });
+    };
     debug_trace::set_last(upper ? "cpu.expm.pade_triangular" : "cpu.expm.pade");
     if (n == 0) return;
     if (n == 1) {  // scipy's expm of a 1 x 1 matrix: exp of its value (inf, 0 for -inf; Pade gave nan)
         debug_trace::set_last("cpu.expm.scalar");
-        O.data(PYCAUSET_RAW)[0] = std::exp(A.data(PYCAUSET_READ)[0]);
-        return;
+        const T e = std::exp(A.data(PYCAUSET_READ)[0]);
+        return write([&](uint64_t) { return &e; });
     }
     Powers<T> p;
     p.n = n;
@@ -297,9 +294,7 @@ void expm_typed(const MatrixBase& in, MatrixBase& out, bool upper) {
     pick_pade(p, upper, m, s);
     core::check_interrupt();
 
-    const DataType dt = in.get_data_type();
-    auto um = ObjectFactory::create_matrix(n, n, dt, Structure::DENSE);
-    auto vm = ObjectFactory::create_matrix(n, n, dt, Structure::DENSE);
+    const auto um = plan.make(stores.u), vm = plan.make(stores.v);
     T* u = cls::expect<DenseMatrix<T>>(*um).data(PYCAUSET_RAW);
     T* v = cls::expect<DenseMatrix<T>>(*vm).data(PYCAUSET_RAW);
     const T* a = p.a.data();
@@ -393,9 +388,9 @@ void expm_typed(const MatrixBase& in, MatrixBase& out, bool upper) {
     each_row(n, [&](int64_t i) {
         for (int64_t j = i * n; j < (i + 1) * n; ++j) v[j] -= u[j];
     });
-    auto xm = ObjectFactory::create_matrix(n, n, dt, Structure::DENSE);
+    const auto xm = plan.make(stores.x);
     if (upper) solve_triangular(*vm, *um, *xm, true);
-    else solve(*vm, *um, *xm);
+    else solve(*vm, *um, *xm, *plan.make(stores.f), *plan.make_vector(stores.piv));
     T* x = cls::expect<DenseMatrix<T>>(*xm).data(PYCAUSET_RAW);
     each_row(n, [&](int64_t i) {
         for (int64_t j = i * n; j < (i + 1) * n; ++j) x[j] = R(2) * x[j];
@@ -416,7 +411,7 @@ void expm_typed(const MatrixBase& in, MatrixBase& out, bool upper) {
             cur[i * n + i + 1] =
                 rules::Rules<T>::from_complex(exp_sinch(diag[i] * scale, diag[i + 1] * scale) * super[i] * scale);
     }
-    io::write_rows<T>(O, static_cast<uint64_t>(n), [&](uint64_t i0, uint64_t i1, T* o) { std::copy(cur + i0 * n, cur + i1 * n, o); });
+    write([&](uint64_t i) { return cur + i * n; });
 }
 
 // --- Square roots and logarithms of (quasi-)triangular Schur factors -------------------------
@@ -758,7 +753,7 @@ void back_transform(const C* z, const C* x, C* out, int64_t n) {
 }
 
 template <typename T>
-SchurFunction schur_function_typed(const MatrixBase& in, bool log, bool upper) {
+SchurFunction schur_function_typed(const MatrixBase& in, bool log, bool upper, core::Plan& plan, const SchurCost& stores) {
     using R = typename rules::Rules<T>::Real;
     using C = std::complex<R>;
     const char* op = log ? "logm" : "sqrtm";
@@ -790,6 +785,20 @@ SchurFunction schur_function_typed(const MatrixBase& in, bool log, bool upper) {
         if (e.imag() == 0.0 && e.real() < 0.0) negative_real = true;
         if (e == Cd(0.0, 0.0)) res.singular = true;
     }
+    // A triangle's value: the packed rows of the column-major factor x, in the value's dtype.
+    const auto packed = [&](const auto* x, core::StoreId id, auto zero) {
+        using V = decltype(zero);
+        auto value = plan.make(id);
+        io::write_each_row<V>(*value, static_cast<uint64_t>(n), [&](uint64_t i, V* o) {
+            for (uint64_t j = i; j < static_cast<uint64_t>(n); ++j) {
+                if constexpr (rules::Rules<V>::is_complex || !rules::Rules<std::remove_cvref_t<decltype(*x)>>::is_complex)
+                    o[j - i] = x[j * n + i];
+                else
+                    o[j - i] = x[j * n + i].real();
+            }
+        });
+        return value;
+    };
     if (log && res.singular)
         throw linalg_error("logm: the matrix is singular (an eigenvalue is exactly 0), so it has no logarithm");
 
@@ -797,10 +806,12 @@ SchurFunction schur_function_typed(const MatrixBase& in, bool log, bool upper) {
     // quasi-triangular recursion. Everything else in complex arithmetic.
     if (!kComplex<T> && !log && !negative_real) {
         res.ill_conditioned = sqrt_schur(t.data(), n, n);
-        res.value = ObjectFactory::create_matrix(n, n, in.get_data_type(), Structure::DENSE);
-        T* o = cls::expect<DenseMatrix<T>>(*res.value).data(PYCAUSET_RAW);
-        if (upper) transpose_copy(t.data(), o, n);
-        else back_transform(z.data(), t.data(), o, n);
+        if (upper) {
+            res.value = packed(t.data(), stores.real, T());
+            return res;
+        }
+        res.value = plan.make(stores.real);
+        back_transform(z.data(), t.data(), cls::expect<DenseMatrix<T>>(*res.value).data(PYCAUSET_RAW), n);
         return res;
     }
     std::vector<C> ct(nn), cz;
@@ -818,18 +829,18 @@ SchurFunction schur_function_typed(const MatrixBase& in, bool log, bool upper) {
     // A real input without an eigenvalue on the closed negative real axis has a real principal
     // logarithm: the imaginary parts left are rounding.
     const bool real_out = !kComplex<T> && log && !negative_real;
-    const DataType cdt = MatrixTraits<C>::data_type;
-    const C* rowmajor = nullptr;
-    auto cm = ObjectFactory::create_matrix(n, n, cdt, Structure::DENSE);
-    C* co = cls::expect<DenseMatrix<C>>(*cm).data(PYCAUSET_RAW);
-    if (upper) transpose_copy(ct.data(), co, n);
-    else back_transform(cz.data(), ct.data(), co, n);
-    rowmajor = co;
+    if (upper) {
+        res.value = real_out ? packed(ct.data(), stores.real, R()) : packed(ct.data(), stores.complex, C());
+        return res;
+    }
+    auto cm = plan.make(stores.complex);
+    C* const rowmajor = cls::expect<DenseMatrix<C>>(*cm).data(PYCAUSET_RAW);
+    back_transform(cz.data(), ct.data(), rowmajor, n);
     if (!real_out) {
         res.value = std::move(cm);
         return res;
     }
-    res.value = ObjectFactory::create_matrix(n, n, MatrixTraits<R>::data_type, Structure::DENSE);
+    res.value = plan.make(stores.real);
     io::write_rows<R>(*res.value, static_cast<uint64_t>(n), [&](uint64_t i0, uint64_t i1, R* o) {
         for (uint64_t j = i0 * n; j < i1 * n; ++j) o[j - i0 * n] = rowmajor[j].real();
     });
@@ -845,14 +856,42 @@ void with_blas_type(const MatrixBase& m, const char* op, F&& f) {
 
 }  // namespace
 
-void expm(const MatrixBase& a, MatrixBase& out, bool upper) {
-    with_blas_type(a, "expm", [&](auto tag) { expm_typed<typename decltype(tag)::type>(a, out, upper); });
+// Its scratch in memory: A and its powers (A2, A4, A6), two sums of them, and the square matrices the plan makes.
+ExpmCost expm_cost(uint64_t n, DataType dt, bool upper) {
+    const double nn = static_cast<double>(n) * static_cast<double>(n) * (rules::element_bits(dt) / 8);
+    ExpmCost c{lapack_cost("expm", dt, (upper ? 7.0 : 6.0) * nn), {}, {}, {}, {}, {}, {}};
+    c.out = c.returned("result", {n, n, dt, upper ? Structure::TRIANGULAR : Structure::DENSE, upper}, core::How::Once);
+    c.u = c.temp_in_ram("U", {n, n, dt}, core::How::Once);
+    c.v = c.temp_in_ram("V", {n, n, dt}, core::How::Once);
+    c.x = c.temp_in_ram("X", {n, n, dt}, core::How::Once);
+    if (upper) return c;
+    c.f = c.temp_in_ram("factor", {n, n, dt}, core::How::Once);
+    c.piv = c.temp_in_ram("interchanges", core::Shape::vector(n, DataType::INT32), core::How::Once);
+    return c;
 }
 
-SchurFunction schur_function(const MatrixBase& a, bool log, bool upper) {
+std::unique_ptr<MatrixBase> expm(const MatrixBase& a, bool upper, core::Plan& plan, const ExpmCost& stores) {
+    auto out = plan.make(stores.out);
+    with_blas_type(a, "expm", [&](auto tag) { expm_typed<typename decltype(tag)::type>(a, *out, upper, plan, stores); });
+    return out;
+}
+
+// The input, Z, their complex forms and the products' scratch, in complex (a real operand's Schur form is taken in
+// complex: twice its width), and a complex operand's value; a real one's two are declared beside them.
+SchurCost schur_cost(uint64_t n, DataType dt, bool log, bool upper) {
+    const double nn = static_cast<double>(n) * static_cast<double>(n) * (rules::element_bits(dt) / 8);
+    const bool real = !is_complex_dtype(dt);
+    SchurCost c{lapack_cost(log ? "logm" : "sqrtm", dt, (real ? 10.0 : 6.0) * nn), {}, {}};
+    const Structure st = upper ? Structure::TRIANGULAR : Structure::DENSE;
+    c.complex = c.returned("result", {n, n, promotion::resolve_complex(dt), st, upper}, core::How::Once);
+    if (real) c.real = c.returned("real result", {n, n, dt, st, upper}, core::How::Once);
+    return c;
+}
+
+SchurFunction schur_function(const MatrixBase& a, bool log, bool upper, core::Plan& plan, const SchurCost& stores) {
     SchurFunction res;
     with_blas_type(a, log ? "logm" : "sqrtm",
-                   [&](auto tag) { res = schur_function_typed<typename decltype(tag)::type>(a, log, upper); });
+                   [&](auto tag) { res = schur_function_typed<typename decltype(tag)::type>(a, log, upper, plan, stores); });
     return res;
 }
 

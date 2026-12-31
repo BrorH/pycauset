@@ -181,12 +181,12 @@ void snap_ties(Ritz& r, size_t count, const std::vector<double>& res, double tie
 
 class BlockKrylov {
 public:
-    BlockKrylov(const MatrixBase& a, cpu::TopkKind kind, uint64_t w, uint64_t mcap, const std::string& op)
-        : a_(a), n_(a.rows()), kind_(kind), w_(w), mcap_(mcap),
-          vstore_(std::make_unique<DenseMatrix<double>>(mcap, n_, std::string())),
-          wstore_(std::make_unique<DenseMatrix<double>>(mcap, n_, std::string())),
-          V_(vstore_->data(PYCAUSET_RAW), static_cast<Eigen::Index>(n_), static_cast<Eigen::Index>(mcap)),
-          W_(wstore_->data(PYCAUSET_RAW), static_cast<Eigen::Index>(n_), static_cast<Eigen::Index>(mcap)), H_(mcap, mcap),
+    // `v` and `w_store`: the bases V and W, mcap x n (their columns the stored rows).
+    BlockKrylov(const MatrixBase& a, cpu::TopkKind kind, uint64_t w, uint64_t mcap, const std::string& op,
+                std::unique_ptr<MatrixBase> v, std::unique_ptr<MatrixBase> w_store)
+        : a_(a), n_(a.rows()), kind_(kind), w_(w), mcap_(mcap), vstore_(std::move(v)), wstore_(std::move(w_store)),
+          V_(cls::expect<DenseMatrix<double>>(*vstore_).data(PYCAUSET_RAW), static_cast<Eigen::Index>(n_), static_cast<Eigen::Index>(mcap)),
+          W_(cls::expect<DenseMatrix<double>>(*wstore_).data(PYCAUSET_RAW), static_cast<Eigen::Index>(n_), static_cast<Eigen::Index>(mcap)), H_(mcap, mcap),
           op_(op) {}
 
     // A Q for Q's columns (at most w_ of them; padded with zero vectors to the block width). A
@@ -520,7 +520,7 @@ public:
     // V and W (n x mcap each, column-major): the plan's declared temporaries (krylov_cost), made
     // in that order, each kept in memory or put in a file as it decided (V is read every pass, W
     // written a block an expansion and read whole only at a restart).
-    std::unique_ptr<DenseMatrix<double>> vstore_, wstore_;
+    std::unique_ptr<MatrixBase> vstore_, wstore_;
     MapMat V_, W_;
     Mat H_;
     uint64_t cols_ = 0;
@@ -562,41 +562,43 @@ uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m, cpu::TopkKind 
 // RAM, W a file, both files) with the bases outside the plan's comparison. Spectra's basis is
 // claimed in memory. Past the minimum: MemoryError with the numbers before anything is
 // allocated (it was std::bad_alloc, or an OOM kill, at n = 10^5, k = 20,000).
-std::array<core::Temp, 2> krylov_bases(uint64_t n, uint64_t mcap) {
-    const uint64_t bytes = n * mcap * sizeof(double);
-    return {core::Temp{"krylov V", bytes}, core::Temp{"krylov W", bytes}};
-}
-
-core::Cost krylov_cost(uint64_t n, uint64_t mcap, const core::Operand* a, double passes, int bases,
-                       const core::Temp* temps, uint64_t ritz_cols) {
-    const double d = sizeof(double), nd = static_cast<double>(n), m = static_cast<double>(mcap);
-    const double in_ram = temps ? 0.0 : static_cast<double>(bases) * d * nd * m;
-    double work = d * (4.0 * m * m + nd * (ritz_cols ? static_cast<double>(ritz_cols) : m));
-    if (work < static_cast<double>(ooc::kPanelBytes)) work = 0;
-    auto bytes = [](double b) { return b >= 1.8e19 ? std::numeric_limits<uint64_t>::max() : static_cast<uint64_t>(b); };
+core::Cost krylov_cost(const MatrixBase& a, double basis, double held, double passes, const char* op) {
+    if (held * sizeof(double) < static_cast<double>(ooc::kPanelBytes)) held = 0;
+    const double work = (basis + held) * sizeof(double);
+    const uint64_t bytes = work >= 1.8e19 ? std::numeric_limits<uint64_t>::max() : static_cast<uint64_t>(work);
     core::Cost c;
-    c.routes[0] = core::Route{"block_krylov", bytes(in_ram + work), bytes(in_ram + work), 0, passes};
+    c.label = op;
+    c.routes[0] = core::Route{"block_krylov", bytes, bytes, 0, passes};
     // A, read once a block product: declared, so its residency is the plan's from the start (it
     // was settled by the first product's own plan, after the basis had taken its room).
-    if (a && a->storage) c.operands = a, c.n_operands = 1;
-    if (temps) {
-        c.temps = temps, c.n_temps = bases;
-        const int ops = c.n_operands;
-        c.routes[0].sweeps = [ops, passes](int i, uint64_t) {
-            if (i < ops) return core::Sweeps{passes, 0};
-            return i == ops ? core::Sweeps{passes, 1} : core::Sweeps{1, 1};  // (V; W)
-        };
-    }
+    if (const auto mp = a.shared_mapper(); mp && !mp->is_pending()) c.add_operand(mp.get(), mp->get_data_size());
     c.bound_storage = false;  // (the products' storage is their own plans')
     c.why = "the block Krylov basis's projected problem and Ritz vectors";
     c.hint = "Ask for fewer eigenvalues (k) or a smaller subspace (m)";
     return c;
 }
 
+KrylovCost block_krylov_cost(const MatrixBase& a, cpu::TopkKind kind, int k, int m, const char* op) {
+    const uint64_t n = a.rows(), w = matrix_block_width(a), mcap = block_krylov_subspace(a, k, m, kind);
+    // At least the first basis's mcap / w products (each restart more; how many is not known before).
+    const double passes = static_cast<double>(mcap / std::max<uint64_t>(w, 1)), mc = static_cast<double>(mcap);
+    const uint64_t ritz_cols = std::min<uint64_t>(mcap, static_cast<uint64_t>(k) + 2 * w) + 4 * w;
+    KrylovCost c{krylov_cost(a, 0.0, 4.0 * mc * mc + static_cast<double>(n) * static_cast<double>(ritz_cols), passes, op), {}, {}};
+    c.v = c.temp("krylov V", {mcap, n, DataType::FLOAT64}, core::How::Placed);
+    c.w = c.temp("krylov W", {mcap, n, DataType::FLOAT64}, core::How::Placed);
+    c.routes[0].sweeps = [ops = c.n_operands, passes](int i, uint64_t) {
+        if (i < ops) return core::Sweeps{passes, 0};
+        if (i >= ops + 2) return core::Sweeps{0, 1};  // (the caller's result)
+        return i == ops ? core::Sweeps{passes, 1} : core::Sweeps{1, 1};  // (V; W)
+    };
+    return c;
+}
+
 // The top-k eigenvalues of a real operator of the given kind, by |value| descending, each checked
 // by a fresh product (see cpu::eig_topk); k + 1 when a conjugate pair is cut by k.
 std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, cpu::TopkKind kind, int k, int m, double tol,
-                                                     BlockVectors* vectors, const char* op_name) {
+                                                     core::Plan& plan, const KrylovCost& stores, BlockVectors* vectors,
+                                                     const char* op_name) {
     const std::string op(op_name);
     constexpr int kMaxRestarts = 1000;
     const uint64_t n = a.rows();
@@ -613,16 +615,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, cpu::T
     // chart the points are faster than bits (2D: ~8x).
     if (const auto* cl = cls::lazy_closure(a))
         order::build_for_passes(cl->bits(), mcap / std::max<uint64_t>(w, 1));
-    // A's storage, read by every block product: at least the first basis's mcap / w products (each
-    // restart more; how many is not known before), the passes declared to the plan.
-    core::Operand stored;
-    if (const auto mp = a.shared_mapper(); mp && !mp->is_pending()) stored = {mp.get(), mp->get_data_size()};
-    const auto bases = krylov_bases(n, mcap);
-    core::Cost cost = krylov_cost(n, mcap, &stored, static_cast<double>(mcap / std::max<uint64_t>(w, 1)), 2, bases.data(),
-                                  std::min<uint64_t>(mcap, static_cast<uint64_t>(k) + 2 * w) + 4 * w);
-    cost.label = op_name;
-    const core::Plan plan = entry_plan({&a}, std::move(cost));
-    BlockKrylov bk(a, kind, w, mcap, op);
+    BlockKrylov bk(a, kind, w, mcap, op, plan.make(stores.v), plan.make(stores.w));
     const double eps = std::numeric_limits<double>::epsilon();
     const bool single = a.get_data_type() == DataType::FLOAT32;  // multiplied in float32
     const double eps23 = std::pow(eps, 2.0 / 3.0);

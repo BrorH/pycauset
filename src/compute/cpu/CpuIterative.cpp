@@ -197,20 +197,28 @@ namespace {
 
 // The outputs of a top-k solve: the values (float64 or complex128) and, when asked for, the
 // n x k eigenvector matrix (float64 or complex128, row-major, new storage).
-// The outputs the entry made, in their dtype (float32 / complex64 for single-precision work,
-// float64 / complex128 otherwise: promotion::resolve_linalg's): value t and the vectors written from
-// double precision, rounded once.
+// In the entry's dtypes (float32 / complex64 for single-precision work, float64 / complex128
+// otherwise: promotion::resolve_linalg's; UNKNOWN: no vectors): value t and the vectors written from
+// double precision, rounded once. Declared in the cost of the route that solves, made by its plan.
 struct TopkOut {
-    VectorBase* values = nullptr;
-    MatrixBase* vectors = nullptr;
+    DataType values_dtype, vectors_dtype;
     uint64_t n = 0;
     uint64_t k = 0;
+    core::StoreId values_id, vectors_id;
+    std::unique_ptr<VectorBase> values;
+    std::unique_ptr<MatrixBase> vectors;
+    void declare(core::Stores& cost) {
+        if (vectors_dtype != DataType::UNKNOWN) vectors_id = cost.returned("eigenvectors", {n, k, vectors_dtype}, core::How::Once);
+        values_id = cost.returned("eigenvalues", core::Shape::vector(k, values_dtype), core::How::Once);
+    }
 };
 
 // Writes the k leading candidates: value j is vals[j] times `factor`, its vector component i
 // vec(j, i) (double or complex<double>; any thread).
 template <class Vec>
-void finish_topk(TopkOut& out, std::vector<std::complex<double>> vals, std::complex<double> factor, const Vec& vec) {
+void finish_topk(TopkOut& out, core::Plan& plan, std::vector<std::complex<double>> vals, std::complex<double> factor, const Vec& vec) {
+    out.values = plan.make_vector(out.values_id);
+    if (out.vectors_dtype != DataType::UNKNOWN) out.vectors = plan.make(out.vectors_id);
     if (factor != std::complex<double>(1.0, 0.0))
         for (std::complex<double>& z : vals) z *= factor;
     const std::vector<size_t> order = topk_order(vals);
@@ -237,7 +245,7 @@ void finish_topk(TopkOut& out, std::vector<std::complex<double>> vals, std::comp
 
 }  // namespace
 
-// The k eigenvalues of largest magnitude and, when `vectors` is given, their unit eigenvectors
+// The k eigenvalues of largest magnitude and, for a dtype `vectors`, their unit eigenvectors
 // (eigh / eig / eigvalsh / eigvals with k, eigvals_arnoldi). Symmetric and antisymmetric input
 // (`kind`, decided exactly by the caller), and general input the plan reads past the memory ->
 // block Krylov-Schur (block_krylov_schur, CpuBlockKrylov.cpp; every value checked with a fresh
@@ -253,31 +261,31 @@ void finish_topk(TopkOut& out, std::vector<std::complex<double>> vals, std::comp
 // the next eigenvalue; for a non-normal A no residual test does (the causal matrix, nilpotent,
 // gave "converged" values of modulus 0.09-6.4, each an eigenvalue of a matrix within about
 // 1e-15 ||A|| of it). The docstrings say so.
-void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors, int k, int m, double tol,
-                         TopkKind kind, std::complex<double> factor, const char* op) {
+static void solve_topk(const MatrixBase& a, TopkOut& out, int k, int m, double tol, cpu::TopkKind kind,
+                       std::complex<double> factor, const char* op);
+
+std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> cpu::eig_topk(
+    const MatrixBase& a, DataType values, DataType vectors, int k, int m, double tol, TopkKind kind,
+    std::complex<double> factor, const char* op) {
     if (k <= 0 || m < 0) {
         throw std::invalid_argument("eig_topk: requires a positive k and m >= 0");
     }
     if (a.rows() != a.cols()) {
         throw std::invalid_argument("eig_topk: requires a square matrix");
     }
-    const int64_t n = static_cast<int64_t>(a.rows());
-    if (k > n) {
+    if (static_cast<uint64_t>(k) > a.rows()) {
         throw std::invalid_argument(std::string(op) + ": k exceeds the matrix size");
     }
-    if (values.size() != static_cast<uint64_t>(k)) {
-        throw std::invalid_argument("eig_topk: the values' vector must have k elements");
-    }
-    TopkOut out;
-    out.n = static_cast<uint64_t>(n);
-    out.k = static_cast<uint64_t>(k);
-    out.values = &values;
-    if (vectors) {
-        if (vectors->rows() != out.n || vectors->cols() != out.k || vectors->is_subview() || vectors->is_transposed())
-            throw std::runtime_error("eig_topk: eigenvectors must be a new n x k float matrix");
-        out.vectors = vectors;
-    }
-    const bool want = out.vectors != nullptr;
+    TopkOut out{values, vectors, a.rows(), static_cast<uint64_t>(k)};
+    solve_topk(a, out, k, m, tol, kind, factor, op);
+    return {std::move(out.values), std::move(out.vectors)};
+}
+
+static void solve_topk(const MatrixBase& a, TopkOut& out, int k, int m, double tol, cpu::TopkKind kind,
+                       std::complex<double> factor, const char* op) {
+    using cpu::TopkKind;
+    const int64_t n = static_cast<int64_t>(a.rows());
+    const bool want = out.vectors_dtype != DataType::UNKNOWN;
     // The progress line: the block solver reports its convergence; Arnoldi's is unknown (the
     // time spent alone), not each pass's loop from 0 to 100%.
     const core::OwnProgress progress;
@@ -311,7 +319,11 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
                 std::all_of(d.begin(), d.end(), [](const std::complex<double>& z) {
                     return std::isfinite(z.real()) && std::isfinite(z.imag());
                 })) {
-                finish_topk(out, std::move(d), factor, [](size_t j, size_t i) { return i == j ? 1.0 : 0.0; });
+                const MatrixBase* in[] = {&a};
+                EntryCost cost(in);
+                out.declare(cost);
+                core::Plan plan = entry_plan(cost);
+                finish_topk(out, plan, std::move(d), factor, [](size_t j, size_t i) { return i == j ? 1.0 : 0.0; });
                 return;
             }
         }
@@ -381,11 +393,10 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
         // Too small for a Krylov method: dense eigensolver on the materialized matrix.
         // The typed reader reads the matrix in one call. Planned as the LAPACK entries (a basis
         // that reaches n comes here at any n): past RAM refused before the copy is written.
-        const cpu::LapackWork work = symmetric || skew ? (want ? cpu::LapackWork::Eigh : cpu::LapackWork::Eigvalsh)
-                                                       : (want ? cpu::LapackWork::Eig : cpu::LapackWork::Eigvals);
-        const DataType dt = promotion::resolve_linalg_double(a.get_data_type());
-        const core::Plan plan = entry_plan({&a}, cpu::lapack_cost(work, static_cast<uint64_t>(n), static_cast<uint64_t>(n), 0,
-                                               skew ? promotion::resolve_complex(dt) : dt, {&a}));
+        const DataType dt = promotion::resolve_linalg_double(a.get_data_type()), sdt = skew ? promotion::resolve_complex(dt) : dt;
+        cpu::EigenCost cost = symmetric || skew ? cpu::eigh_cost(out.n, sdt, want, {&a}) : cpu::eig_cost(out.n, sdt, want, {&a});
+        out.declare(cost);
+        core::Plan plan = entry_plan({&a}, std::move(cost));
         const auto plain = convert_to<double>(a);
         const Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>> dense(
             std::as_const(*plain).data(PYCAUSET_READ), n, n);
@@ -398,17 +409,13 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
         // faster and rounds differently, so here eigvalsh(a, k) and eigh(a, k) agree to rounding
         // (documented), not bit for bit as on the iterative routes.
         if (symmetric) {
-            DenseVector<double> w(static_cast<uint64_t>(n), std::string());
-            std::unique_ptr<DenseMatrix<double>> V;
-            if (want) {
-                V = std::make_unique<DenseMatrix<double>>(static_cast<uint64_t>(n), static_cast<uint64_t>(n), std::string());
-                eigh(*plain, w, *V);  // ascending; V's columns the vectors (row-major)
-            } else {
-                eigvalsh(*plain, w);
-            }
-            for (const double x : vector_values<double>(w)) vals.emplace_back(x, 0.0);
-            const double* v = want ? V->data(PYCAUSET_READ) : nullptr;
-            finish_topk(out, std::move(vals), factor, [&](size_t j, size_t i) { return v[i * nn + j]; });
+            const auto w = plan.make_vector(cost.values);
+            const auto V = want ? plan.make(cost.vectors) : nullptr;
+            if (want) cpu::eigh(*plain, *w, *V);  // ascending; V's columns the vectors (row-major)
+            else cpu::eigvalsh(*plain, *w);
+            for (const double x : vector_values<double>(*w)) vals.emplace_back(x, 0.0);
+            const double* v = want ? cls::expect<DenseMatrix<double>>(*V).data(PYCAUSET_READ) : nullptr;
+            finish_topk(out, plan, std::move(vals), factor, [&](size_t j, size_t i) { return v[i * nn + j]; });
         } else if (skew) {
             // -iA is Hermitian: its real eigenvalues mu give A's i mu, real parts 0. The spectrum is
             // +- pairs exactly (and 0 for odd n), the solver's mu only to rounding: the ascending
@@ -436,31 +443,29 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
                 vals.emplace_back(0.0, 0.0);
                 src.emplace_back(static_cast<size_t>(n / 2), 1);
             }
-            finish_topk(out, std::move(vals), factor, [&](size_t j, size_t i) {
+            finish_topk(out, plan, std::move(vals), factor, [&](size_t j, size_t i) {
                 const std::complex<double> z = h[src[j].first * nn + i];  // column-major
                 return src[j].second > 0 ? z : std::conj(z);
             });
         } else {
             // LAPACK's ?geev, as eig / eigvals (Eigen's solver runs on one thread).
-            DenseVector<std::complex<double>> w(static_cast<uint64_t>(n), std::string());
-            std::unique_ptr<DenseMatrix<std::complex<double>>> V;
-            if (want) {
-                V = std::make_unique<DenseMatrix<std::complex<double>>>(static_cast<uint64_t>(n), static_cast<uint64_t>(n),
-                                                                        std::string());
-                eig(*plain, w, *V);  // unit columns, row-major
-            } else {
-                eigvals(*plain, w);
-            }
-            for (const auto& x : vector_values<std::complex<double>>(w)) vals.push_back(x);
-            const std::complex<double>* v = want ? V->data(PYCAUSET_READ) : nullptr;
-            finish_topk(out, std::move(vals), factor, [&](size_t j, size_t i) { return v[i * nn + j]; });
+            const auto w = plan.make_vector(cost.values);
+            const auto V = want ? plan.make(cost.vectors) : nullptr;
+            if (want) cpu::eig(*plain, *w, *V);  // unit columns, row-major
+            else cpu::eigvals(*plain, *w);
+            for (const auto& x : vector_values<std::complex<double>>(*w)) vals.push_back(x);
+            const std::complex<double>* v = want ? cls::expect<DenseMatrix<std::complex<double>>>(*V).data(PYCAUSET_READ) : nullptr;
+            finish_topk(out, plan, std::move(vals), factor, [&](size_t j, size_t i) { return v[i * nn + j]; });
         }
         return;
     }
     if (block) {
         BlockVectors bv;
-        std::vector<std::complex<double>> vals = block_krylov_schur(a, kind, k, m, tol, want ? &bv : nullptr, op);
-        finish_topk(out, std::move(vals), factor, [&](size_t j, size_t i) {
+        KrylovCost cost = block_krylov_cost(a, kind, k, m, op);
+        out.declare(cost);
+        core::Plan plan = entry_plan({&a}, std::move(cost));
+        std::vector<std::complex<double>> vals = block_krylov_schur(a, kind, k, m, tol, plan, cost, want ? &bv : nullptr, op);
+        finish_topk(out, plan, std::move(vals), factor, [&](size_t j, size_t i) {
             const uint64_t c = static_cast<uint64_t>(bv.col[j]);
             const double re = bv.X[c * bv.n + i];
             if (bv.sign[j] == 0) return std::complex<double>(re, 0.0);
@@ -472,16 +477,15 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
 
     // One plan over the call (Spectra's basis in RAM, A declared: read at least once a basis
     // vector), as the block solver's; its products' plans nest in it.
-    core::Operand stored;
-    if (const auto mp = a.shared_mapper(); mp && !mp->is_pending()) stored = {mp.get(), mp->get_data_size()};
-    core::Cost cost = cpu_detail::krylov_cost(static_cast<uint64_t>(n), static_cast<uint64_t>(ncv), &stored, static_cast<double>(ncv), 1);
-    cost.label = op;
-    const core::Plan plan = entry_plan({&a}, std::move(cost));
+    const double nc = static_cast<double>(ncv);
+    core::Cost cost = cpu_detail::krylov_cost(a, nd * nc, 4.0 * nc * nc + nd * nc, nc, op);
+    out.declare(cost);
+    core::Plan plan = entry_plan({&a}, std::move(cost));
     MatVecOperator mv(a, op);
     std::vector<std::complex<double>> vals;
     Spectra::GenEigsSolver<MatVecOperator> eigs(mv, k, ncv);
     if (!start_krylov(eigs, mv, a, op)) {  // the zero matrix: every value 0, the unit vectors
-        finish_topk(out, std::vector<std::complex<double>>(static_cast<size_t>(k)), factor,
+        finish_topk(out, plan, std::vector<std::complex<double>>(static_cast<size_t>(k)), factor,
                     [](size_t j, size_t i) { return i == j ? 1.0 : 0.0; });
         return;
     }
@@ -546,14 +550,6 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
         const std::complex<double> x = X(static_cast<Eigen::Index>(i), static_cast<Eigen::Index>(col[j].first));
         return col[j].second ? std::conj(x) : x;
     });
-}
-
-void cpu::eigvals_arnoldi(const MatrixBase& a, VectorBase& out, int k, int m, double tol, bool skew) {
-    // Symmetric input has a real output (real values), everything else complex.
-    const bool symmetric = !is_complex_dtype(out.get_data_type());
-    eig_topk(a, out, nullptr, k, m, tol,
-             symmetric ? TopkKind::Symmetric : skew ? TopkKind::Antisymmetric : TopkKind::General,
-             std::complex<double>(1.0, 0.0), "eigvals_arnoldi");
 }
 
 namespace {

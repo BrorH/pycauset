@@ -101,7 +101,7 @@ core::Plan entry_plan(std::span<const core::Operand> ops, uint64_t result, bool 
     return core::Plan(cost);
 }
 
-core::Plan entry_plan(std::initializer_list<const MatrixBase*> reads, core::Cost cost, core::Plan::Handed part) {
+core::Plan entry_plan(std::initializer_list<const MatrixBase*> reads, core::Cost&& cost, core::Plan::Handed part) {
     std::vector<core::Operand> ops;
     for (int i = 0; i < cost.n_operands; ++i) ops.push_back(cost.operand(i));
     if (cost.n_parts == 0) {

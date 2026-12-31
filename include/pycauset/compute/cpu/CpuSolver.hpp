@@ -84,26 +84,41 @@ bool closure_product_ok(const MatrixBase& m);
 
 double dot(const VectorBase& a, const VectorBase& b);
 
-std::unique_ptr<TriangularMatrix<double>> compute_k_matrix(
-    const TriangularMatrix<bool>& C,
-    double a,
-    const std::string& output_path);
+std::unique_ptr<MatrixBase> compute_k_matrix(const TriangularMatrix<bool>& C, double a);
 
 // The dense LAPACK routines (each works in RAM: its operand copied whole, plus its workspace).
 // (lu_factor, lu and cholesky are planned by their slabs: compute/ooc/SlabLu.hpp.)
-// (SvdFull: svd with full_matrices, its U m x m and V^H n x n; Svd: the reduced factors.
-// QrComplete: qr with mode="complete", its Q m x m and R m x n.)
-enum class LapackWork { Eigvalsh, Eigh, Eigvals, Eig, Qr, Svdvals, Svd, Solve, Lstsq, Expm, Sqrtm, Logm, Pinv, SvdFull, QrComplete };
-// The cost of routine `w` on an m x n operand (with nrhs right-hand sides for Solve / Lstsq;
-// Solve also plans lu_solve / cho_solve with a factor: the factor in RAM and the solution) in
-// LAPACK dtype `dt`, for the entry's plan (core/MemoryPlan.hpp): the RAM it holds, claimed for
-// the call. The entry functions (math/) make the plan before they write anything for the call (a
-// conversion of the operand, an output, a right-hand side), so a refusal past RAM costs nothing
-// and names the numbers; the kernels do not check again. The eigen routines' refusal points to
-// the top-k solvers, which work out of core. `written`: the operands the entry writes out in `dt`
-// (those not lapack_reads_in_place), counted with the outputs as storage the call creates.
-core::Cost lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs, DataType dt,
-                       std::initializer_list<const MatrixBase*> written = {});
+// The cost of a LAPACK routine that works in memory, for its entry's plan (core/MemoryPlan.hpp): one route holding
+// `held` bytes, claimed for the call, and what each of `written` takes, the operands the entry writes out in LAPACK
+// dtype `dt` first (those not lapack_reads_in_place). `writing`: the bytes still held while its results are written
+// (below 0: all). Each routine below states its own bytes and declares its storages; `label` is printed only. The
+// entry functions (math/) make the plan before they write anything for the call, so a refusal past the memory costs
+// nothing and names the numbers; the kernels do not check again.
+core::Cost lapack_cost(const char* label, DataType dt, double held, std::initializer_list<const MatrixBase*> written = {},
+                       double writing = -1);
+// ?heevd and ?geev of an n x n operand, with or without the vectors. (Past the memory their refusals point to the
+// top-k solvers, which work out of core.)
+struct EigenCost : core::Cost {
+    core::StoreId values, vectors;
+};
+EigenCost eigh_cost(uint64_t n, DataType dt, bool vectors, std::initializer_list<const MatrixBase*> written = {});
+EigenCost eig_cost(uint64_t n, DataType dt, bool vectors, std::initializer_list<const MatrixBase*> written = {});
+// Q m x k and R k x n (k = m: mode "complete"); a square R a triangle.
+struct QrCost : core::Cost {
+    core::StoreId q, r;
+};
+QrCost qr_cost(uint64_t m, uint64_t n, uint64_t k, DataType dt, std::initializer_list<const MatrixBase*> written = {});
+// U m x uc, s and V^H vr x n (the reduced factors, or the square ones); uc = vr = 0: s alone.
+struct SvdCost : core::Cost {
+    core::StoreId u, s, vt;
+};
+SvdCost svd_cost(uint64_t m, uint64_t n, uint64_t uc, uint64_t vr, DataType dt, std::initializer_list<const MatrixBase*> written = {});
+// X, n x nrhs, from an n x n matrix or its factor in memory.
+struct SolutionCost : core::Cost {
+    core::StoreId x;
+};
+SolutionCost solve_cost(uint64_t n, uint64_t nrhs, DataType dt, std::initializer_list<const MatrixBase*> written = {});
+SolutionCost lstsq_cost(uint64_t m, uint64_t n, uint64_t nrhs, DataType dt, std::initializer_list<const MatrixBase*> written = {});
 // Whether the LAPACK kernels read m as it is (plain dense storage of `dt`); else it is written out.
 bool lapack_reads_in_place(const MatrixBase& m, DataType dt);
 
@@ -113,8 +128,9 @@ void qr(const MatrixBase& in, MatrixBase& Q, MatrixBase& R);
 void lu_solve(const MatrixBase& F, const std::vector<int64_t>& piv, const MatrixBase& B, MatrixBase& X, int trans,
               bool singular_raises);
 // A X = B (A square; plain dense A and B of one LAPACK dtype): lu_factor then lu_solve, for a
-// kernel's own matrix (expm); the entry solve reuses the cached factor instead.
-void solve(const MatrixBase& A, const MatrixBase& B, MatrixBase& X);
+// kernel's own matrix (expm), the factor and its interchanges (int32) into F and piv; the entry solve reuses the
+// cached factor instead.
+void solve(const MatrixBase& A, const MatrixBase& B, MatrixBase& X, MatrixBase& F, VectorBase& piv);
 // X = A^-1 B for A = L L^H (`lower`: C's lower triangle is L) or U^H U (C's upper triangle is U).
 void cho_solve(const MatrixBase& C, bool lower, const MatrixBase& B, MatrixBase& X);
 void svd(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& VT);
@@ -137,20 +153,31 @@ bool symmetric_inverse(MatrixBase& A, int kind);
 // expm). Contract: `a` a plain square DenseMatrix<T> (T float32 / float64 / complex64 /
 // complex128), `out` a DenseMatrix<T> of its size. `upper`: a's class is an upper triangle
 // (products and the solve triangular, the diagonal and superdiagonal formed directly at each
-// squaring); the result is then upper triangular too.
-void expm(const MatrixBase& a, MatrixBase& out, bool upper);
+// squaring); the result is then a packed upper triangle too. Its plan, of an expm_cost, makes the result
+// and the square matrices it works on: U, V, the solution X and, for a full matrix, the factor of V - U.
+struct ExpmCost : core::Cost {
+    core::StoreId out, u, v, x, f, piv;
+};
+ExpmCost expm_cost(uint64_t n, DataType dt, bool upper);
+std::unique_ptr<MatrixBase> expm(const MatrixBase& a, bool upper, core::Plan& plan, const ExpmCost& stores);
 // The principal square root (log = false) or logarithm (log = true) through a Schur form A =
 // Z T Z^H (?gees; `upper`: a is upper triangular and is its own Schur form), as scipy.linalg's
 // sqrtm / logm. Contract: `a` a plain square DenseMatrix<T> of a LAPACK dtype, finite (else
-// std::invalid_argument). The value is dense, of a's dtype when real input has a real result (no
+// std::invalid_argument). The value is new, of a's dtype when real input has a real result (no
 // eigenvalue on the negative real axis; logm's imaginary rounding is dropped then), else of its
-// complex dtype; upper triangular when `upper`. logm of a singular matrix raises linalg_error.
+// complex dtype; a packed triangle when `upper`. logm of a singular matrix raises linalg_error.
 struct SchurFunction {
     std::unique_ptr<MatrixBase> value;
     bool singular = false;         // an eigenvalue is exactly 0 (sqrtm: the root may not exist)
     bool ill_conditioned = false;  // a Sylvester solve was perturbed (sqrtm)
 };
-SchurFunction schur_function(const MatrixBase& a, bool log, bool upper);
+// Its plan is of a schur_cost: which dtype the value has is known from the eigenvalues, so both are declared (a
+// complex `a`: `complex` alone).
+struct SchurCost : core::Cost {
+    core::StoreId real, complex;
+};
+SchurCost schur_cost(uint64_t n, DataType dt, bool log, bool upper);
+SchurFunction schur_function(const MatrixBase& a, bool log, bool upper, core::Plan& plan, const SchurCost& stores);
 
 // Eigen Solvers
 // Hermitian/Symmetric (Real eigenvalues)
@@ -161,15 +188,14 @@ void eigvalsh(const MatrixBase& in, VectorBase& eigenvalues);  // reads the lowe
 void eig(const MatrixBase& in, VectorBase& eigenvalues, MatrixBase& eigenvector_right);
 void eigvals(const MatrixBase& in, VectorBase& eigenvalues);
 
-// skew: `a` is exactly antisymmetric (out complex128); out float64: exactly symmetric.
-void eigvals_arnoldi(const MatrixBase& a, VectorBase& out, int k, int m, double tol, bool skew = false);
 // Which solver a top-k problem takes (decided exactly by the caller): the block solver for
 // symmetric and antisymmetric input, Arnoldi for the rest.
 enum class TopkKind { General, Symmetric, Antisymmetric };
-// The k eigenvalues of largest magnitude (times `factor`) and, with `vectors` (a new n x k
-// float64 or complex128 matrix), their unit eigenvectors (CpuIterative.cpp).
-void eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors, int k, int m, double tol,
-              TopkKind kind, std::complex<double> factor, const char* op);
+// The k eigenvalues of largest magnitude (times `factor`) in dtype `values` and, for a dtype `vectors` (UNKNOWN:
+// none), their unit eigenvectors, n x k (CpuIterative.cpp).
+std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_topk(
+    const MatrixBase& a, DataType values, DataType vectors, int k, int m, double tol, TopkKind kind,
+    std::complex<double> factor, const char* op);
 
 }  // namespace cpu
 

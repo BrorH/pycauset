@@ -161,7 +161,7 @@ std::unique_ptr<MatrixBase> Destination::Aside::take(uint64_t rows, uint64_t col
 
 StoreId Stores::add(const Shape& shape, How how, Store kind, const char* name) {
     if (n_ == kMost) throw std::logic_error("core::Stores: more storages declared than a cost holds");
-    at_[n_] = {shape, ObjectFactory::storage_bytes(shape), name, kind, how, false, false, false, -1};
+    at_[n_] = {shape, ObjectFactory::storage_bytes(shape), name, kind, how, false, false, false, false, -1};
     return {n_++};
 }
 
@@ -176,7 +176,19 @@ StoreId Stores::result(const Shape& shape, How how, std::span<const MatrixBase* 
     return id;
 }
 
+StoreId Stores::returned(const char* name, const Shape& shape, How how) {
+    const StoreId id = add(shape, how, Store::Result, name);
+    result_bytes += at_[id.at].bytes;
+    return id;
+}
+
 StoreId Stores::temp(const char* name, const Shape& shape, How how) { return add(shape, how, Store::Temp, name); }
+
+StoreId Stores::temp_in_ram(const char* name, const Shape& shape, How how) {
+    const StoreId id = temp(name, shape, how);
+    at_[id.at].in_ram = true;
+    return id;
+}
 
 [[noreturn]] static PYCAUSET_NOINLINE void refuse_making(const char* made) {
     if (!made) throw std::logic_error("Plan::make: a storage its cost did not declare");
