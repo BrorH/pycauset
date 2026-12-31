@@ -5,11 +5,10 @@ make is a breach ("undeclared"), and tests/conftest.py fails any test that cause
 writes whole comes filled with a pattern in every test (conftest too), so a value or a padding byte left out shows.
 """
 
+import os
 import re
 
 import pycauset as pc
-
-import os
 
 import numpy as np
 import pytest
