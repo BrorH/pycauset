@@ -269,6 +269,10 @@ set(PYCAUSET_SOURCES
     src/math/ElementwisePredicates.cpp
     src/math/ElementwiseTranscendental.cpp
     src/math/BinaryFunctions.cpp
+    src/math/StreamWalksInt.cpp
+    src/math/StreamWalksUInt.cpp
+    src/math/StreamWalksReal.cpp
+    src/math/StreamWalksComplex.cpp
     src/math/ValuesInt.cpp
     src/math/ValuesUInt.cpp
     src/math/ValuesReal.cpp
@@ -345,6 +349,12 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT
     target_compile_options(pycauset_core PRIVATE /clang:-fopenmp-simd)
 elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     target_compile_options(pycauset_core PRIVATE -fopenmp-simd)
+    # GCC's inlining may grow a unit by 40% of its size. Units that no longer compile the value
+    # reader's constructor (Values.hpp) are smaller, and their row loops lost inlined helpers to
+    # that limit: 60% gives them back (documentation/internals/Build System.md).
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        target_compile_options(pycauset_core PRIVATE --param=inline-unit-growth=60)
+    endif()
 endif()
 set_property(TARGET pycauset_core PROPERTY POSITION_INDEPENDENT_CODE ON)
 # Hidden on Linux like the module's own code (below): nothing of the engine is exported.

@@ -54,6 +54,14 @@ constexpr auto wrapping_apply(A a, B b, Op op) {
 #define PYCAUSET_NOINLINE
 #endif
 
+// A template defined in one unit and called from others: a combination that unit lacks is an error at link. (Without it a
+// shared module on Linux links, and fails when it is loaded.)
+#if defined(__GNUC__) || defined(__clang__)
+#define PYCAUSET_HIDDEN __attribute__((visibility("hidden")))
+#else
+#define PYCAUSET_HIDDEN
+#endif
+
 // x / y as NumPy computes it. Complex: Smith's method with NumPy's zero-denominator branch
 // (each part divided by |Re y|), so infinities and NaNs match NumPy where std::complex
 // division differs, e.g. x / (-0 + 0j) (found by the atlas on skew-Hermitian operands). Real
