@@ -50,7 +50,7 @@ static std::unique_ptr<VectorBase> bool_symmetric_counts(const SymmetricMatrix<b
     cpu::matrix_vector_multiply(*U, v, *up);
     cpu::matrix_vector_multiply(*U->transposed_clone(), v, *down);
     int64_t* y = cls::expect<DenseVector<int64_t>>(*up).data(PYCAUSET_RAW);
-    const int64_t* z = cls::data<int64_t>(*down, PYCAUSET_READ);
+    const int64_t* z = cls::expect<DenseVector<int64_t>>(*down).data(PYCAUSET_READ);
     for (uint64_t i = 0; i < n; ++i) y[i] += z[i];
     for_each_bit(x, n, [&](uint64_t i) { y[i] -= static_cast<int64_t>(*reinterpret_cast<const uint64_t*>(B.stored_row(i).ptr) & 1); });  // bit 0: (i, i)
     debug_trace::set_last("cpu.matvec.bool_symmetric");
@@ -268,7 +268,7 @@ static std::unique_ptr<VectorBase> closure_int_matvec(const MatrixBase& m, const
     cpu::matrix_vector_multiply(*cl->bits().transposed_clone(), v, *down);
     const int64_t k = static_cast<int64_t>(*unit), sg = cl->sign();
     int64_t* y = cls::expect<DenseVector<int64_t>>(*up).data(PYCAUSET_RAW);
-    const int64_t* z = cls::data<int64_t>(*down, PYCAUSET_READ);
+    const int64_t* z = cls::expect<DenseVector<int64_t>>(*down).data(PYCAUSET_READ);
     for (uint64_t i = 0; i < n; ++i) y[i] = k * (y[i] + sg * z[i]);  // within the bound: no overflow
     debug_trace::set_last("cpu.matvec.int_closure");
     if (target == DataType::INT64) return up;

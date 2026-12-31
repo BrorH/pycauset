@@ -81,7 +81,6 @@ src/math/Kron.cpp	kron_rows	values	row walk	1	waits: Part B, short rows not take
 src/math/LinearAlgebra.cpp	dispatch_matmul	values	hand arithmetic	1	waits: Part B, repair a few places
 src/math/LinearAlgebra.cpp	int_panel_product	op.structure	structure compared	2	unsorted: picks a kernel or a read order for a class already decided; about 45 of these 66 wait for Part B (the audit of 28 December)
 src/math/LinearAlgebra.cpp	matmul_cost	op.structure	structure compared	1	unsorted: picks a kernel or a read order for a class already decided; about 45 of these 66 wait for Part B (the audit of 28 December)
-src/math/LinearAlgebra.cpp	mm_dense_result	op.structure	structure compared	1	unsorted: picks a kernel or a read order for a class already decided; about 45 of these 66 wait for Part B (the audit of 28 December)
 src/math/LinearAlgebra.cpp	nonnegative_int_power	op.structure	structure compared	2	waits: Part B, which class an inverse, a matrix function or a power keeps is written here; the resolver has no rule for a function of a matrix (one short table: diagonal, triangle, symmetric, Hermitian stay)
 src/math/LinearAlgebra.cpp	packed_product	op.structure	structure compared	1	unsorted: picks a kernel or a read order for a class already decided; about 45 of these 66 wait for Part B (the audit of 28 December)
 src/math/LinearAlgebra.cpp	plan_lazy_product	op.structure	structure compared	1	unsorted: picks a kernel or a read order for a class already decided; about 45 of these 66 wait for Part B (the audit of 28 December)

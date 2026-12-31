@@ -221,15 +221,17 @@ static ReductionValue sum_of_product_blocks(const MatrixBase& l, const MatrixBas
         });
 
     // The operands' storage read once each (mirrored: one storage, every element once): their residency is this plan's,
-    // and the read check holds the blocks to it. The scratch is made inside it, a step each (as many as threads).
+    // and the read check holds the blocks to it. The scratch is the working memory it wants, a step each: as many
+    // as the room holds (none in a file: a block over them makes its own).
     const MatrixBase* in[] = {&l, &rt};
-    const core::Plan plan = entry_plan(EntryCost(in));
     const DataType pd = promotion::resolve(promotion::BinaryOp::ElementwiseMultiply, l.get_data_type(),
                                            rt.get_data_type()).result_dtype;
+    const core::Shape block{std::min(band, rows), std::min(width, k), pd};
+    const uint64_t each = result_bytes_of(block.rows, block.cols, pd, Structure::DENSE);
+    const size_t most = pd == DataType::BIT || blocks.size() < 2 ? 0 : std::min<size_t>(ThreadPool::get_num_threads(), blocks.size());
+    const core::Plan plan = entry_plan(EntryCost(in, most * each, Work::wanted));
     std::vector<std::unique_ptr<MatrixBase>> free;
-    if (pd != DataType::BIT && blocks.size() > 1)
-        for (size_t t = std::min<size_t>(ThreadPool::get_num_threads(), blocks.size()); t > 0; --t)
-            free.push_back(zeros({std::min(band, rows), std::min(width, k), pd}));
+    while (free.size() < most && (free.size() + 1) * each <= plan.claimed()) free.push_back(zeros(block));
     std::mutex free_mutex;
     std::vector<ReductionValue> part(blocks.size());
     ParallelFor(0, part.size(), [&](size_t q) {

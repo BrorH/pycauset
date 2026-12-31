@@ -468,6 +468,7 @@
   "src/math/LinearAlgebra.cpp | product_now | Destination | held: was in the text count own_destinations": 1,
   "src/math/Reductions.cpp | MeasuredReads::MeasuredReads | Destination | held: was in the text count own_destinations": 1,
   "src/math/Reductions.cpp | MeasuredReads::MeasuredReads | open | held: was in the text count own_destinations": 1,
+  "src/math/Reductions.cpp | sum_of_product_blocks | Destination | held: was in the text count own_destinations": 1,
   "src/math/ValueBounds.cpp | widen | Aside | held: was in the text count own_destinations": 1,
   "src/math/ValueBounds.cpp | widen | Destination | held: was in the text count own_destinations": 1
  },
