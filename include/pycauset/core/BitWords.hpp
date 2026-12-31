@@ -99,9 +99,9 @@ inline void select_by_bytes(const bool* __restrict x, uint64_t n, T zero, T one,
     }
 }
 // out[k] = bit ? v1 : v0 over bits from bit b0 of a row's words (one-byte values by byte masks, wider
-// ones by a table index per bit).
+// ones by a table index per bit). Inlined: row loops call it for every row.
 template <typename T>
-void select_words(const uint64_t* w, uint64_t b0, uint64_t len, T v0, T v1, T* __restrict out) {
+PYCAUSET_SCALAR_INLINE void select_words(const uint64_t* w, uint64_t b0, uint64_t len, T v0, T v1, T* __restrict out) {
     uint64_t k = 0;
     if constexpr (sizeof(T) == 1) {
         if (b0 % 8 == 0) {
