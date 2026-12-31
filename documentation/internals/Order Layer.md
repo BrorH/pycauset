@@ -221,7 +221,7 @@ a 4 TB result against 62.5 GB of bits), and the entry's matmul plan already decl
 
 Every family follows the engine's kernel rules: one kernel per family, templated on the tile
 form and the vector width (picked once per call); loops run through `ParallelFor` or call
-`core::long_run_tick`, so Ctrl-C and the progress line work; scratch buffers come from
+`core::check_interrupt`, so Ctrl-C and the progress line work; scratch buffers come from
 `core::PoolScratch`; Windows rules apply (wide integer lanes have SSE2 and AVX forms chosen at
 run time, as `fused_lanes`).
 

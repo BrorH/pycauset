@@ -55,8 +55,8 @@ namespace pycauset {
 namespace {
 // C = op(A) op(B), row-major ?gemm (alpha 1, beta 0; with `add` beta 1: C += op(A) op(B), one term
 // of a sum of products added where it is stored, no ?syrk). A large product (from 2 x 10^10 flops: a
-// tenth of a second here) runs as row panels of C, in blocks: Ctrl-C between the panels, and the
-// panels done are the progress line's fraction (core::long_run_tick). One call would not return
+// tenth of a second here) runs as row panels of C, in blocks: Ctrl-C between the blocks, and the
+// blocks done are the progress line's fraction (core::LoopProgress). One call would not return
 // to Python for the whole product. The panels and their column blocks are ooc::gemm_grid's.
 // `tiled` (bytes, the matmul plan's ooc.tiled_gemm route) makes the same calls over strips of
 // operands that do not fit the memory (ooc/TiledGemm.hpp); `files`: the operands' storages.
@@ -88,7 +88,7 @@ void gemm_watched(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N
     const blas_int ldc = out.ldc;
     // op(A)'s row 0 and op(B)'s column 0 as strided vectors.
     const blas_int inc_a = a_rows ? 1 : lda, inc_b = b_rows ? ldb : 1;
-    if (K == 0) {  // an empty inner dimension: zeros (?syrk's xerbla rejects its leading dimension 0)
+    if (M == 0 || N == 0 || K == 0) {  // nothing to multiply: zeros where C has elements (?syrk's xerbla rejects a leading dimension 0)
         if (!add)
             for (blas_int i = 0; i < M; ++i) std::fill_n(c + static_cast<size_t>(i) * ldc, N, T(0));
         return;
@@ -130,24 +130,22 @@ void gemm_watched(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N
     const bool gram = !add && a == b && lda == ldb && M == N && !ca && !cb && a_rows != b_rows;
     const ooc::GemmGrid grid = ooc::gemm_grid(M, N, K, rules::Rules<T>::is_complex, gram, sizeof(T));
     if (tiled && grid.rows < M) return ooc::tiled_gemm<T>(ta, tb, M, N, K, a, lda, b, ldb, out, files, gram, grid, tiled, add);
-    const auto started = std::chrono::steady_clock::now();
-    bool reported = false;
+    const size_t across = static_cast<size_t>((N + grid.cols - 1) / grid.cols);  // blocks a panel
+    core::LoopProgress progress(across * static_cast<size_t>((M + grid.rows - 1) / grid.rows));
+    size_t done = 0;
     for (blas_int p0 = 0; p0 < M; p0 += grid.rows) {
         const blas_int p1 = std::min(M, p0 + grid.rows);
         const T* ap = a_rows ? a + static_cast<size_t>(p0) * lda : a + p0;
-        for (blas_int j0 = 0; j0 < N; j0 += grid.cols)
+        for (blas_int j0 = 0; j0 < N; j0 += grid.cols) {
+            if (grid.rows < M) progress.check_interrupt(done++);  // (it pauses while memory is short)
             ooc::gemm_block<T>(ta, tb, K, ap, lda, b_rows ? b + j0 : b + static_cast<size_t>(j0) * ldb, ldb, out, p0, p1,
                                j0, std::min(N, j0 + grid.cols), gram, beta);
-        if (grid.rows < M) {
-            // The panel's rows of C, for the dirty-data budget when C is a file (the writer waits
-            // past it for the write-behind; long_run_tick pauses while memory is short).
-            if (core::write_behind_tracks(out.base())) out.account(p0, p1, 0, out.packed ? N : ldc);
-            core::long_run_tick(std::chrono::steady_clock::now(), static_cast<size_t>(p1), static_cast<size_t>(M), started,
-                                reported);
         }
+        // The panel's rows of C, for the dirty-data budget when C is a file (the writer waits
+        // past it for the write-behind).
+        if (grid.rows < M && core::write_behind_tracks(out.base())) out.account(p0, p1, 0, out.packed ? N : ldc);
     }
     if (gram && !out.packed) ooc::mirror_lower(c, static_cast<size_t>(ldc), size_t{0}, static_cast<size_t>(M));
-    if (reported) core::long_run_finish(started);
 }
 }  // namespace
 
@@ -711,7 +709,7 @@ bool triangular_gemm(const TriangularMatrix<T>& A, const TriangularMatrix<T>& B,
             const auto M = static_cast<blas_int>(rows), N = static_cast<blas_int>(w), ld = static_cast<blas_int>(n);
             const T* a0 = ad + i0 * n + i0;
             const T* b0 = bd + i0 * n + i0;
-            core::long_run_check_interrupt();  // Ctrl-C between the row blocks
+            core::check_interrupt();  // Ctrl-C between the row blocks
             if constexpr (rules::Rules<T>::is_real) {  // (T: a BLAS type)
                 gemm_watched<T>(CblasNoTrans, CblasNoTrans, M, N, N, a0, ld, b0, ld, {cd, N});
             } else {

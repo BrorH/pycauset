@@ -25,7 +25,6 @@
 #include <algorithm>
 #include <limits>
 #include <optional>
-#include <chrono>
 #include <cmath>
 #include <stdexcept>
 
@@ -101,9 +100,7 @@ void panels(const MatrixBase& a, const MatrixBase& b, io::Stored& res, uint64_t 
     const core::PoolScratch<F> bp(kc * n), ap(mh * kc), cp(mh * n);
     std::vector<R*> held(std::min(band, m));  // the band's rows, where the writer put them
     auto out = res.rows<R>();
-    const auto started = std::chrono::steady_clock::now();
-    bool reported = false;
-    const uint64_t steps = ((k + kc - 1) / kc) * ((m + mh - 1) / mh);
+    core::LoopProgress progress(((k + kc - 1) / kc) * ((m + mh - 1) / mh));
     uint64_t done = 0;
     for (uint64_t b0 = 0; b0 < m; b0 += band) {
         const uint64_t b1 = std::min(m, b0 + band);
@@ -125,13 +122,12 @@ void panels(const MatrixBase& a, const MatrixBase& b, io::Stored& res, uint64_t 
                 ParallelFor(0, ih, [&](size_t i) {
                     for (uint64_t j = 0; j < n; ++j) o[i][j] += static_cast<R>(c[i * n + j]);
                 });
-                core::long_run_tick(std::chrono::steady_clock::now(), ++done, steps, started, reported);
+                progress.check_interrupt(++done);
             }
         }
         ParallelFor(0, b1 - b0, [&](size_t i) { out.put_span(held[i], b0 + i, n); });
     }
     res.finish();
-    if (reported) core::long_run_finish(started);
 }
 
 // A packed A (a triangle or the real symmetric family, its storage read in T: cpu_detail::

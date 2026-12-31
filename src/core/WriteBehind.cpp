@@ -310,22 +310,16 @@ void pass_locked(State& s, bool drop = false, bool release = true, bool evict = 
     }
 }
 
-// Waits until `done()`, re-checking every 50 ms. On a thread that is not one of the pool's
-// workers (the one that called the operation) a pending Ctrl-C ends the wait with
-// pycauset::interrupted: a pause may last as long as memory is short.
+// Waits until `done()`, re-checking every 50 ms. Ctrl-C ends the wait with pycauset::interrupted: a
+// pause may last as long as memory is short.
 template <class Done>
 void wait_until(State& s, Done done) {
-    const bool poll = !ThreadPool::on_worker_thread();
-    auto last_poll = std::chrono::steady_clock::now();
     std::unique_lock<std::mutex> lk(s.throttle_m);
     while (!done()) {
         s.throttle_cv.wait_for(lk, std::chrono::milliseconds(50));
-        if (poll && std::chrono::steady_clock::now() - last_poll > std::chrono::milliseconds(200)) {
-            last_poll = std::chrono::steady_clock::now();
-            lk.unlock();
-            long_run_check_interrupt();
-            lk.lock();
-        }
+        lk.unlock();
+        check_interrupt();
+        lk.lock();
     }
 }
 

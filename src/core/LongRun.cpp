@@ -73,6 +73,7 @@ struct OpState {
 
 thread_local OpState* t_op = nullptr;       // set on the threads doing an operation's work
 thread_local bool t_watching = false;       // this thread watches t_op (the one that started it)
+thread_local const std::atomic<bool>* t_loop_stopped = nullptr;  // LoopOnWorker: a pool worker's loop
 thread_local const char* t_name = nullptr;  // OperationName
 thread_local const char* t_phase = nullptr;  // OperationPhase before an operation starts
 
@@ -214,10 +215,39 @@ OperationPhase::~OperationPhase() {
 
 bool in_watched_operation() { return t_op != nullptr; }
 
-const std::atomic<bool>* stop_flag() { return t_op ? &t_op->stop : nullptr; }
+bool interruptible() { return t_op != nullptr || t_loop_stopped != nullptr; }
 
-void throw_if_stopped(const std::atomic<bool>* flag) {
-    if (flag && flag->load(std::memory_order_relaxed)) throw interrupted("pycauset: interrupted");
+LoopOnWorker::LoopOnWorker(const std::atomic<bool>& stopped) noexcept { t_loop_stopped = &stopped; }
+LoopOnWorker::~LoopOnWorker() { t_loop_stopped = nullptr; }
+
+namespace {
+void throw_if(bool stop) {
+    if (stop) throw interrupted("pycauset: interrupted");
+}
+// check_interrupt on a thread that is not a pool worker; true when, outside an operation, it asked
+// Python this time (a loop then draws its own progress).
+bool ask(Clock::time_point now) {
+    if (OpState* op = t_op) {
+        if (t_watching) watch(*op, now);
+        throw_if(op->stop.load(std::memory_order_relaxed));
+        return false;
+    }
+    const int64_t now_ns = ns_of(now);
+    int64_t last = g_last_ns.load(std::memory_order_relaxed);
+    if (now_ns - last < kTickNs || !g_last_ns.compare_exchange_strong(last, now_ns, std::memory_order_relaxed)) return false;
+    const InterruptPoll poll = g_poll.load();
+    throw_if(poll && poll());
+    return true;
+}
+}  // namespace
+
+void check_interrupt() {
+    if (t_loop_stopped) throw_if(t_loop_stopped->load(std::memory_order_relaxed));
+    else ask(Clock::now());
+}
+void check_interrupt(Clock::time_point now) {
+    if (t_loop_stopped) throw_if(t_loop_stopped->load(std::memory_order_relaxed));
+    else ask(now);
 }
 
 void begin_blocking_step(double seconds, bool checks_ctrl_c) {
@@ -261,57 +291,40 @@ void expect_progress() {
         op->owned_reports.store(true, std::memory_order_relaxed);
 }
 
-void long_run_tick(Clock::time_point now, size_t done, size_t total, Clock::time_point started, bool& reported) {
+void LoopProgress::check_interrupt(size_t done, Clock::time_point now) {
+    if (t_loop_stopped) return throw_if(t_loop_stopped->load(std::memory_order_relaxed));
     // Every long loop slows down while memory is short and PyCauset is what grows (the
     // write-behind's pause, as ParallelFor's chunks): the loops that are not ParallelFor (the
     // product panels, the tiled GEMM, save) waited for nothing and could take the machine's
     // memory to 0 between two passes.
     if (write_behind_throttled()) write_behind_wait();
+    const bool asked = ask(now);
+    if (total_ == 0 || done == 0) return;
     if (OpState* op = t_op) {
-        if (t_watching) watch(*op, now);
-        if (op->stop.load(std::memory_order_relaxed)) throw interrupted("pycauset: interrupted");
-        if (total != 0 && !op->owned.load(std::memory_order_relaxed)) {
-            op->fraction.store(static_cast<double>(done) / static_cast<double>(total), std::memory_order_relaxed);
-            op->step_start_ns.store(ns_of(started), std::memory_order_relaxed);
-            op->step_estimate.store(-1.0, std::memory_order_relaxed);
-        }
+        if (op->owned.load(std::memory_order_relaxed)) return;
+        op->fraction.store(static_cast<double>(done) / static_cast<double>(total_), std::memory_order_relaxed);
+        op->step_start_ns.store(ns_of(started_), std::memory_order_relaxed);
+        op->step_estimate.store(-1.0, std::memory_order_relaxed);
         return;
     }
-    const int64_t now_ns = ns_of(now);
-    int64_t last = g_last_ns.load(std::memory_order_relaxed);
-    if (now_ns - last < kTickNs) return;
-    if (!g_last_ns.compare_exchange_strong(last, now_ns, std::memory_order_relaxed)) return;
-    if (const InterruptPoll poll = g_poll.load(); poll && poll()) throw interrupted("pycauset: interrupted");
     const ProgressReport report = g_report.load();
-    if (!report || total == 0) return;
-    const double elapsed = std::chrono::duration<double>(now - started).count();
-    if (elapsed < g_report_after.load() || done == 0) return;
-    const double f = static_cast<double>(done) / static_cast<double>(total);
+    const double elapsed = std::chrono::duration<double>(now - started_).count();
+    if (!asked || !report || elapsed < g_report_after.load()) return;
+    const double f = static_cast<double>(done) / static_cast<double>(total_);
     report(t_name ? t_name : "working", f, elapsed, elapsed * (1.0 - f) / f, false);
-    reported = true;
+    drawn_ = true;
 }
 
-void long_run_check_interrupt() {
-    if (OpState* op = t_op) {
-        if (t_watching) watch(*op, Clock::now());
-        if (op->stop.load(std::memory_order_relaxed)) throw interrupted("pycauset: interrupted");
-        return;
-    }
-    if (const InterruptPoll poll = g_poll.load(); poll && poll()) throw interrupted("pycauset: interrupted");
-}
-
-void long_run_finish(Clock::time_point started) {
-    if (t_op) return;  // the operation's watcher erases its line
-    if (const ProgressReport report = g_report.load()) {
-        const double elapsed = std::chrono::duration<double>(Clock::now() - started).count();
-        report(t_name ? t_name : "working", 1.0, elapsed, 0.0, true);
-    }
+LoopProgress::~LoopProgress() {
+    if (!drawn_) return;
+    if (const ProgressReport report = g_report.load())
+        report(t_name ? t_name : "working", 1.0, std::chrono::duration<double>(Clock::now() - started_).count(), 0.0, true);
 }
 
 namespace {
 
-// The watcher's turn, on the operation's own thread between pieces of its work (long_run_tick,
-// long_run_check_interrupt) or while a blocking step runs on a thread of its own: every 100 ms
+// The watcher's turn, on the operation's own thread between pieces of its work (check_interrupt)
+// or while a blocking step runs on a thread of its own: every 100 ms
 // the Ctrl-C check, from 5 s on the progress line, twice a second.
 void watch(OpState& st, Clock::time_point now) {
     const int64_t now_ns = ns_of(now);
@@ -462,7 +475,7 @@ void run_step_watched(const std::function<void()>& step) {
     }
     worker.join();
     if (error) std::rethrow_exception(error);
-    throw_if_stopped(&op->stop);
+    throw_if(op->stop.load());
 }
 
 }  // namespace pycauset::core

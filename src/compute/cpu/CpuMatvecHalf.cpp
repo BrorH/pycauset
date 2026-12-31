@@ -219,10 +219,9 @@ bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::v
             };
             if (!copied) {
                 const uint64_t workers = std::min<uint64_t>(nb, std::max<size_t>(1, ThreadPool::get_num_threads()));
-                const std::atomic<bool>* stop = core::stop_flag();  // (one item per worker: checked per panel)
                 ParallelForFew(workers, [&](size_t t) {
                     for (uint64_t p0 = 0; p0 < cols; p0 += pr) {
-                        core::throw_if_stopped(stop);
+                        core::check_interrupt();
                         const uint64_t p1 = std::min(cols, p0 + pr);
                         for (uint64_t b = nb * t / workers; b < nb * (t + 1) / workers; ++b) block(S + p0 * rows, p0, p1, b);
                     }

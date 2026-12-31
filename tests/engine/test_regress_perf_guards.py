@@ -917,7 +917,7 @@ def test_ctrl_c_stops_a_path_count_product_between_rows(tmp_path):
     """The maintainer (Windows notes, 2026-12-11): Ctrl-C during a save of a lazy C @ C at
     n = 100,000 took 30+ s to act. The path-count kernel split the rows in 256 fixed chunks and
     stopped only between them (a chunk: ~30 s of one thread there); it checks the operation's
-    stop flag every row now (core::stop_flag)."""
+    check every row now (core::check_interrupt)."""
     import _thread
     import threading
 

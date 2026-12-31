@@ -229,7 +229,7 @@ flowchart LR
 | **Reads** | the next stored rows of an operand: read-ahead, what is let go, explicit (pread / ReadFile) or mapped; the read hints | `core/StoredRows.hpp`, `src/core/StoredRows.cpp`, `core/ReadRoute.hpp`, `src/core/ReadRoute.cpp`, `core/IOAccelerator.hpp` | `io::StoredRows`, `Cursor`, `walk_of`, `io::HeldPiece` / `HeldTiles` (a tile's runs on the explicit route), `choose_read_route`, `read_soon`, `read_done` | [[internals/Out of Core|Out of Core]] "Explicit reads" |
 | **Writes** | a result written once: through the mapping when it fits, by the sink's writer threads past it; dirty pages bounded | `core/Stored.hpp`, `src/core/Stored.cpp`, `core/RangeWriter.hpp/.cpp`, `core/WriteBehind.hpp/.cpp`, `core/Destination.hpp/.cpp` | `io::Stored`, `io::write_rows`, `RangeWriter`, `copy_into`, `Destination::take` | [[internals/Out of Core|Out of Core]] "Explicit writes" |
 | **Evaluation** | results deferred where that is smaller and never wrong (five recipe kinds: product, element-wise, selection, relation, write-out); whole-matrix results cached on the exact view | `core/LazyRecipe.hpp`, `math/LinearAlgebra.hpp` (recipes), `src/math/LinearAlgebraShared.hpp` (`pending_result`), `math/DerivedCache.hpp`, `math/DerivedAlgebra.hpp` | `pending_result`, `lazy_product`, `lazy_zip`, `lazy_selection`, `cached`, `derived_algebra::scalar` | [[internals/engine-map/Objects, lazy and derived values|Objects, lazy and derived values]], `LAZY.md`, `DERIVED_CACHE.md` |
-| **Threads and long calls** | the thread pool (carrying the governing plan into workers), Ctrl-C and progress, blocking steps on a thread of their own, pooled scratch, kernel logs, one BLAS caller at a time | `core/ParallelUtils.hpp/.cpp`, `core/LongRun.hpp/.cpp`, `core/BufferPool.hpp/.cpp`, `core/DebugTrace.hpp/.cpp`, `compute/cpu/BlasGuard.cpp`, `compute/cpu/WorkEstimate.hpp` | `ParallelFor`, `ParallelBlocks`, `run_watched`, `long_run_tick`, `cpu::blocking`, `PoolScratch<T>`, `set_last`, `BlasTurn` | [[internals/Out of Core|Out of Core]] "Ctrl-C and progress", [[internals/Compute Architecture|Compute Architecture]] "Parallelism and SIMD", [[internals/engine-map/Runtime and verification|Runtime and verification]] |
+| **Threads and long calls** | the thread pool (carrying the governing plan into workers), Ctrl-C and progress, blocking steps on a thread of their own, pooled scratch, kernel logs, one BLAS caller at a time | `core/ParallelUtils.hpp/.cpp`, `core/LongRun.hpp/.cpp`, `core/BufferPool.hpp/.cpp`, `core/DebugTrace.hpp/.cpp`, `compute/cpu/BlasGuard.cpp`, `compute/cpu/WorkEstimate.hpp` | `ParallelFor`, `ParallelBlocks`, `run_watched`, `check_interrupt`, `LoopProgress`, `cpu::blocking`, `PoolScratch<T>`, `set_last`, `BlasTurn` | [[internals/Out of Core|Out of Core]] "Ctrl-C and progress", [[internals/Compute Architecture|Compute Architecture]] "Parallelism and SIMD", [[internals/engine-map/Runtime and verification|Runtime and verification]] |
 | **Order layer** | a causal set's order: one relation, three representations, one family kernel per question, exact sums | `include/pycauset/order/`, `src/order/` | `order::relation_of`, `product`, `chain_ranks`, `links`, `intervals`, `materialise` | [[internals/Order Layer|Order Layer]], [[internals/engine-map/Order layer and causal sets|Order layer and causal sets]] |
 
 The gates that hold the layers: `tools/check_dispatch.py` (no new dtype switch, class question or
@@ -646,7 +646,7 @@ flowchart TB
     kern["kernel"] --> pf["ParallelFor, ParallelForRange, ParallelForFew, ParallelBlocks, ParallelBlockMap, ParallelCopy"]
     pf --> sched["parallel_for_chunks: one scheduler, plan carried to workers"]
     sched --> wb["write_behind_throttled: wait before each claim"]
-    sched --> tick["long_run_tick: fraction, Ctrl-C"]
+    sched --> tick["LoopProgress: fraction, Ctrl-C"]
     kern --> blk["cpu::blocking: a step of 0.5 s or more on its own thread"]
     kern --> blas["OpenBLAS pool: BlasCall busy flags, BlasTurn"]
     kern --> tr["DebugTrace: set_last, kernel log"]
@@ -781,7 +781,7 @@ memory-maps the payload copy-on-write, so the file is never modified.
 
 From `watch_from_elements()` (2^18 operand elements, or the equivalent work) the bindings run an
 engine call under `run_watched` (`core/LongRun.hpp`), on the calling thread: it polls Ctrl-C,
-sets the stop flag that loops (`ParallelFor` pieces, `throw_if_stopped`) and panelled BLAS calls
+sets the stop flag that loops (`core::check_interrupt`: every path of the pool, the stored rows' walks) and panelled BLAS calls
 read, and draws the progress line after 5 s, named by the outermost `core::OperationName`
 (`_internal/operation_names.py` names every public function; the bindings name the operators),
 its time left from `core/TimeLeft` (the recent rate, a slowing one extrapolated; an iterative
@@ -1457,10 +1457,11 @@ date.
 - `src/order/families/Paths.cpp`
 - `src/order/families/Products.cpp`
 
-**`run.long`**: Ctrl-C and progress inside a routine (core/LongRun); 25 files outside its own.
+**`run.long`**: Ctrl-C and progress inside a routine (core/LongRun); 27 files outside its own.
 
 - `include/pycauset/compute/cpu/WorkEstimate.hpp`
 - `include/pycauset/core/ParallelUtils.hpp`
+- `include/pycauset/core/StoredRows.hpp`
 - `src/bindings/bind_persistence.cpp`
 - `src/bindings/bindings_common.hpp`
 - `src/causet/Sprinkler.cpp`
@@ -1475,10 +1476,11 @@ date.
 - `src/compute/cpu/LuFactor.hpp`
 - `src/compute/ooc/SlabLu.cpp`
 - `src/compute/ooc/TiledGemm.cpp`
+- `src/compute/ooc/TiledGemm.hpp`
 - `src/core/ParallelUtils.cpp`
+- `src/core/ReadRoute.cpp`
 - `src/core/WriteBehind.cpp`
 - `src/math/StreamFamily.hpp`
-- `src/math/StreamWalks.hpp`
 - `src/order/families/Closure.cpp`
 - `src/order/families/Counts.cpp`
 - `src/order/families/Intervals.cpp`
@@ -1883,9 +1885,8 @@ its line (and the matching cell of its chapter's adoption table).
   changes how many tasks a loop posts, never the workers.
 - **What a worker does not carry.** Pool workers carry the governing plan only
   (`ParallelUtils.cpp:314`): not the placement request (`MemoryBudget.cpp:24`), the debug-trace
-  state (`DebugTrace.cpp:61-64`) or the operation name, so `stop_flag()` is null there and
-  `long_run_check_interrupt` polls Python on every call without the rate limit
-  (`LongRun.cpp:188-195`).
+  state (`DebugTrace.cpp:61-64`) or the operation name. `check_interrupt` reads the loop's own
+  flag there (`LoopOnWorker`), never Python.
 - **Bindings that bypass the adapter.** Raw `py::gil_scoped_release` (no watch) over an
   `order::Relation`, which owns what it reads, in `_restrict_bits`, `_order_line` and
   `_order_family` (`bind_order.cpp`); O(n^2) or cubic work

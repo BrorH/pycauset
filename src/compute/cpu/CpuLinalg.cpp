@@ -405,7 +405,7 @@ void qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
     });
     if (qc > 0) {
         for (lapack_int j = n; j < qc; ++j) std::fill(c.begin() + static_cast<size_t>(j) * m, c.begin() + static_cast<size_t>(j + 1) * m, T(0));
-        core::long_run_check_interrupt();  // between the two LAPACK steps
+        core::check_interrupt();  // between the two LAPACK steps
         info = cpu::blocking(cpu::Work::Qr, blas::units<T>(blas::cost::orgqr(m, qc, k)), [&] {
             return blas::orgqr(LAPACK_COL_MAJOR, m, qc, k, c.data(), ld, tau.data());
         });
@@ -564,13 +564,13 @@ void trsm_right(CBLAS_UPLO uplo, CBLAS_TRANSPOSE trans, CBLAS_DIAG diag, int nrh
     for (int s = 0; s < blocks; ++s) {
         const int j = upper ? s : blocks - 1 - s;
         const int j0 = j * nb, w = std::min(nb, n - j0);
-        if (s) core::long_run_check_interrupt();
+        if (s) core::check_interrupt();
         T* xj = b + static_cast<size_t>(j0) * nrhs;
         trsm_call<T>(uplo, trans, diag, nrhs, w, f + static_cast<size_t>(j0) * n + j0, n, xj, nrhs);
         // The columns still to solve: after the block (upper) or before it (lower).
         const int k0 = upper ? j0 + w : 0, k1 = upper ? n : j0;
         for (int c0 = k0; c0 < k1; c0 += chunk) {
-            if (c0 != k0) core::long_run_check_interrupt();
+            if (c0 != k0) core::check_interrupt();
             const int cw = std::min(chunk, k1 - c0);
             // T's block (rows j0.., columns c0..): F's at (j0, c0), or the transpose of F's at (c0, j0).
             const T* tb = trans == CblasNoTrans ? f + static_cast<size_t>(c0) * n + j0 : f + static_cast<size_t>(j0) * n + c0;
@@ -757,7 +757,7 @@ lapack_int trtri_blocked(lapack_int n, T* a, lapack_int ld) {
     T* D = a + static_cast<size_t>(n1) * ld + n1;
     lapack_int info = trtri_blocked<T>(n1, A, ld);
     if (info) return info;
-    core::long_run_check_interrupt();
+    core::check_interrupt();
     info = trtri_blocked<T>(n2, D, ld);
     if (info) return info + n1;
     // Panels of about 2 x 10^10 flops (a tenth of a second here), 256 wide or more.
@@ -766,12 +766,12 @@ lapack_int trtri_blocked(lapack_int n, T* a, lapack_int ld) {
     };
     const lapack_int cw = panel(double(n1) * n1, n2);  // B := inv(A) B, B's columns independent
     for (lapack_int c0 = 0; c0 < n2; c0 += cw) {
-        core::long_run_check_interrupt();
+        core::check_interrupt();
         trmm_call<T>(true, n1, std::min(cw, n2 - c0), 1.0, A, ld, B + c0, ld);
     }
     const lapack_int rh = panel(double(n2) * n2, n1);  // B := -B inv(D), B's rows independent
     for (lapack_int r0 = 0; r0 < n1; r0 += rh) {
-        core::long_run_check_interrupt();
+        core::check_interrupt();
         trmm_call<T>(false, std::min(rh, n1 - r0), n2, -1.0, D, ld, B + static_cast<size_t>(r0) * ld, ld);
     }
     return 0;

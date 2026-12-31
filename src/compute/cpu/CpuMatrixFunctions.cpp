@@ -75,7 +75,7 @@ void product(const T* x, const T* y, T* z, int64_t n, bool upper) {
     const int64_t panels = panel_count(double(n) * n * n / 3.0 * (kComplex<T> ? 4.0 : 1.0), n);
     const int64_t step = (n + panels - 1) / panels;
     for (int64_t c0 = 0; c0 < n; c0 += step) {
-        if (c0 > 0) core::long_run_check_interrupt();
+        if (c0 > 0) core::check_interrupt();
         blas::trmm(CblasRowMajor, CblasLeft, CblasUpper, CblasNoTrans, CblasNonUnit, n, std::min(step, n - c0), T(1), x,
                    n, z + c0, n);
     }
@@ -176,7 +176,7 @@ void pick_pade(Powers<T>& p, bool upper, int& m, int& s) {
     product(p.a.data(), p.a.data(), p.a2.data(), n, upper);
     product(p.a2.data(), p.a2.data(), p.a4.data(), n, upper);
     product(p.a4.data(), p.a2.data(), p.a6.data(), n, upper);
-    core::long_run_check_interrupt();
+    core::check_interrupt();
     const R d4 = std::pow(norm1(p.a4.data(), n), R(0.25));
     const R d6 = std::pow(norm1(p.a6.data(), n), R(1) / R(6));
     const R eta1 = std::max(d4, d6);
@@ -295,7 +295,7 @@ void expm_typed(const MatrixBase& in, MatrixBase& out, bool upper) {
 
     int m = 0, s = 0;
     pick_pade(p, upper, m, s);
-    core::long_run_check_interrupt();
+    core::check_interrupt();
 
     const DataType dt = in.get_data_type();
     auto um = ObjectFactory::create_matrix(n, n, dt, Structure::DENSE);
@@ -377,7 +377,7 @@ void expm_typed(const MatrixBase& in, MatrixBase& out, bool upper) {
         T* qa6 = p.a2.data();
         T* ma6 = p.a4.data();
         product(q.data(), a6, qa6, n, upper);
-        core::long_run_check_interrupt();
+        core::check_interrupt();
         product(u, a6, ma6, n, upper);
         each_row(n, [&](int64_t i) {
             for (int64_t j = i * n; j < (i + 1) * n; ++j) {
@@ -385,10 +385,10 @@ void expm_typed(const MatrixBase& in, MatrixBase& out, bool upper) {
                 ma6[j] += w[j];
             }
         });
-        core::long_run_check_interrupt();
+        core::check_interrupt();
         product(ma6, a, u, n, upper);
     }
-    core::long_run_check_interrupt();
+    core::check_interrupt();
     // r = (V - U)^-1 (V + U) = I + 2 (V - U)^-1 U.
     each_row(n, [&](int64_t i) {
         for (int64_t j = i * n; j < (i + 1) * n; ++j) v[j] -= u[j];
@@ -406,7 +406,7 @@ void expm_typed(const MatrixBase& in, MatrixBase& out, bool upper) {
     T* cur = x;
     T* next = u;  // (U is free)
     for (int k = s - 1; k >= 0; --k) {
-        core::long_run_check_interrupt();
+        core::check_interrupt();
         product(cur, cur, next, n, upper);
         std::swap(cur, next);
         if (!upper) continue;
@@ -654,7 +654,7 @@ void log_triangular(C* t, int64_t n) {
         }
     }
     auto root = [&] {
-        core::long_run_check_interrupt();
+        core::check_interrupt();
         sqrt_schur(t, n, n);
     };
     for (int i = 0; i < s0; ++i) root();
@@ -717,7 +717,7 @@ void log_triangular(C* t, int64_t n) {
     // U = 2^s sum_k alpha_k (I + beta_k R)^-1 R: the degree-m Gauss-Legendre rule on [0, 1].
     std::vector<C> u(nn, C(0)), lhs(nn), rhs(nn);
     for (int q = 0; q < m; ++q) {
-        core::long_run_check_interrupt();
+        core::check_interrupt();
         const double beta = 0.5 + 0.5 * kNodes[m - 1][q], alpha = 0.5 * kWeights[m - 1][q];
         for (size_t e = 0; e < nn; ++e) {
             lhs[e] = C(beta) * r[e];
@@ -753,7 +753,7 @@ void back_transform(const C* z, const C* x, C* out, int64_t n) {
     // Read as row-major, a column-major buffer is its matrix's transpose: Z X = op(z) op(x) with
     // both transposed, then (Z X) Z^H = y conj(z).
     gemm_panels<C>(CblasTrans, CblasTrans, n, n, n, z, n, x, n, y.data(), n);
-    core::long_run_check_interrupt();
+    core::check_interrupt();
     gemm_panels<C>(CblasNoTrans, kComplex<C> ? CblasConjNoTrans : CblasNoTrans, n, n, n, y.data(), n, z, n, out, n);
 }
 

@@ -803,7 +803,6 @@ void elements_of(const Step& step, const std::array<const MatrixBase*, N>& in, M
     const auto band = [&](uint64_t t0, uint64_t t1) {
         if (narrow) ParallelFor(t0, t1, short_rows);
         else ParallelFor(t0 * spans, t1 * spans, long_rows);
-        core::long_run_check_interrupt();
     };
     [&]<size_t... Q>(std::index_sequence<Q...>) { values::walk_bands(rows, tile, band, S[Q].r...); }(std::make_index_sequence<N>{});
     if constexpr (kBool)
