@@ -745,25 +745,22 @@ void along_rows(const Step& step, const Side<C>& S, Rows by, uint64_t rows, uint
 }
 
 // The entry of a step with a result: a's elements through the step, stored as dt (Step::Result) in class c
-// (result_class): the destination's storage where one is open (out=), else new storage, each stored
-// element written once. One line's result is one row. The call's plan is the caller's.
+// (result_class), each stored element written once. One line's result is one row.
 template <typename Step>
 std::unique_ptr<MatrixBase> run(const Step& step, const MatrixBase& a, Lines lines, DataType dt, ResultClass c) {
     using C = typename Step::Value;
     const uint64_t rows = a.rows(), n = a.cols();
-    const uint64_t out_rows = lines == Lines::One ? 1 : rows, out_cols = lines == Lines::One ? rows * n : n;
-    const MatrixBase* operand = &a;
-    auto out = core::Destination::take(out_rows, out_cols, dt, c.structure, c.has_diagonal, true, {&operand, 1});
-    const bool created = !out;
-    if (created) {
-        UninitializedStorage u;
-        out = ObjectFactory::create_matrix(out_rows, out_cols, dt, c.structure, "", MatrixOptions{c.has_diagonal});
-    }
+    const bool one = lines == Lines::One;
+    const MatrixBase* const in[] = {&a};
+    EntryCost cost(in, walk_bytes(a), Work::wanted);
+    const core::StoreId id = cost.result({one ? 1 : rows, one ? rows * n : n, dt, c.structure, c.has_diagonal}, core::How::Once, in);
+    core::Plan plan = entry_plan(cost);
+    auto out = plan.make(id);
     if (rows == 0 || n == 0) return out;
     Side<C> S(a, rows, n);
     const std::unique_ptr<MatrixBase> lower = lower_bits(S);  // (a closure: its lower half from C^T's bits)
     const Rows by = rows_by(S);
-    io::Stored stored(*out, created);
+    io::Stored stored(*out, true);
     auto dst = stored.template rows<typename Step::Result>();
     if (lines == Lines::One || (lines == Lines::Columns && n == 1)) one_line(step, S, by, rows, n, dst);
     else if (lines == Lines::Columns) columns(step, S, by, rows, n, dst);

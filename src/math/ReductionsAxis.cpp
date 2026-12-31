@@ -59,6 +59,25 @@ bool lines_are_rows(const MatrixBase& m, int axis) {
            (m.get_structure() == Structure::SYMMETRIC && !m.is_subview() && m.rows() == m.cols());
 }
 
+// The dtype of op's line results (`dt`: the sums', reduce_axis's). An exact integer sum may be made uint64 instead
+// (vector_in), of the same size.
+DataType line_dtype(const MatrixBase& m, AxisReduction op, DataType dt) {
+    const ReductionValue::Kind kind = value_kind(m);
+    switch (op) {
+        case Op::Sum: case Op::WideSum: case Op::NanSum: case Op::Prod:
+            return kind == ReductionValue::Kind::Int ? promotion::kInt
+                                                     : promotion::resolve_reduction(dt, kind == ReductionValue::Kind::Complex);
+        case Op::CountNonzero: case Op::CountNotNan: case Op::ArgMax: case Op::ArgMin: return promotion::kInt;
+        case Op::Any: case Op::All: return promotion::kTruth;
+        case Op::SqDev: return rules::float_dtype(64, false);
+        case Op::Max: case Op::Min: case Op::NanMax: case Op::NanMin: case Op::Ptp: break;
+    }
+    return reduce_compute(m, kind);
+}
+core::Shape line_shape(const MatrixBase& m, AxisReduction op, int axis, DataType dt) {
+    return core::Shape::vector(axis == 1 ? m.rows() : m.cols(), line_dtype(m, op, dt));
+}
+
 // The line sums of a pending sum over stored terms, each term's lines read on its own (one pass,
 // a transpose as stored) and added in the accumulator's double precision, rounded once: the
 // product route (ones @ A +- ones @ B) rounds each term's sums to the dtype first, so a float32
@@ -107,7 +126,7 @@ std::vector<double> vector_norms(const MatrixBase& m, double p, int axis) {
     const MatrixBase& a = as_stored(m, keep);
     const bool by_rows = lines_are_rows(m, axis);
     const MatrixBase* const in[] = {&a};
-    const core::Plan plan = entry_plan(in, 0, false, stream::walk_bytes(a), Work::wanted);  // (as reduce_axis's)
+    const core::Plan plan = entry_plan(EntryCost(in, stream::walk_bytes(a), Work::wanted));  // (as reduce_axis's)
     with_reduce_compute(m, value_kind(m), [&](auto c) { LineReductions<decltype(c)>::norms(a, p, axis, by_rows, out); });
     debug_trace::set_last(axis == -1 ? "reduce.vector_norm" : by_rows ? "reduce.norm_rows" : "reduce.norm_columns");
     return out;
@@ -126,11 +145,15 @@ std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, AxisReduction given
     // relation from the order layer (its row and column counts; its bits are not built, 523).
     if (op == Op::Sum && narrow_float(m.get_data_type()) && pending_sum_view(m)) {
         std::unique_ptr<VectorBase> out;
+        const MatrixBase* const terms[] = {&m};  // (a pending sum: the storages of its terms)
+        EntryCost cost(terms);
+        const core::StoreId id = cost.result(line_shape(m, op, axis, dt), core::How::Placed, {});
+        core::Plan plan = entry_plan(cost);
         with_reduce_compute(m, value_kind(m), [&](auto c) {
             using C = decltype(c);
             if constexpr (!rules::Rules<C>::is_int) {
                 std::vector<typename SumOf<C>::Line> v(axis == 1 ? m.rows() : m.cols());
-                if (distributed_sums<C>(m, axis, 1.0, v)) out = SumOf<C>::lines(v, dt, Op::Sum, axis);
+                if (distributed_sums<C>(m, axis, 1.0, v)) out = SumOf<C>::lines(v, dt, LinesOut{plan, id, op, axis});
             }
         });
         if (out) {
@@ -155,13 +178,15 @@ std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, AxisReduction given
     std::unique_ptr<MatrixBase> keep;
     const MatrixBase& a = as_stored(m, keep);
     const bool by_rows = lines_are_rows(m, axis);
-    // The call's plan: the operand declared, and the line kernels' scratch charged to it and held
+    // The call's plan: the operand and the vector of results declared, and the line kernels' scratch charged to it and held
     // within the claims of their loops (core::Plan::loop; LAYER_ENFORCEMENT.md §2.3).
     const MatrixBase* const in[] = {&a};
-    const core::Plan plan = entry_plan(in, 0, false, stream::walk_bytes(a), Work::wanted);
+    EntryCost cost(in, stream::walk_bytes(a), Work::wanted);
+    const core::StoreId id = cost.result(line_shape(m, op, axis, dt), core::How::Placed, {});
+    core::Plan plan = entry_plan(cost);
     std::unique_ptr<VectorBase> out;
     with_reduce_compute(m, value_kind(m), [&](auto c) {
-        out = LineReductions<decltype(c)>::lines(a, op, by_rows, axis, dt);
+        out = LineReductions<decltype(c)>::lines(a, by_rows, dt, LinesOut{plan, id, op, axis});
     });
     if (out) debug_trace::set_last(by_rows ? "reduce.rows" : "reduce.columns");
     return out;
@@ -172,16 +197,26 @@ std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, AxisReduction given
 std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<VectorBase>> nansum_count_axis(const MatrixBase& m, int axis) {
     if (axis != 0 && axis != 1) throw std::invalid_argument("nansum_count_axis: axis must be 0 or 1");
     const uint64_t lines = axis == 1 ? m.rows() : m.cols(), len = axis == 1 ? m.cols() : m.rows();
-    if (value_kind(m) == ReductionValue::Kind::Int)
-        return {reduce_axis(m, Op::Sum, axis), vector_of<int64_t>(lines, [&](uint64_t) { return static_cast<int64_t>(len); })};
+    const core::Shape counts = line_shape(m, Op::CountNotNan, axis, DataType::UNKNOWN);
+    if (value_kind(m) == ReductionValue::Kind::Int) {
+        auto sums = reduce_axis(m, Op::Sum, axis);
+        EntryCost cost({});
+        const core::StoreId id = cost.result(counts, core::How::Placed, {});
+        core::Plan plan = entry_plan(cost);
+        return {std::move(sums), vector_in<int64_t>(LinesOut{plan, id, Op::CountNotNan, axis}, lines, [&](uint64_t) { return static_cast<int64_t>(len); })};
+    }
     std::unique_ptr<MatrixBase> keep;
     const MatrixBase& a = as_stored(m, keep);
     const bool by_rows = lines_are_rows(m, axis);
     const MatrixBase* const in[] = {&a};
-    const core::Plan plan = entry_plan(in, 0, false, stream::walk_bytes(a), Work::wanted);  // (as reduce_axis's)
+    EntryCost cost(in, stream::walk_bytes(a), Work::wanted);
+    const core::StoreId sums = cost.result(line_shape(m, Op::NanSum, axis, m.get_data_type()), core::How::Placed, {}),
+                        counted = cost.result(counts, core::How::Placed, {});
+    core::Plan plan = entry_plan(cost);
     std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<VectorBase>> out;
     with_reduce_compute(m, value_kind(m), [&](auto c) {
-        out = LineReductions<decltype(c)>::nansum_count(a, by_rows, axis, m.get_data_type());
+        out = LineReductions<decltype(c)>::nansum_count(a, by_rows, m.get_data_type(), LinesOut{plan, sums, Op::NanSum, axis},
+                                                         LinesOut{plan, counted, Op::CountNotNan, axis});
     });
     debug_trace::set_last(by_rows ? "reduce.rows" : "reduce.columns");
     return out;

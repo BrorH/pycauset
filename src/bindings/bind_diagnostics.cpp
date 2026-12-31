@@ -17,6 +17,7 @@
 #include "pycauset/core/IoLedger.hpp"
 #include "pycauset/core/RangeWriter.hpp"
 #include "pycauset/core/WriteBehind.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/vector/VectorBase.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
@@ -54,6 +55,9 @@ void bind_diagnostics(py::module_& m) {
     m.def("_set_sparse_files", [](bool on) { return pycauset::set_sparse_files(on); }, py::arg("on"),
           "Tests only: new backing files sparse and no disk-room check, for the operands of a previewed call "
           "(never read or written: MemoryMapper.hpp). Returns the previous setting.");
+    m.def("_fill_new_storage", [](bool on) { pycauset::UninitializedStorage::fill(on); }, py::arg("on"),
+          "Tests only: new storage a call says it writes whole (core::How::Once) comes filled with a pattern, so what "
+          "the call left unwritten shows.");
     m.def("_set_slab_group", [](uint64_t group) { return pycauset::ooc::set_slab_group(group); }, py::arg("group"),
           "Tests only: the slabs the slab LU and Cholesky take at a time past the memory (SlabLu.hpp; 0, the default: "
           "as many as the plan's claim holds). Returns the previous setting.");
@@ -446,8 +450,20 @@ void bind_diagnostics(py::module_& m) {
                     });
             return py::float_(sum);
         }
+        // A plan's storages (core::Plan::make): one its cost did not declare, one asked for twice, and one placed
+        // under the plan of a family's entry without it (below).
+        std::optional<pycauset::core::Plan> plan;
+        if (kind == "not_declared" || kind == "made_twice" || kind == "undeclared") {
+            const pycauset::MatrixBase* const in[] = {&a};
+            pycauset::EntryCost cost(in);
+            const auto id = cost.result({rows, cols, pycauset::DataType::FLOAT64}, pycauset::core::How::Placed, in);
+            plan.emplace(pycauset::entry_plan(cost));
+            if (kind == "not_declared") plan->make({1});
+            if (kind == "made_twice") plan->make(id), plan->make(id);
+        }
         std::unique_ptr<pycauset::MatrixBase> out =
             pycauset::ObjectFactory::create_matrix(rows, cols, pycauset::DataType::FLOAT64, pycauset::Structure::DENSE, "", {});
+        if (plan) return py::cast(std::shared_ptr<pycauset::MatrixBase>(std::move(out)));
         // raw_write: a result made and handed back with none of its rows put through the shared
         // writer (what a write past it looks like to the ledger; a writable mapping does not compile here).
         if (kind == "raw_write") {
@@ -463,7 +479,8 @@ void bind_diagnostics(py::module_& m) {
                 w.finish();
             }
         } else {
-            throw py::value_error("_debug_io_plant: double_read, mapped_read, double_write or raw_write");
+            throw py::value_error("_debug_io_plant: double_read, mapped_read, double_write, raw_write, "
+                                  "not_declared, made_twice or undeclared");
         }
         return py::cast(std::shared_ptr<pycauset::MatrixBase>(std::move(out)));
     }, py::arg("kind"), py::arg("a"));

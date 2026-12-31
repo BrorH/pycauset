@@ -25,13 +25,14 @@ struct WholeReductions {
     static StoredMagnitudes magnitudes(const MatrixBase& a);
 };
 
-// One value a line of a: its rows (by_rows) or its columns; dt the dtype the results are rounded to.
+// One value a line of a: its rows (by_rows) or its columns, put in the vector the entry declared (`to`: the
+// reduction too); dt the dtype the sums are rounded to.
 template <typename C>
 struct LineReductions {
     // Null for the sums of bits that the caller's product route reads better.
-    static std::unique_ptr<VectorBase> lines(const MatrixBase& a, AxisReduction op, bool by_rows, int axis, DataType dt);
-    static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<VectorBase>> nansum_count(const MatrixBase& a, bool by_rows,
-                                                                                            int axis, DataType dt);
+    static std::unique_ptr<VectorBase> lines(const MatrixBase& a, bool by_rows, DataType dt, const LinesOut& to);
+    static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<VectorBase>> nansum_count(
+        const MatrixBase& a, bool by_rows, DataType dt, const LinesOut& sums, const LinesOut& counts);
     // out[q] += k * the sum of line q, unrounded; false (nothing added) for bits read with explicit reads.
     // (No type of an anonymous namespace in these signatures: a member that names one is local to its unit.)
     static bool add_sums(const MatrixBase& a, bool by_rows, std::complex<double> k, std::vector<typename rules::Rules<C>::Wide>& out);

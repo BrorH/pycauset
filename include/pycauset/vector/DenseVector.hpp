@@ -24,9 +24,12 @@ namespace pycauset {
 template <typename T>
 class DenseVector : public DenseVectorBase {
 public:
+    // The bytes of a new storage of this class (ObjectFactory::storage_bytes; the constructors' size).
+    static uint64_t storage_bytes(uint64_t n) { return n * sizeof(T); }
+
     DenseVector(uint64_t n, const std::string& backing_file = "")
         : DenseVectorBase(n) {
-        uint64_t size_in_bytes = n * sizeof(T);
+        uint64_t size_in_bytes = storage_bytes(n);
         initialize_storage(size_in_bytes, backing_file, 
                          std::string("vector_") + pycauset::dtype_name(MatrixTraits<T>::data_type), 
                          sizeof(T),
@@ -43,7 +46,7 @@ public:
                 std::complex<double> scalar)
         : DenseVectorBase(n) {
         
-        uint64_t size_in_bytes = n * sizeof(T);
+        uint64_t size_in_bytes = storage_bytes(n);
         initialize_storage(size_in_bytes, backing_file, 
                          "", 
                          sizeof(T),
@@ -102,6 +105,10 @@ public:
 template <>
 class DenseVector<bool> : public DenseVectorBase {
 public:
+    // The bytes of a new storage of this class: padded to 64 bytes like a bit-matrix row, so the vector is also a
+    // 1 x n bit matrix over the same storage (math/VectorOps.hpp).
+    static uint64_t storage_bytes(uint64_t n) { return (words_of(n) * 8 + 63) & ~63ULL; }
+
     DenseVector(uint64_t n, const std::string& backing_file = "");
     
     DenseVector(uint64_t n, 

@@ -38,8 +38,7 @@ def test_the_plan_counts_the_result_classs_storage(dt, n, kind):
     stored = len(nat._storage_buffer(out))
     assert planned, "no entry plan above budget::kSmallBytes"
     got = planned[-1]
-    # A strict triangle's result keeps no diagonal: the plan counts it with one (a row more at most).
-    assert stored <= got <= stored + (n * 16 + 64 if kind == "strict" else 0)
+    assert got == stored
 
 
 

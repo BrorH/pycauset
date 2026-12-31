@@ -53,8 +53,8 @@ def test_refusals_and_plans_carry_the_calls_own_name(label, operands, tmp_path):
     assert set(plans) <= known, plans
     if refused is not None and ": needs about " in refused:
         assert refused.split(": needs about ", 1)[0] in known | {"Export to NumPy"}, refused
-    # (Eleven of these calls, eye and arange among them, place a result with no plan at this size, which the
-    # maker of results is to end; this test asks for the names only.)
+    # (Thirteen of these calls, the generators, the imports and the nonzero family, still place a result with no
+    # plan at this size, until the plan makes theirs too: MEMORY_PLAN.md §10; this test asks for the names only.)
     nat._io_ledger_breaches()
 
 

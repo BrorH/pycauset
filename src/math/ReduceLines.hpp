@@ -9,30 +9,30 @@ using Op = AxisReduction;
 namespace {
 
 template <typename Acc>
-std::unique_ptr<VectorBase> line_results(const std::vector<Acc>& acc, DataType dt, AxisReduction op, int axis) {
+std::unique_ptr<VectorBase> line_results(const std::vector<Acc>& acc, DataType dt, const LinesOut& to) {
     std::vector<typename Acc::Line> v;
     v.reserve(acc.size());
     for (const auto& a : acc) v.push_back(a.line());
-    return Acc::lines(v, dt, op, axis);
+    return Acc::lines(v, dt, to);
 }
 
 template <typename C>
-std::unique_ptr<VectorBase> sqdev_lines(const MatrixBase& m, bool by_rows) {
+std::unique_ptr<VectorBase> sqdev_lines(const MatrixBase& m, bool by_rows, const LinesOut& to) {
     const auto acc = lines_of<C, SqDev<C>>(m, by_rows);
-    return vector_of<double>(acc.size(), [&](uint64_t q) { return acc[q].s; });
+    return vector_in<double>(to, acc.size(), [&](uint64_t q) { return acc[q].s; });
 }
 
 template <typename C, bool kNan>
-std::unique_ptr<VectorBase> extreme_lines(const MatrixBase& m, bool by_rows, bool high) {
+std::unique_ptr<VectorBase> extreme_lines(const MatrixBase& m, bool by_rows, bool high, const LinesOut& to) {
     const auto acc = lines_of<C, ExtremesOf<C, kNan>>(m, by_rows);
-    return vector_of<C>(acc.size(), [&](uint64_t q) { return acc[q].line(high); });
+    return vector_in<C>(to, acc.size(), [&](uint64_t q) { return acc[q].line(high); });
 }
 
 template <typename C>
-std::unique_ptr<VectorBase> ptp_lines(const MatrixBase& m, bool by_rows) {
+std::unique_ptr<VectorBase> ptp_lines(const MatrixBase& m, bool by_rows, const LinesOut& to) {
     using R = rules::Rules<C>;
     const auto acc = lines_of<C, ExtremesOf<C>>(m, by_rows);
-    return vector_of<C>(acc.size(), [&](uint64_t q) -> C {
+    return vector_in<C>(to, acc.size(), [&](uint64_t q) -> C {
         if constexpr (R::is_float) {
             return acc[q].line(true) - acc[q].line(false);
         } else {  // exact, within the dtype
@@ -46,58 +46,60 @@ std::unique_ptr<VectorBase> ptp_lines(const MatrixBase& m, bool by_rows) {
 }
 
 template <typename C, bool kMax>
-std::unique_ptr<VectorBase> arg_lines(const MatrixBase& m, bool by_rows) {
+std::unique_ptr<VectorBase> arg_lines(const MatrixBase& m, bool by_rows, const LinesOut& to) {
     const auto acc = lines_of<C, ArgOf<C, kMax>>(m, by_rows);
-    return vector_of<int64_t>(acc.size(), [&](uint64_t q) { return static_cast<int64_t>(acc[q].pos); });
+    return vector_in<int64_t>(to, acc.size(), [&](uint64_t q) { return static_cast<int64_t>(acc[q].pos); });
 }
 
 template <typename C>
-std::unique_ptr<VectorBase> order_lines(const MatrixBase& m, AxisReduction op, bool by_rows) {
-    if (op == Op::Max || op == Op::Min) return extreme_lines<C, false>(m, by_rows, op == Op::Max);
-    if (op == Op::NanMax || op == Op::NanMin) return extreme_lines<C, true>(m, by_rows, op == Op::NanMax);
-    if (op == Op::Ptp) return ptp_lines<C>(m, by_rows);
+std::unique_ptr<VectorBase> order_lines(const MatrixBase& m, bool by_rows, const LinesOut& to) {
+    const Op op = to.op;
+    if (op == Op::Max || op == Op::Min) return extreme_lines<C, false>(m, by_rows, op == Op::Max, to);
+    if (op == Op::NanMax || op == Op::NanMin) return extreme_lines<C, true>(m, by_rows, op == Op::NanMax, to);
+    if (op == Op::Ptp) return ptp_lines<C>(m, by_rows, to);
     if (op == Op::Any || op == Op::All) {
         Seen<C> init;
         init.zero = op == Op::All;
         const auto acc = lines_of<C, Seen<C>>(m, by_rows, Fixed<Seen<C>>{init});
-        return vector_of<bool>(acc.size(), [&](uint64_t q) { return acc[q].hit != init.zero; });
+        return vector_in<bool>(to, acc.size(), [&](uint64_t q) { return acc[q].hit != init.zero; });
     }
-    if (op == Op::ArgMax) return arg_lines<C, true>(m, by_rows);
-    if (op == Op::ArgMin) return arg_lines<C, false>(m, by_rows);
+    if (op == Op::ArgMax) return arg_lines<C, true>(m, by_rows, to);
+    if (op == Op::ArgMin) return arg_lines<C, false>(m, by_rows, to);
     throw std::logic_error(std::string("reduce_axis: not an order reduction: ") + axis_reduction_name(op));
 }
 
 }  // namespace
 
 template <typename C>
-std::unique_ptr<VectorBase> LineReductions<C>::lines(const MatrixBase& m, AxisReduction op, bool by_rows, int axis, DataType dt) {
+std::unique_ptr<VectorBase> LineReductions<C>::lines(const MatrixBase& m, bool by_rows, DataType dt, const LinesOut& to) {
+    const Op op = to.op;
     // The caller's product route (ones @ A: the bit kernels) for the column sums of bits
     // (causal n = 4096: 0.5 ms, the loop's bit blocks 1.4) and for the sums of bits read
     // with explicit reads (the other reductions read their lines through the mapping).
     if (op == Op::Sum && ((!by_rows && reduce::two_valued<C>(m)) || !reduce::reads_lines<C>(m))) return nullptr;
-    if (op == Op::Sum) return line_results(lines_of<C, SumOf<C>>(m, by_rows), dt, Op::Sum, axis);
-    if (op == Op::NanSum) return line_results(lines_of<C, SumOf<C, true>>(m, by_rows), dt, Op::NanSum, axis);
-    if (op == Op::Prod) return line_results(lines_of<C, ProdOf<C>>(m, by_rows), dt, Op::Prod, axis);
+    if (op == Op::Sum) return line_results(lines_of<C, SumOf<C>>(m, by_rows), dt, to);
+    if (op == Op::NanSum) return line_results(lines_of<C, SumOf<C, true>>(m, by_rows), dt, to);
+    if (op == Op::Prod) return line_results(lines_of<C, ProdOf<C>>(m, by_rows), dt, to);
     if (op == Op::CountNonzero || op == Op::CountNotNan) {
         const auto acc = op == Op::CountNonzero ? lines_of<C, Count<C>>(m, by_rows) : std::vector<Count<C>>{};
         const auto nn = op == Op::CountNotNan ? lines_of<C, Count<C, true>>(m, by_rows) : std::vector<Count<C, true>>{};
         const uint64_t lines = by_rows ? m.rows() : m.cols();
-        return vector_of<int64_t>(lines, [&](uint64_t q) { return static_cast<int64_t>(acc.empty() ? nn[q].c : acc[q].c); });
+        return vector_in<int64_t>(to, lines, [&](uint64_t q) { return static_cast<int64_t>(acc.empty() ? nn[q].c : acc[q].c); });
     }
-    if (op == Op::SqDev) return sqdev_lines<C>(m, by_rows);
-    return order_lines<C>(m, op, by_rows);
+    if (op == Op::SqDev) return sqdev_lines<C>(m, by_rows, to);
+    return order_lines<C>(m, by_rows, to);
 }
 
 template <typename C>
-std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<VectorBase>> LineReductions<C>::nansum_count(const MatrixBase& a, bool by_rows,
-                                                                                                    int axis, DataType dt) {
+std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<VectorBase>> LineReductions<C>::nansum_count(
+    const MatrixBase& a, bool by_rows, DataType dt, const LinesOut& sums, const LinesOut& counts) {
     using S = SumOf<C, true>;
     const auto acc = lines_of<C, Both<S, Count<C, true>>>(a, by_rows);
     std::vector<typename S::Line> v;
     v.reserve(acc.size());
     for (const auto& q : acc) v.push_back(q.a.line());
-    return {S::lines(v, dt, Op::NanSum, axis),
-            vector_of<int64_t>(acc.size(), [&](uint64_t q) { return static_cast<int64_t>(acc[q].b.c); })};
+    return {S::lines(v, dt, sums),
+            vector_in<int64_t>(counts, acc.size(), [&](uint64_t q) { return static_cast<int64_t>(acc[q].b.c); })};
 }
 
 template <typename C>

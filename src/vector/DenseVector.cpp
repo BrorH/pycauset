@@ -9,9 +9,7 @@ namespace pycauset {
 
 DenseVector<bool>::DenseVector(uint64_t n, const std::string& backing_file)
     : DenseVectorBase(n) {
-    // Padded to 64 bytes like a bit-matrix row, so the vector is also a 1 x n bit matrix
-    // over the same storage (math/VectorOps.hpp).
-    uint64_t size_in_bytes = (words_of(n) * 8 + 63) & ~63ULL;
+    uint64_t size_in_bytes = storage_bytes(n);
     
     initialize_storage(size_in_bytes, backing_file, "vector_bit", 8, 
                       pycauset::Structure::VECTOR, pycauset::DataType::BIT,
@@ -24,9 +22,7 @@ DenseVector<bool>::DenseVector(uint64_t n,
                                uint64_t seed,
                                std::complex<double> scalar)
     : DenseVectorBase(n) {
-    // Padded to 64 bytes like a bit-matrix row, so the vector is also a 1 x n bit matrix
-    // over the same storage (math/VectorOps.hpp).
-    uint64_t size_in_bytes = (words_of(n) * 8 + 63) & ~63ULL;
+    uint64_t size_in_bytes = storage_bytes(n);
     
     initialize_storage(size_in_bytes, backing_file, "", 8, 
                       pycauset::Structure::VECTOR, pycauset::DataType::BIT,

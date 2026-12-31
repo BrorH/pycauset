@@ -89,6 +89,14 @@ IO_COLLECT = os.environ.get("PYCAUSET_IO_COLLECT", "")
 
 
 @pytest.fixture(autouse=True)
+def _new_storage_filled(request):
+    """With the I/O check, new storage that a call says it writes whole (core::How::Once) comes filled with a
+    pattern instead of whatever the memory held, so a value or a padding byte it left out shows in every suite.
+    Not in a timed test, which would time the filling."""
+    pc._native._fill_new_storage(IO_CHECK and "timed" not in request.keywords)
+
+
+@pytest.fixture(autouse=True)
 def _io_check():
     """A test whose calls broke the I/O contract fails, naming the breach, unless its kind is
     known (tests that plant one on purpose take the breaches themselves: tests/engine/test_io_gate.py)."""

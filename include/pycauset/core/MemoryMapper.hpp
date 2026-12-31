@@ -21,13 +21,17 @@ namespace pycauset {
 // While one of these is alive on a thread, new RAM (:memory:) storage is not zeroed: for a
 // result the caller then writes completely (an element-wise or scalar operation's dense
 // result). Zeroing a reused 8-16 MB block cost as much as the arithmetic. Scope it to
-// the one construction: `{ UninitializedStorage u; out = std::make_unique<...>(...); }`.
+// the one construction. A storage the call's plan makes asks for it by core::How::Once
+// (Plan::make); the scope itself is for the routines not yet on it.
 struct UninitializedStorage {
     UninitializedStorage();
     ~UninitializedStorage();
     UninitializedStorage(const UninitializedStorage&) = delete;
     UninitializedStorage& operator=(const UninitializedStorage&) = delete;
     static bool active();
+    // For the tests (env PYCAUSET_FILL_NEW=1 too): storage that is not zeroed is filled with a pattern, so a
+    // value or a padding byte the caller did not write is seen.
+    static void fill(bool on);
 };
 
 // While one of these is alive on a thread, an existing file opened as an object's storage

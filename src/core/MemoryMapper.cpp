@@ -33,6 +33,20 @@ thread_local int g_uninitialized_depth = 0;
 pycauset::UninitializedStorage::UninitializedStorage() { ++g_uninitialized_depth; }
 pycauset::UninitializedStorage::~UninitializedStorage() { --g_uninitialized_depth; }
 bool pycauset::UninitializedStorage::active() { return g_uninitialized_depth > 0; }
+
+namespace {
+std::atomic<bool> g_fill_new{std::getenv("PYCAUSET_FILL_NEW") != nullptr};
+}
+void pycauset::UninitializedStorage::fill(bool on) { g_fill_new.store(on, std::memory_order_relaxed); }
+// Heap storage of `bytes`: cleared, or as it comes under UninitializedStorage (a pattern in it while the tests ask).
+static void* heap_storage(size_t bytes) {
+    const bool cleared = !pycauset::UninitializedStorage::active();
+    void* const p = pycauset::core::pool_acquire(PYCAUSET_SCRATCH, bytes, cleared);
+    if (p == nullptr) throw std::bad_alloc();
+    if (!cleared && g_fill_new.load(std::memory_order_relaxed)) std::memset(p, 0xA5, bytes);
+    return p;
+}
+
 thread_local int g_section_depth = 0;
 pycauset::SectionStorage::SectionStorage() { ++g_section_depth; }
 pycauset::SectionStorage::~SectionStorage() { --g_section_depth; }
@@ -1047,8 +1061,7 @@ void MemoryMapper::open_file(bool create_new) {
     // first write (several ms for an 8 MB result).
     if (hFile_ == INVALID_HANDLE_VALUE) {
         // From the buffer pool (BufferPool.hpp): a recently freed block of the size if there is one.
-        base_ptr_ = pycauset::core::pool_acquire(PYCAUSET_SCRATCH, map_size, !pycauset::UninitializedStorage::active());
-        if (base_ptr_ == nullptr) throw std::bad_alloc();
+        base_ptr_ = heap_storage(map_size);
         heap_ = true;
         heap_bytes_ = map_size;
         hMapping_ = NULL;
@@ -1344,8 +1357,7 @@ void MemoryMapper::open_file(bool create_new) {
     if (anonymous) {
         // From the buffer pool (BufferPool.hpp): a recently freed block of the size if there is one,
         // whose pages are already set up (a fresh one faults each page on first write).
-        base_ptr_ = pycauset::core::pool_acquire(PYCAUSET_SCRATCH, map_size, !pycauset::UninitializedStorage::active());
-        if (base_ptr_ == nullptr) throw std::bad_alloc();
+        base_ptr_ = heap_storage(map_size);
         heap_ = true;
         heap_bytes_ = map_size;
         mapped_ptr_ = base_ptr_;
