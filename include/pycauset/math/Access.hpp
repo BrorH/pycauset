@@ -285,8 +285,12 @@ inline std::vector<Piece> plan(const Layout& L, const Region& g, uint64_t rows_p
     const uint64_t outside = d0 < d1 ? std::min(m1, d0) : m1;
     // (Those outside end at the region's own rows, so a mirror piece over them starts where a direct
     // piece does: a held read's pair, io::HeldPiece.)
+    // Stored rows of a few values (a transposed n x 1, n x 4): a piece holds kRunBytes of them, or its own cost is
+    // more than its values' (64 to 128 rows of one value a piece: the copy took 16 times the storage's own order's time).
+    const bool short_rows = L.transposed && !L.packed() && L.stride && L.stride * kWide < kRunBytes;
     for (uint64_t r = m0; r < m1;) {
         uint64_t step = std::max(rows_per_piece, r + kWide <= outside ? kWide : 0);
+        if (short_rows) step = std::max(step, kRunBytes / L.stride);
         if (r < outside) step = std::min(step, outside - r);
         out.push_back({r, std::min(m1, r + step), true});
         r += step;
@@ -335,6 +339,15 @@ void piece_runs(const Layout& L, const Region& g, const Piece& p, F&& f) {
 
 // A file's runs of piece p of g asked for at once (piece_runs).
 inline void ask_piece(const Layout& L, const Region& g, const Piece& p) {
+    // (Dense rows less than a page apart: every page from the first run to the last holds one, so one range. Asked run
+    // by run, a file of 65,536 x 4 bytes took 4 times as long to ask for as to copy.)
+    if (!L.packed() && L.stride && L.stride <= 4096 && p.r0 < p.r1) {
+        const char *from = nullptr, *to = nullptr;
+        piece_runs(L, g, {p.r0, p.r0 + 1, p.mirror}, [&](uint64_t, const char* at, uint64_t) { from = at; });
+        piece_runs(L, g, {p.r1 - 1, p.r1, p.mirror}, [&](uint64_t, const char* at, uint64_t bytes) { to = at + bytes; });
+        if (from && to) core::read_soon(from, static_cast<size_t>(to - from));
+        return;
+    }
     const char* starts[kWide];
     size_t sizes[kWide], count = 0;
     piece_runs(L, g, p, [&](uint64_t, const char* at, uint64_t bytes) {

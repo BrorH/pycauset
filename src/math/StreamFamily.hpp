@@ -1191,7 +1191,7 @@ void mirror_pieces(const Step& step, const Side<C>& S, const MatrixBase& out, io
     const auto tasks = access::piece_tasks(L, rows, n, height, row_cols, whole ? n : access::kStrip);
     uint64_t widest = 0;
     for (const access::PieceTask& p : tasks)
-        widest = std::max(widest, (access::scratch_values(L, p.g, p.p) + (p.g.j1 - p.g.j0)) * sizeof(C));
+        widest = std::max(widest, (access::scratch_values(L, p.g, p.p) + (p.p.mirror ? p.p.r1 - p.p.r0 : p.g.j1 - p.g.j0)) * sizeof(C));
     const uint64_t band_bytes = as_bits ? std::min(rows, height) * n : 0;
     const core::Plan held = core::Plan::loop("stream: pieces of rows", tasks.size(), widest,
                                              band_bytes - std::min(band_bytes, bands.claim.claimed()));

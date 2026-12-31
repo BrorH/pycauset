@@ -7,7 +7,7 @@ wide, one row high and square, each call timed beside NumPy's.
 A shared piece that is handed one row a call is right on a square matrix and works one value at a
 time on a column. No list of the engine's calls shows that, and the atlas (tests/atlas) calls its
 path fast; only a time does. The cases are every element-wise, reduction, scan, shape and cast
-operation of the atlas's table, the products, and operands in files.
+operation of the atlas's table, the products, operands in files, and turned (transposed) operands.
 
 A case is **slow** when it takes over 5 times NumPy's time and is over 5 times worse against NumPy
 than the same call on the square matrix (a call under 0.2 ms never is). The slow cases of today are
@@ -157,6 +157,32 @@ def cases() -> Iterator[tuple[Key, Case]]:
                 for name, case in table.items():
                     yield (f"file/{name}/{dtype}", shape), case
                 del table, case, f, g  # (Windows: no file is deleted while it is mapped)
+
+    # The one-input steps and reductions on a turned matrix (its shape here is its storage's), in memory and from a
+    # file: one stored row of it holds one to four values, or all of them.
+    turned = {
+        "copy": lambda z: z.T.copy(),
+        "add": lambda z: z.T + 1,
+        "add_itself": lambda z: z.T + z.T,
+        "sqrt": lambda z: np.sqrt(z.T) if isinstance(z, np.ndarray) else pc.sqrt(z.T),
+        "astype_float32": lambda z: z.T.astype("float32"),
+        "sum_rows": lambda z: z.T.sum(axis=1),
+        "sum_columns": lambda z: z.T.sum(axis=0),
+    }
+    with tempfile.TemporaryDirectory(prefix="narrow_") as folder:
+        for dtype in ("float64", "int8", "bool"):
+            for shape, dims in SHAPES.items():
+                a = values(dims, dtype)
+                x = pc.matrix(a)
+                own, npy = f"{folder}/{dtype}_{shape}.pycauset", f"{folder}/{dtype}_{shape}.npy"
+                pc.save(x, own)
+                np.save(npy, a)
+                f, g = pc.load(own), np.load(npy, mmap_mode="r")
+                for where, z, ref in (("memory", x, a), ("file", f, g)):
+                    for name, h in turned.items():
+                        case = lambda h=h, z=z: h(z), lambda h=h, z=ref: h(z)
+                        yield (f"turned_{where}/{name}/{dtype}", shape), case
+                del case, f, g, z, ref  # (Windows: no file is deleted while it is mapped)
 
 
 def fastest(call: Callable) -> float:

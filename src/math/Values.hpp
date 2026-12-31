@@ -251,6 +251,16 @@ void read_rows_into(const Src& m, const MatrixBase& a, std::complex<double> s, b
     patch_structural<C>(m, a, i0, i1, j0, j1, dst);
 }
 
+// A transposed dense operand of one row or one column (no window, not bits: their rows are padded) is its storage in
+// order: the same values as a matrix that is not transposed, over the same storage, so every read of it is the plain
+// one's. Null for any other operand.
+inline std::shared_ptr<const MatrixBase> as_stored_line(const MatrixBase& a) {
+    if (!a.is_transposed() || (a.rows() != 1 && a.cols() != 1) || a.get_structure() != Structure::DENSE || a.is_subview() ||
+        a.get_data_type() == DataType::BIT)
+        return nullptr;
+    return a.line_clone();
+}
+
 // The reader. Built once per operand per call (one class dispatch); segment() is then a call
 // through one function pointer per row segment.
 template <typename C>
@@ -260,7 +270,8 @@ class PYCAUSET_DOOR(reader) Reader {
 public:
     explicit Reader(const MatrixBase& a) : Reader(a, a.get_scalar(), a.is_conjugated()) {}
     // a's values under another view (factor s, conjugation): (1, false) reads its stored values.
-    Reader(const MatrixBase& a, std::complex<double> s, bool conj) : a_(a), s_(s), conj_(conj) {
+    Reader(const MatrixBase& a, std::complex<double> s, bool conj)
+        : line_(as_stored_line(a)), a_(line_ ? *line_ : a), s_(s), conj_(conj) {
         // A pending (lazy) storage is computed here, on the calling thread, with the whole pool:
         // its first read inside a kernel's tile ran it on one pool worker, where nested parallel
         // loops run inline (`(C @ C) + 0` at n = 20,000: 38 s against 9.5 s).
@@ -275,11 +286,11 @@ public:
             fn_ = &Reader::read_grid;
             return;
         }
-        if (!typed_readable(a)) {
+        if (!typed_readable(a_)) {
             fn_ = &Reader::read_virtual;
             return;
         }
-        visit_matrix(a, [&](const auto& typed) { bind(typed); });
+        visit_matrix(a_, [&](const auto& typed) { bind(typed); });
         // Measured (MeasuredReads, math/Reductions.hpp): every value through segment, rows, block
         // or read, none from storage behind the reader's back.
         if (probe_) flat_ = nullptr, raw_fn_ = nullptr;
@@ -740,7 +751,7 @@ private:
         const bool into = sink.tile && p.mirror && p.r1 - p.r0 == g.j1 - g.j0 && std::is_same_v<In, C> &&
                           r.s_ == std::complex<double>(1.0, 0.0) && !r.conj_ && kind_of(m) == Structure::DENSE;
         const core::PoolScratch<In> tile(into ? 0 : access::scratch_values(r.layout_, g, p));
-        const core::PoolScratch<C> buf(g.j1 - g.j0);
+        const core::PoolScratch<C> buf(p.mirror ? p.r1 - p.r0 : g.j1 - g.j0);  // (a run of it)
         const bool plain = std::is_same_v<In, C> && r.s_ == std::complex<double>(1.0, 0.0) && !r.conj_;
         const Structure kind = kind_of(m);
         In* const scratch = into ? reinterpret_cast<In*>(sink.tile) : tile.get();
@@ -926,6 +937,7 @@ private:
         std::vector<std::unique_ptr<Reader>> leaves;
     };
     std::shared_ptr<const Grid> grid_;
+    std::shared_ptr<const MatrixBase> line_;  // (as_stored_line's, or null)
     const MatrixBase& a_;
     std::complex<double> s_;
     bool conj_;
