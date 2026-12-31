@@ -476,7 +476,8 @@ within 1 s of Ctrl-C and has stopped within 5 s. **Checks.** One function, `core
 `pycauset::interrupted` on any thread: the calling thread asks Python (at most every 100 ms), a pool
 worker reads its loop's flag, raised when the calling thread or any chunk threw. It is called on every
 path of the pool, also for a few items, on one thread and inside a worker (pieces grow while they are
-short, so items of very different cost stay interruptible), before each piece of a walk over stored rows,
+short, so items of very different cost stay interruptible), in every walk over stored rows (before each piece,
+or once per 4 MiB where a cursor hands out small ones),
 and inside one item that can last (a path-count row, the blocks of an interval count). Steps outside both
 (the LU's recursion, the panels of large ?gemm / ?trsm / ?trmm calls) call it between them. ParallelFor's
 calling thread keeps checking while it waits for the workers. A stopped call that writes into an existing
