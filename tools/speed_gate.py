@@ -104,6 +104,18 @@ CASES.update({
     "bits 2.5*C[idx]": (f"({BITS}, {IDX})", "(2.5 * o[0])[o[1]]"),
 })
 
+# Narrow matrices, 65,536 values: a cost for each stored row shows here and not on a square. As they are and turned, in
+# memory and from a file.
+for rows, cols in ((1 << 16, 1), (1 << 14, 4), (1, 1 << 16)):
+    for dt in ("int8", "float64"):
+        m = f"pc.matrix(rng.integers(0, 100, ({rows}, {cols})).astype('{dt}'))"
+        for where, one in (("memory", m), ("file", f"saved({m})")):
+            for turned in ("", ".T"):
+                name = f"{dt} {rows}x{cols}{turned} in {where}"
+                CASES[f"{name}: copy"] = (f"({one},)", f"o[0]{turned}.copy()")
+                CASES[f"{name}: +1"] = (f"({one},)", COMPUTED.format(f"o[0]{turned} + 1"))
+                CASES[f"{name}: astype f32"] = (f"({one},)", COMPUTED.format(f"o[0]{turned}.astype('float32')"))
+
 # Linear algebra (the BLAS / LAPACK calls) at n = 128, every BLAS type.
 SQ = "pc.matrix((lambda a: a @ a.conj().T + 128 * np.eye(128))(rng.random((128, 128)) + {im}).astype('{dt}'))"
 for dt, im in (("float32", "0"), ("float64", "0"), ("complex64", "1j * rng.random((128, 128))"),
@@ -125,7 +137,7 @@ void stop(void) { CALLGRIND_DUMP_STATS; }
 """
 
 SCRIPT = """
-import ctypes
+import ctypes, itertools, tempfile
 import numpy as np, pycauset as pc
 marks = ctypes.CDLL({marks!r})
 pc.set_num_threads(1)
@@ -134,6 +146,11 @@ native._set_available_override(8 << 30)  # (a machine with this much free, whate
 native._set_pressure_override(0)
 rng = np.random.default_rng(0)
 N = {n}
+folder, files = tempfile.TemporaryDirectory(prefix="speed_gate_"), itertools.count()
+def saved(m):  # (the matrix, read from a file)
+    path = f"{{folder.name}}/{{next(files)}}.pycauset"
+    pc.save(m, path)
+    return pc.load(path)
 sets = [{setup} for _ in range({reps} + 1)]
 o = sets.pop()
 r = {op}  # (once uncounted: what only the first call does)

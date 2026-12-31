@@ -408,3 +408,42 @@ def test_a_column_costs_about_a_row_with_one_operand():
 
     best(wide)
     assert best(tall) < 6 * best(wide) + 0.002
+
+
+# A stored row of one to four values, or all of them in one: turned, in memory and from a file.
+@pytest.mark.parametrize("dtype", DTYPES)
+@pytest.mark.parametrize("shape", [(1, 1), (9000, 1), (1, 9000), (9000, 3), (3, 9000), (9001, 4)])
+def test_turned_narrow_matrices(tmp_path, dtype, shape):
+    x = values(np.random.default_rng(4), dtype, shape)
+    path = str(tmp_path / "x.pycauset")
+    pc.save(pc.matrix(x), path)
+    for m in (pc.matrix(x), pc.load(path)):
+        same(m.T.copy(), x.T)
+        same(m.T.astype("complex128"), x.T.astype("complex128"))
+        same(m.T + m.T, x.T + x.T if dtype not in ("bool", "int8") else x.T.astype("int64") * 2)
+        same(m.T == m.T, x.T == x.T)
+        if dtype != "float16":  # (its sums are rounded in another order than NumPy's)
+            same(pc.sum(m.T, axis=0), np.sum(x.T, axis=0))
+            same(pc.sum(m.T, axis=1), np.sum(x.T, axis=1))
+            same(pc.sum(m.T), np.sum(x))
+        if dtype != "bool":
+            same((2 * m).T.copy(), np.asarray(2 * m).T)
+        if dtype.startswith("complex"):
+            same(pc.conj(m.T).copy(), np.conj(x.T))
+
+
+@pytest.mark.timed
+def test_a_turned_narrow_matrix_costs_about_a_plain_one():
+    rng = np.random.default_rng(5)
+
+    def best(m):
+        times = []
+        for _ in range(30):
+            start = time.perf_counter()
+            pc.materialize(m.copy())
+            times.append(time.perf_counter() - start)
+        return min(times)
+
+    for shape in ((1 << 20, 1), (1 << 18, 4)):
+        m = pc.matrix(rng.random(shape))
+        assert best(m.T) < 3 * best(m) + 1e-3, shape

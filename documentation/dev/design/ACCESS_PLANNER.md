@@ -114,6 +114,10 @@ Done when READS.md is empty except for documented budgets, and the families abov
 `plan(L, region)`: pieces of whole stored rows in stored order, a row's direct run (handed over in
 place) before the mirror piece over the same rows; mirror pieces of stored rows outside the
 region's own rows are 128 stored rows wide, gathered 8 at a time in sub-bands of about 256 KB.
+Where 128 dense rows are less than 32 KB (a transposed n x 4), a piece is 32 KB of whole rows instead: with one to four
+values a row, a piece's own cost was up to 30 times its values'. A transposed matrix of one row or one column is read as
+the plain matrix its storage is (`values::as_stored_line`), so no piece is planned for it. `ask_piece` asks for rows less
+than a page apart as one range.
 `bands`: a band's mirror runs are 32 KB of each stored row (8 pages), at least 512 rows, the
 band's result under 256 MB. `values::Reader::block` (the zip family's square tiles, the symmetry
 check, then gathers' `read_tile`: step 3 replaced it) and the map family's dense-result route read through it; Values.hpp's
