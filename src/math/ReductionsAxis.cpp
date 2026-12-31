@@ -161,12 +161,7 @@ std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, AxisReduction given
     const core::Plan plan = entry_plan(in, 0, false, stream::walk_bytes(a), Work::wanted);
     std::unique_ptr<VectorBase> out;
     with_reduce_compute(m, value_kind(m), [&](auto c) {
-        using C = decltype(c);
-        // The caller's product route (ones @ A: the bit kernels) for the column sums of bits
-        // (causal n = 4096: 0.5 ms, the loop's bit blocks 1.4) and for the sums of bits read
-        // with explicit reads (the other reductions read their lines through the mapping).
-        if (op == Op::Sum && ((!by_rows && reduce::two_valued<C>(a)) || !reduce::reads_lines<C>(a))) return;
-        out = LineReductions<C>::lines(a, op, by_rows, axis, dt);
+        out = LineReductions<decltype(c)>::lines(a, op, by_rows, axis, dt);
     });
     if (out) debug_trace::set_last(by_rows ? "reduce.rows" : "reduce.columns");
     return out;

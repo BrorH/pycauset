@@ -71,6 +71,10 @@ std::unique_ptr<VectorBase> order_lines(const MatrixBase& m, AxisReduction op, b
 
 template <typename C>
 std::unique_ptr<VectorBase> LineReductions<C>::lines(const MatrixBase& m, AxisReduction op, bool by_rows, int axis, DataType dt) {
+    // The caller's product route (ones @ A: the bit kernels) for the column sums of bits
+    // (causal n = 4096: 0.5 ms, the loop's bit blocks 1.4) and for the sums of bits read
+    // with explicit reads (the other reductions read their lines through the mapping).
+    if (op == Op::Sum && ((!by_rows && reduce::two_valued<C>(m)) || !reduce::reads_lines<C>(m))) return nullptr;
     if (op == Op::Sum) return line_results(lines_of<C, SumOf<C>>(m, by_rows), dt, Op::Sum, axis);
     if (op == Op::NanSum) return line_results(lines_of<C, SumOf<C, true>>(m, by_rows), dt, Op::NanSum, axis);
     if (op == Op::Prod) return line_results(lines_of<C, ProdOf<C>>(m, by_rows), dt, Op::Prod, axis);

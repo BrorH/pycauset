@@ -28,6 +28,7 @@ struct WholeReductions {
 // One value a line of a: its rows (by_rows) or its columns; dt the dtype the results are rounded to.
 template <typename C>
 struct LineReductions {
+    // Null for the sums of bits that the caller's product route reads better.
     static std::unique_ptr<VectorBase> lines(const MatrixBase& a, AxisReduction op, bool by_rows, int axis, DataType dt);
     static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<VectorBase>> nansum_count(const MatrixBase& a, bool by_rows,
                                                                                             int axis, DataType dt);

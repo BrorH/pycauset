@@ -1180,11 +1180,10 @@ date.
 - `src/math/ZipFloatFunctions.cpp`
 - `src/math/ZipShiftPower.cpp`
 
-**`op.reduce`**: the reduce family (math/ReduceFamily); 3 files outside its own.
+**`op.reduce`**: the reduce family (math/ReduceFamily); 2 files outside its own.
 
 - `src/math/ReduceLines.hpp`
 - `src/math/ReduceWhole.hpp`
-- `src/math/ReductionsAxis.cpp`
 
 **`op.scan`**: the once-through loop (math/StreamFamily); 1 files outside its own.
 
