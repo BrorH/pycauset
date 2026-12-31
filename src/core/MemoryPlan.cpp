@@ -910,7 +910,6 @@ Plan::Plan(const Cost& cost, Handed handed) : s_(std::make_unique<State>()), sto
         for (size_t p = 0; p < model.parts.size(); ++p)
             work_min = std::max(work_min, model.parts[p].cost->routes[pick.routes[p]].work_min);
         const uint64_t min = std::min(work_min, room);  // (a nested plan's rest is its caller's)
-        const Route& r = model.parts[0].cost->routes[pick.routes[0]];
         s.claim = std::make_unique<budget::Claim>(min, wanted());
         // Granted less than the decision needs (the machine's free memory fell since it was read):
         // decided again within the grant, which is the call's now. The work is grown to fill the
