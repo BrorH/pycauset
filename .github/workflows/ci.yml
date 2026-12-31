@@ -258,7 +258,7 @@ jobs:
       - name: Compiler cache
         uses: hendrikmuhs/ccache-action@v1.2
         with:
-          key: cold-windows-latest
+          key: test-windows-latest
           max-size: 1G
           save: false
           variant: sccache
@@ -339,7 +339,7 @@ jobs:
         if: "!steps.pc.outputs.wheel"
         uses: hendrikmuhs/ccache-action@v1.2
         with:
-          key: cold-windows-latest
+          key: test-windows-latest
           max-size: 1G
           # Only r2's builds (and the batch's) save: a PR's cache is visible to that PR alone and
           # crowded r2's out of the 10 GB store, so PRs restored stale caches (7-12% hits on 25
@@ -488,7 +488,7 @@ jobs:
       - name: Compiler cache
         uses: hendrikmuhs/ccache-action@v1.2
         with:
-          key: cold-ubuntu-latest
+          key: test-ubuntu-latest
           max-size: 1G
           save: false
           variant: ccache
@@ -523,7 +523,7 @@ jobs:
       - name: Compiler cache  # (what is saved, and when: the Windows job's step above)
         uses: hendrikmuhs/ccache-action@v1.2
         with:
-          key: cold-ubuntu-latest
+          key: test-ubuntu-latest
           max-size: 1G
           save: ${{ github.event_name != 'pull_request' }}
           evict-old-files: ${{ github.event_name != 'pull_request' && 'job' || '' }}
@@ -962,7 +962,7 @@ jobs:
       - name: Compiler cache
         uses: hendrikmuhs/ccache-action@v1.2
         with:
-          key: cold-${{ matrix.os }}
+          key: test-${{ matrix.os }}
           max-size: 1G
           save: false
           variant: ${{ matrix.launcher }}
