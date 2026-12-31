@@ -87,7 +87,7 @@ core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps = 
 // them, the factor read once a group and X written a group's columns at a time (the sweeps the
 // plan weighs). `temps`: what the call may write out beside X (a converted copy of the factor).
 // `inverse`: slab_lu_solve's inverse (b null), its forward pass on a block from the block's first row.
-core::Cost slab_solve_cost(uint64_t n, uint64_t nrhs, uint64_t elem, const char* op, uint64_t temps,
+core::Cost slab_solve_cost(uint64_t n, uint64_t nrhs, uint64_t elem, uint64_t temps,
                            const core::Operand& f, bool inverse = false);
 // The solve's working memory with `group` blocks of X's columns in memory (and two chunks of the
 // factor, the reader's block of B), and the blocks of a group: the most whose working memory fits

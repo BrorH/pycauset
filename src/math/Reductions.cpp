@@ -231,7 +231,7 @@ static ReductionValue sum_of_product_blocks(const MatrixBase& l, const MatrixBas
     // The operands' storage read once each (mirrored: one storage, every element once), declared
     // to the plan: their residency is the plan's, and the read check holds the blocks to it.
     core::Cost cost;
-    cost.op = "trace";
+    cost.label = "trace";
     cost.routes[0] = {.name = "blocks", .work_min = 0, .work_want = threads * scratch_bytes, .passes = 1.0};
     cost.bound_storage = false;
     core::Plan plan = entry_plan({&l, &rt}, cost);

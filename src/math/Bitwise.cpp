@@ -46,7 +46,7 @@ std::unique_ptr<MatrixBase> bitwise(const MatrixBase& a, const MatrixBase& b, Bi
     // Signed with uint64: no integer dtype holds both (NumPy's TypeError).
     if (uint64_with_signed(da, db))
         throw dtype_error(std::string("bitwise ops: no common integer dtype for ") + dtype_name(da) + " and " + dtype_name(db));
-    (void)zip::broadcast_shape(a, b, "bitwise ops");
+    if (!zip::broadcasts(a, b)) throw std::invalid_argument("bitwise ops" + zip::broadcast_error(a, b));
     // & is zero where either operand is, | and ^ where both are; none is odd (a & b at (j, i) of
     // antisymmetric operands is (-a) & (-b)); all commute; x | 0 and x ^ 0 are x.
     const structure::BinaryAlgebra f{.zero = true, .absorbs = op == BitwiseOp::And, .swap = 1,
@@ -57,7 +57,7 @@ std::unique_ptr<MatrixBase> bitwise(const MatrixBase& a, const MatrixBase& b, Bi
     const DataType r = promotion::resolve(promotion::BinaryOp::ElementwiseMultiply, da, db).result_dtype;
     const auto rs = zip::result_class(f, a, b, r, [op](const MatrixBase& x, const MatrixBase& y) { return bitwise(x, y, op); });
     const DataType compute = promotion::compute_dtype_for(promotion::resolve_int_loop(r), r, promotion::Compute::Arithmetic);
-    return zip::run("bitwise ops", a, b, r, rs, [&](const MatrixBase& x, const MatrixBase& y, MatrixBase& out) {
+    return zip::run(a, b, r, rs, [&](const MatrixBase& x, const MatrixBase& y, MatrixBase& out) {
         detail::zip_bitwise(op, x, y, out, compute);
     });
 }

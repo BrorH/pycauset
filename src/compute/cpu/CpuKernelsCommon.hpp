@@ -71,7 +71,7 @@ namespace pycauset::cpu_detail {
     // n x mcap doubles, made in that order), declared as the call's temporaries: the plan keeps
     // each of them and A in memory or puts it in a file by the device bytes it saves. Without
     // them (Spectra's basis, in its own vectors) the bases are claimed in memory.
-    core::Cost krylov_cost(uint64_t n, uint64_t mcap, const char* op, const core::Operand* a, double passes,
+    core::Cost krylov_cost(uint64_t n, uint64_t mcap, const core::Operand* a, double passes,
                            int bases = 2, const core::Temp* temps = nullptr, uint64_t ritz_cols = 0);
     // The block solver's V and W as those temporaries.
     std::array<core::Temp, 2> krylov_bases(uint64_t n, uint64_t mcap);

@@ -567,7 +567,7 @@ std::array<core::Temp, 2> krylov_bases(uint64_t n, uint64_t mcap) {
     return {core::Temp{"krylov V", bytes}, core::Temp{"krylov W", bytes}};
 }
 
-core::Cost krylov_cost(uint64_t n, uint64_t mcap, const char* op, const core::Operand* a, double passes, int bases,
+core::Cost krylov_cost(uint64_t n, uint64_t mcap, const core::Operand* a, double passes, int bases,
                        const core::Temp* temps, uint64_t ritz_cols) {
     const double d = sizeof(double), nd = static_cast<double>(n), m = static_cast<double>(mcap);
     const double in_ram = temps ? 0.0 : static_cast<double>(bases) * d * nd * m;
@@ -575,7 +575,6 @@ core::Cost krylov_cost(uint64_t n, uint64_t mcap, const char* op, const core::Op
     if (work < static_cast<double>(ooc::kPanelBytes)) work = 0;
     auto bytes = [](double b) { return b >= 1.8e19 ? std::numeric_limits<uint64_t>::max() : static_cast<uint64_t>(b); };
     core::Cost c;
-    c.op = op;
     c.routes[0] = core::Route{"block_krylov", bytes(in_ram + work), bytes(in_ram + work), 0, passes};
     // A, read once a block product: declared, so its residency is the plan's from the start (it
     // was settled by the first product's own plan, after the basis had taken its room).
@@ -619,8 +618,10 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, cpu::T
     core::Operand stored;
     if (const auto mp = a.shared_mapper(); mp && !mp->is_pending()) stored = {mp.get(), mp->get_data_size()};
     const auto bases = krylov_bases(n, mcap);
-    const core::Plan plan = entry_plan({&a}, krylov_cost(n, mcap, op_name, &stored, static_cast<double>(mcap / std::max<uint64_t>(w, 1)), 2, bases.data(),
-                                        std::min<uint64_t>(mcap, static_cast<uint64_t>(k) + 2 * w) + 4 * w));
+    core::Cost cost = krylov_cost(n, mcap, &stored, static_cast<double>(mcap / std::max<uint64_t>(w, 1)), 2, bases.data(),
+                                  std::min<uint64_t>(mcap, static_cast<uint64_t>(k) + 2 * w) + 4 * w);
+    cost.label = op_name;
+    const core::Plan plan = entry_plan({&a}, std::move(cost));
     BlockKrylov bk(a, kind, w, mcap, op);
     const double eps = std::numeric_limits<double>::epsilon();
     const bool single = a.get_data_type() == DataType::FLOAT32;  // multiplied in float32

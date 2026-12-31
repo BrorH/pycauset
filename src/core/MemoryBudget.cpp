@@ -4,6 +4,7 @@
 
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
+#include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/WriteBehind.hpp"
 
@@ -276,7 +277,7 @@ uint64_t keep_resident(const void* p, uint64_t bytes, uint64_t in_flight) {
     return fits >= bytes ? bytes : less(fits, in_flight);
 }
 
-Claim::Claim(uint64_t min, uint64_t want, const char* what, Pages pages, Min floor) : pages_(pages), min_(min) {
+Claim::Claim(uint64_t min, uint64_t want, Pages pages, Min floor) : pages_(pages), min_(min) {
     want = std::max(want, min);
     // Past the room, once, what is held by choice is given back first (give_back).
     if (min >= kSmallBytes && min > room()) give_back();
@@ -286,7 +287,7 @@ Claim::Claim(uint64_t min, uint64_t want, const char* what, Pages pages, Min flo
         case MemoryPressure::rising: r /= 2; break;
         default: break;
     }
-    if (floor == Min::refused && min >= kSmallBytes && min > room()) refuse(what, min, "its working memory");
+    if (floor == Min::refused && min >= kSmallBytes && min > room()) refuse_claim(min);
     bytes_ = std::clamp(r, min, want);
     {
         std::lock_guard<std::mutex> lock(g_base_mutex);

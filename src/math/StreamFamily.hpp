@@ -621,7 +621,7 @@ template <typename Step, typename C, typename Sink>
 void one_line(const Step& step, const Side<C>& S, Rows by, uint64_t rows, uint64_t n, Sink& dst) {
     typename Step::State st = step.begin();
     if (n > kPiece && by != Rows::Bulk) {  // (long rows: no whole row is held)
-        const core::Plan scratch = core::Plan::loop("stream: pieces", 1, scratch_bytes<C>(kPiece, kPiece));
+        const core::Plan scratch = core::Plan::loop(1, scratch_bytes<C>(kPiece, kPiece));
         Scratch<C> sc(kPiece, kPiece);
         values::walk_bands(rows, 1, [&](uint64_t i0, uint64_t i1) {
             for (uint64_t i = i0; i < i1; ++i)
@@ -689,7 +689,7 @@ ResultClass result_class(const Step& step, const MatrixBase& a, Lines lines) {
 // `cost`: a row's work; `scratch`: the bytes a tile takes of its own.
 template <typename C, typename Body>
 void each_tile(const Side<C>& S, uint64_t rows, uint64_t tile, uint64_t cost, uint64_t scratch, const Body& body) {
-    const core::Plan held_scratch = core::Plan::loop("stream: tiles", (rows + tile - 1) / tile, scratch);
+    const core::Plan held_scratch = core::Plan::loop((rows + tile - 1) / tile, scratch);
     values::walk_bands(rows, tile, [&](uint64_t t0, uint64_t t1) {
         const auto one = [&](size_t t) { body((t0 + t) * tile, std::min(rows, (t0 + t + 1) * tile)); };
         if ((t1 - t0) * tile * cost >= kParallelBlocksWork) return ParallelForFew(t1 - t0, one);
@@ -1193,7 +1193,7 @@ void mirror_pieces(const Step& step, const Side<C>& S, const MatrixBase& out, io
     for (const access::PieceTask& p : tasks)
         widest = std::max(widest, (access::scratch_values(L, p.g, p.p) + (p.p.mirror ? p.p.r1 - p.p.r0 : p.g.j1 - p.g.j0)) * sizeof(C));
     const uint64_t band_bytes = as_bits ? std::min(rows, height) * n : 0;
-    const core::Plan held = core::Plan::loop("stream: pieces of rows", tasks.size(), widest,
+    const core::Plan held = core::Plan::loop(tasks.size(), widest,
                                              band_bytes - std::min(band_bytes, bands.claim.claimed()));
     C* place = nullptr;
     if constexpr (in_place_v<Step>)
@@ -1445,7 +1445,7 @@ void elements(const Step& step, const std::array<const MatrixBase*, N>& in, Matr
             widest = std::max(widest, blocks * (x.i1 - x.i0) * (x.j1 - x.j0) * sizeof(C) + row_scratch(x.j1 - x.j0));
         }
         const uint64_t band_bytes = as_bits ? std::min(rows, bands.rows) * n : 0;
-        const core::Plan held = core::Plan::loop("stream: pieces of rows", tasks.size(), widest,
+        const core::Plan held = core::Plan::loop(tasks.size(), widest,
                                                  band_bytes - std::min(band_bytes, bands.claim.claimed()));
         Bounds<Out> bounds(dense && Step::kMeasured ? tasks.size() : 0);
         by_pieces(tasks, words, n, as_bits, false, row_cols, [&](size_t t, const access::PieceTask& p, bool* band) {
@@ -1502,7 +1502,7 @@ void elements(const Step& step, const std::array<const MatrixBase*, N>& in, Matr
             by[q] = rows_by(S[q]);
         }
     const uint64_t blocks = narrow ? N : static_cast<uint64_t>(std::count(read.begin(), read.end(), true));
-    const core::Plan held = core::Plan::loop("stream: tiles of rows", tiles * spans,
+    const core::Plan held = core::Plan::loop(tiles * spans,
                                              blocks * tile * n * sizeof(C) + (narrow ? (kBool ? tile * n : 0) : row_scratch(span)));
     const auto short_rows = [&](size_t t) {
         const uint64_t i0 = t * tile, i1 = std::min(rows, i0 + tile), len = (i1 - i0) * n;
@@ -2040,7 +2040,7 @@ typename Step::State one_total(const Step& step, const MatrixBase& a, Side<C>& S
     const bool bulk = by == Rows::Bulk;
     const PackedRows<C> packed(a, S, !file.on && !bulk && !lower && pt.spans == 1);
     const core::Plan held_scratch = core::Plan::loop(
-        "stream: parts", parts, std::max(file.scratch_bytes(1), (bulk ? pt.tile * n : 0) * sizeof(C)) + scratch_bytes<C>(pt.span, width));
+        parts, std::max(file.scratch_bytes(1), (bulk ? pt.tile * n : 0) * sizeof(C)) + scratch_bytes<C>(pt.span, width));
     // Row i's columns [jb, je) of X, S or a part's own reader (x: the row, where it was read already).
     const auto one_row = [&](const Side<C>& X, St& st, uint64_t i, uint64_t jb, uint64_t je, const C* x, Scratch<C>& sc) {
         const auto cut = [&](uint64_t j0, uint64_t j1, Mirror to) {
@@ -2141,7 +2141,7 @@ void row_totals(const Step& step, const MatrixBase& a, Side<C>& S, uint64_t rows
                         [&](const Side<C>& X, uint64_t r0, uint64_t r1) { return totals(X, r0, r1, nullptr, sc); });
         }, packed.kSide);
     if (const PartRows<C> file(a, S, true); file.on) {
-        const core::Plan held = core::Plan::loop("stream: parts", parts, file.scratch_bytes(1) + scratch_bytes<C>(n, n));
+        const core::Plan held = core::Plan::loop(parts, file.scratch_bytes(1) + scratch_bytes<C>(n, n));
         return ParallelForFew(parts, [&](size_t t) {
             Scratch<C> sc(n, n);
             file.rows(t * part, std::min(rows, (t + 1) * part), 1,
@@ -2213,7 +2213,7 @@ void mirrored_totals(const Step& step, const Side<C>& S, uint64_t n, Mirror m, b
     constexpr uint64_t kW = 64;
     const uint64_t th = std::clamp<uint64_t>(kTileValues / n, 8, 256), kS = th + 64 / sizeof(C);
     const core::Plan held_scratch = core::Plan::loop(
-        "stream: mirrored lines", nb,
+        nb,
         (th * n + (kLanes ? 0 : kS * kW) + (copies ? n : 0)) * sizeof(C) + (kLanes ? n * sizeof(Lane) : 0) + scratch_bytes<C>(1, n),
         states * sizeof(St));
     const core::PoolScratch<St> cols(states);
@@ -2453,7 +2453,7 @@ void column_totals(const Step& step, const MatrixBase& a, Side<C>& S, uint64_t r
     // block's only one.
     const bool own = !kLanes || S.bits || cp.per >= kLaneRows;
     const core::Plan held_scratch = core::Plan::loop(
-        "stream: columns", nb * pp,
+        nb * pp,
         ((buffered ? hm * (bulk ? n : std::min(wm, cw)) : 0) + (kLanes ? 0 : kS * std::min(wm, kW)) + 2 * nkm + 1) * sizeof(C) +
             (walk ? file.scratch_bytes(th) : 0) + nkm * (2 * 64 * sizeof(uint64_t) + 1),
         (kLanes ? nb * apart<Lane>(n) * sizeof(Lane) : 0) + (own ? (nb - 1) * apart<St>(n) * sizeof(St) : 0));

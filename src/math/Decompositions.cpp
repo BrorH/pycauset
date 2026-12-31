@@ -140,8 +140,7 @@ PYCAUSET_DOOR(element) static void set_complex(MatrixBase& m, uint64_t i, uint64
 
 // NumPy's LinAlgError and message for a non-square operand of a square-only function (it was a
 // ValueError; LinAlgError is a ValueError subclass, so both still catch it).
-static void require_square(const MatrixBase& a, const char* op) {
-    (void)op;
+static void require_square(const MatrixBase& a) {
     if (a.rows() != a.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
 }
 
@@ -169,7 +168,7 @@ static std::unique_ptr<MatrixBase> as_triangle(std::unique_ptr<MatrixBase> f, bo
 // Cholesky, NumPy's cholesky: lower L with A = L L^H, reading the lower triangle; any dtype,
 // structure and view in the LAPACK dtype; L a lower triangle. Not positive definite: std::domain_error.
 std::unique_ptr<MatrixBase> cholesky(const MatrixBase& a) {
-    require_square(a, "cholesky");
+    require_square(a);
     auto compute = [&]() -> std::unique_ptr<MatrixBase> {
         if (const auto r = diagonal_rule(a)) return diagonal_cholesky(*r);
         const uint64_t n = a.rows();
@@ -241,11 +240,11 @@ std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> lu_factor(co
     return {std::move(std::get<0>(t)), std::move(std::get<1>(t))};
 }
 
-std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> lu_factor_u(const MatrixBase& a) {
+std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> lu_factor_u(const MatrixBase& a, core::Plan::Handed part) {
     const DataType ldt = promotion::resolve_linalg(a.get_data_type());
     if (!ooc::slabbed(a.rows(), a.cols(), lapack_elem(ldt))) return lu_factor(a);
     const core::Operand op_a = operand_of(&a, a.rows() * a.cols() * lapack_elem(ldt));
-    const core::Plan plan = entry_plan({&a}, ooc::slab_lu_cost(a.rows(), a.cols(), lapack_elem(ldt), 0, {&op_a, 1}, {}, false));
+    const core::Plan plan = entry_plan({&a}, ooc::slab_lu_cost(a.rows(), a.cols(), lapack_elem(ldt), 0, {&op_a, 1}, {}, false), part);
     auto [f, piv] = slab_factor(a, nullptr, ldt, plan, false);
     return {f->transpose(), std::move(piv)};
 }
@@ -279,7 +278,7 @@ std::tuple<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>, std::unique
     };
     const core::Operand op_a = operand_of(&a, m * n * e);
     core::Cost cost = ooc::slab_lu_cost(m, n, e, temps, {&op_a, 1});
-    cost.op = "lu";
+    cost.label = "lu";
     cost.result_bytes = stored(m, k) + stored(k, n) + m * 8;
     cost.temps_written = temps;
     const core::Plan plan = entry_plan({&a}, cost);
@@ -572,13 +571,12 @@ static std::unique_ptr<MatrixBase> slab_solve_with(const MatrixBase& lu, const s
 
 // The plan of a solve with an n x n factor (`factor`, null when the call makes it) and nrhs
 // right-hand sides (`temps`: what the call writes out beside X; `reads`: the matrices it is given):
-// the slab solve's for a slabbed factor, else LAPACK's in memory.
-static core::Plan solve_plan(uint64_t n, uint64_t nrhs, DataType dt, const char* op, uint64_t temps,
-                             const MatrixBase* factor, std::initializer_list<const MatrixBase*> reads,
-                             bool inverse = false) {
+// the slab solve's for a slabbed factor, else LAPACK's in memory. `part`: an inverse's, its solve.
+static core::Plan solve_plan(uint64_t n, uint64_t nrhs, DataType dt, uint64_t temps, const MatrixBase* factor,
+                             std::initializer_list<const MatrixBase*> reads, core::Plan::Handed part = {}, bool inverse = false) {
     if (ooc::slabbed(n, n, lapack_elem(dt))) {
         const core::Operand f = operand_of(factor, n * n * lapack_elem(dt));
-        return entry_plan(reads, ooc::slab_solve_cost(n, nrhs, lapack_elem(dt), op, temps, f, inverse));
+        return entry_plan(reads, ooc::slab_solve_cost(n, nrhs, lapack_elem(dt), temps, f, inverse), part);
     }
     return entry_plan(reads, cpu::lapack_cost(cpu::LapackWork::Solve, n, n, nrhs, dt));
 }
@@ -608,7 +606,7 @@ std::unique_ptr<MatrixBase> lu_solve(const MatrixBase& lu, const VectorBase& piv
     // (Before anything is written: the positions, and the factor written out in dt when it is not
     // lu_factor's view in dt.)
     const uint64_t copy = reads_in_place(*lu.transpose(), dt) ? 0 : n * n * lapack_elem(dt);
-    const core::Plan plan = solve_plan(n, b.cols(), dt, "lu_solve", n * 8 + copy, &lu, {&lu, &b});
+    const core::Plan plan = solve_plan(n, b.cols(), dt, n * 8 + copy, &lu, {&lu, &b});
     // The positions through the shared reader (any integer dtype and view), as int64.
     const auto p = vector_values<int64_t>(piv);
     for (uint64_t i = 0; i < n; ++i)
@@ -628,7 +626,7 @@ std::unique_ptr<MatrixBase> cho_solve(const MatrixBase& c, bool lower, const Mat
         // A factor past one slab (cholesky's of a matrix past one slab): by its chunks, as the LU's
         // solves (no interchanges), from L's columns: L's transpose is c^T (lower) or conj(c)
         // (upper: L = U^H), written out dense in dt (only L's triangle is read).
-        const core::Plan plan = solve_plan(n, b.cols(), dt, "cho_solve", n * n * lapack_elem(dt), &c, {&c, &b});
+        const core::Plan plan = solve_plan(n, b.cols(), dt, n * n * lapack_elem(dt), &c, {&c, &b});
         std::unique_ptr<MatrixBase> l = c.view_clone();
         if (!lower) {
             l = c.transpose();
@@ -677,7 +675,7 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
             const core::Operand ops[] = {operand_of(&a, n * n * e), operand_of(&b, n * nrhs * e)};
             const uint64_t cols[] = {n, nrhs};
             core::Cost cost = ooc::slab_lu_cost(n, n + nrhs, e, 0, ops, cols, false);  // (U backwards: no L)
-            cost.op = "solve";
+            cost.label = "solve";
             cost.result_bytes += n * nrhs * e;
             const core::Plan plan = entry_plan({&a, &b}, cost);
             const auto [f, piv] = slab_factor(a, &b, dt, plan, false);  // (U backwards: no L)
@@ -696,7 +694,7 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
         // (The factor and a complex copy of a real A are the call's own storage beside X.)
         const bool copy = promotion::resolve_linalg(a.get_data_type()) != dt;
         const uint64_t nn = a.rows() * a.cols() * lapack_elem(dt);
-        const core::Plan plan = solve_plan(a.rows(), b.cols(), dt, "solve", (copy ? 2 * nn : nn) + a.rows() * 4, nullptr, {&a, &b});
+        const core::Plan plan = solve_plan(a.rows(), b.cols(), dt, (copy ? 2 * nn : nn) + a.rows() * 4, nullptr, {&a, &b});
         // A complex B with a real A: A's factor in the complex dtype (NumPy's), of a copy (not kept).
         const auto pa = copy ? convert(a, dt) : nullptr;
         const auto [f, piv] = lu_factor(pa ? *pa : a);
@@ -844,12 +842,12 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
         // interchanges as it reaches it, so the factor makes no fix-up pass over L, a read and a
         // write of F fewer.)
         const core::Cost factor = ooc::slab_lu_cost(n, n, e, 0, {&op_a, 1}, {}, false);
-        const core::Cost solving = ooc::slab_solve_cost(n, n, e, "inv", nn + n * 4, op_f, true);  // (a copy of F, if not in dt)
+        const core::Cost solving = ooc::slab_solve_cost(n, n, e, nn + n * 4, op_f, true);  // (a copy of F, if not in dt)
         const core::Temp f_temp{"factor", nn};
         const int factor_map[] = {0, 1}, solve_map[] = {1, 2};  // (A, F; F, X: the composed cost's operand, temporary, result)
         const core::Part parts[] = {{&factor, factor_map}, {&solving, solve_map}};
         core::Cost cost;
-        cost.op = "inv";
+        cost.label = "inv";
         cost.result_bytes = nn;
         cost.operands = &op_a;
         cost.n_operands = 1;
@@ -859,9 +857,9 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
         cost.n_parts = 2;
         cost.why = solving.why;
         const core::Plan plan = entry_plan({&a}, cost);
-        const auto [f, piv] = lu_factor_u(a);
+        const auto [f, piv] = lu_factor_u(a, plan.part(0));
         const auto p = vector_values<int64_t>(*piv);
-        const core::Plan solve_part = solve_plan(n, n, dt, "inv", nn + n * 4, f.get(), {f.get()}, true);
+        const core::Plan solve_part = solve_plan(n, n, dt, nn + n * 4, f.get(), {f.get()}, plan.part(1), true);
         x = slab_solve_with(*f, p, nullptr, dt, 0, true, solve_part, true);
     } else {
         const core::Plan plan = entry_plan({&a}, cpu::lapack_cost(cpu::LapackWork::Solve, n, n, n, dt));  // (before anything is written)
@@ -935,7 +933,7 @@ static std::unique_ptr<MatrixBase> imaginary_closure_as_real(const MatrixBase& a
         if (a.get_structure() != Structure::ANTISYMMETRIC || !is_complex_dtype(a.get_data_type())) return nullptr;
         const uint64_t n = a.rows();
         const MatrixBase* in[] = {&a};  // (the plan places the real form: a read of a, a result)
-        const core::Plan plan = entry_plan("real_form", in, result_bytes_of<double>(n, n, Structure::ANTISYMMETRIC));
+        const core::Plan plan = entry_plan(in, result_bytes_of<double>(n, n, Structure::ANTISYMMETRIC));
         auto b = std::make_unique<SymmetricMatrix<double>>(n, std::string(), Structure::ANTISYMMETRIC);
         io::Stored out(*b, /*whole=*/true);
         auto w = out.rows<double>();
@@ -1065,7 +1063,7 @@ static std::unique_ptr<MatrixBase> real_parts(const MatrixBase& a, bool& real, b
     }
     const uint64_t n = a.rows(), m = a.cols();
     const MatrixBase* in[] = {&a};  // (as imaginary_closure_as_real's stored form)
-    const core::Plan plan = entry_plan("real_form", in, result_bytes_of<double>(n, m, Structure::DENSE));
+    const core::Plan plan = entry_plan(in, result_bytes_of<double>(n, m, Structure::DENSE));
     auto out = std::make_unique<DenseMatrix<double>>(n, m, std::string());
     auto& d = *out;
     std::vector<std::complex<double>> row(m);
@@ -1334,7 +1332,7 @@ int64_t matrix_rank(const MatrixBase& a, double tol) {
 // triangle (?syevd / ?heevd) and eigenvectors in the input's LAPACK dtype.
 static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_compute(const MatrixBase& in);
 std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig(const MatrixBase& in) {
-    require_square(in, "eig");
+    require_square(in);
     return cached_pair(in, "eig", [&] { return eig_compute(in); });
 }
 static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_compute(const MatrixBase& in) {
@@ -1358,7 +1356,7 @@ static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_c
 }
 
 static std::unique_ptr<VectorBase> eigvals_compute(const MatrixBase& in) {
-    require_square(in, "eigvals");
+    require_square(in);
     // Structure rule: a triangular (either orientation), diagonal or identity matrix's
     // eigenvalues are its diagonal entries, exactly (?geev returns them rounded, in its own order
     // for a lower triangle; NumPy does not order them either), in ?geev's result dtype: single
@@ -1415,7 +1413,7 @@ std::unique_ptr<VectorBase> eigvals(const MatrixBase& in) {
 
 static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eigh_compute(const MatrixBase& in);
 std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eigh(const MatrixBase& in) {
-    require_square(in, "eigh");
+    require_square(in);
     return cached_pair(in, "eigh", [&] { return eigh_compute(in); });
 }
 static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eigh_compute(const MatrixBase& in) {
@@ -1456,7 +1454,7 @@ static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eigh_
 }
 
 static std::unique_ptr<VectorBase> eigvalsh_compute(const MatrixBase& in) {
-    require_square(in, "eigvalsh");
+    require_square(in);
     {
         // Structure rule (lapack_diagonal): a diagonal matrix's eigenvalues by ascending value;
         // as ?syevd / ?heevd, the real parts (a Hermitian matrix's diagonal is real).

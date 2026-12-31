@@ -7,6 +7,16 @@
 #include <stdexcept>
 #include <string>
 
+namespace pycauset::core {
+
+void refuse_uint64_past_int64() {
+    const char* op = operation_name(NameKey());
+    throw std::overflow_error((op ? std::string(op) + ": " : std::string()) +
+                              "a uint64 value past int64 with a signed operand (convert one operand first)");
+}
+
+}  // namespace pycauset::core
+
 namespace pycauset::promotion {
 
 namespace {
@@ -101,11 +111,7 @@ DataType common(std::span<const Operand> list, const FitsInt64& fits) {
     if (d != DataType::UNKNOWN) return d;
     if (!fits) no_common_integer(list);
     for (size_t k = 0; k < list.size(); ++k)
-        if (list[k].dtype == DataType::UINT64 && !fits(k)) {
-            const char* op = core::operation_name();
-            throw std::overflow_error((op ? std::string(op) + ": " : std::string()) +
-                                      "a uint64 value past int64 with a signed operand (convert one operand first)");
-        }
+        if (list[k].dtype == DataType::UINT64 && !fits(k)) core::refuse_uint64_past_int64();
     return kInt;
 }
 

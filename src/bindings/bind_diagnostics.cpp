@@ -7,6 +7,7 @@
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
+#include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
@@ -23,6 +24,10 @@
 #include "pycauset/core/StoredRows.hpp"
 
 #include <string>
+
+struct pycauset_bindings::PlanRecords {
+    static pycauset::core::NameKey key() { return {}; }
+};
 
 namespace pycauset::detail {
 uint64_t pool_loops();  // (ParallelUtils.cpp: loops handed to the pool's workers so far)
@@ -166,7 +171,7 @@ void bind_diagnostics(py::module_& m) {
             core::Plan plan;
             if (hold) {
                 core::Cost cost;
-                cost.op = "a test's plan";
+                cost.label = "a test's plan";
                 plan = core::Plan(cost);
                 d["residency"] = core::Plan::of(*mapper) == core::Residency::Resident ? "resident" : "streamed";
             }
@@ -184,7 +189,7 @@ void bind_diagnostics(py::module_& m) {
     }, py::arg("a"), py::arg("hold"), py::arg("what") = "pass", py::arg("keep") = 0);
     // A claim of working memory held from open to close, as a call's plan holds one.
     m.def("_budget_claim_open", [](uint64_t min, uint64_t want) {
-        auto* c = new pycauset::core::budget::Claim(min, want, "a test's claim");
+        auto* c = new pycauset::core::budget::Claim(min, want);
         return reinterpret_cast<uintptr_t>(c);
     }, py::arg("min"), py::arg("want"));
     m.def("_budget_claim_bytes", [](uintptr_t id) { return reinterpret_cast<pycauset::core::budget::Claim*>(id)->bytes(); },
@@ -294,7 +299,7 @@ void bind_diagnostics(py::module_& m) {
     // The scratch the last governing plan held against its claims (core/MemoryPlan.hpp,
     // Plan::last_scratch; LAYER_ENFORCEMENT.md §2.3).
     m.def("_plan_scratch", [](bool reset) {
-        const auto r = pycauset::core::Plan::last_scratch(reset);
+        const auto r = pycauset::core::Plan::last_scratch(pycauset_bindings::PlanRecords::key(), reset);
         py::dict d;
         d["op"] = r.op;
         d["claimed"] = r.claimed;
@@ -306,7 +311,7 @@ void bind_diagnostics(py::module_& m) {
     // The memory account checked against the process's private memory (core/MemoryPlan.hpp,
     // Plan::last_account; MEMORY_PLAN.md §10 step 1).
     m.def("_plan_account", [](bool worst, bool reset) {
-        const auto r = pycauset::core::Plan::last_account(worst, reset);
+        const auto r = pycauset::core::Plan::last_account(pycauset_bindings::PlanRecords::key(), worst, reset);
         py::dict d;
         d["op"] = r.op;
         d["claimed"] = r.claimed;
@@ -334,7 +339,7 @@ void bind_diagnostics(py::module_& m) {
         py::list parts;
         for (int p = 0; p < d.n_parts; ++p) {
             py::dict q;
-            q["op"] = d.parts[p].op;
+            q["op"] = d.parts[p].label;
             q["route"] = d.parts[p].route_name;
             q["work"] = d.parts[p].work;
             q["passes"] = d.parts[p].passes;

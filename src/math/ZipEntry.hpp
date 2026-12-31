@@ -27,10 +27,10 @@
 
 namespace pycauset::zip {
 
-// NumPy's broadcast of 2-D shapes: equal axes, or some of them 1 (then the others', 0 included).
-// Its ValueError otherwise, after the operation's name.
+// NumPy's broadcast of 2-D shapes: equal axes, or some of them 1 (then the others', 0 included);
+// none where they do not broadcast.
 template <size_t N>
-std::pair<uint64_t, uint64_t> broadcast_shape(const std::array<const MatrixBase*, N>& in, const char* name) {
+std::optional<std::pair<uint64_t, uint64_t>> broadcast_shape(const std::array<const MatrixBase*, N>& in) {
     uint64_t r = 1, c = 1;
     bool ok = true;
     auto dim = [&ok](uint64_t x, uint64_t y) -> uint64_t {
@@ -40,17 +40,22 @@ std::pair<uint64_t, uint64_t> broadcast_shape(const std::array<const MatrixBase*
         return x;
     };
     for (const MatrixBase* m : in) r = dim(r, m->rows()), c = dim(c, m->cols());
-    if (!ok) {
-        std::string shapes;
-        for (size_t q = 0; q < N; ++q)
-            shapes += std::string(q == 0 ? "" : q + 1 == N ? " and " : ", ") + "(" + std::to_string(in[q]->rows()) + "," +
-                      std::to_string(in[q]->cols()) + ")";
-        throw std::invalid_argument(std::string(name) + ": operands could not be broadcast together with shapes " + shapes);
-    }
-    return {r, c};
+    if (!ok) return std::nullopt;
+    return std::pair{r, c};
 }
-inline std::pair<uint64_t, uint64_t> broadcast_shape(const MatrixBase& a, const MatrixBase& b, const char* name) {
-    return broadcast_shape(std::array<const MatrixBase*, 2>{&a, &b}, name);
+template <typename... M>
+bool broadcasts(const M&... m) {
+    return broadcast_shape(std::array<const MatrixBase*, sizeof...(M)>{&m...}).has_value();
+}
+// NumPy's ValueError text for operands that do not broadcast (the entry puts its name before it).
+template <typename... M>
+std::string broadcast_error(const M&... m) {
+    const std::array<const MatrixBase*, sizeof...(M)> in{&m...};
+    std::string shapes;
+    for (size_t q = 0; q < in.size(); ++q)
+        shapes += std::string(q == 0 ? "" : q + 1 == in.size() ? " and " : ", ") + "(" + std::to_string(in[q]->rows()) + "," +
+                  std::to_string(in[q]->cols()) + ")";
+    return ": operands could not be broadcast together with shapes " + shapes;
 }
 
 // The orientation rule: f(A^T, B^T) = f(A, B)^T. True when the entry should run on the transposes
@@ -161,18 +166,20 @@ inline ReadOperand operand(const MatrixBase& m, bool mirrored, Structure result)
     return ReadOperand(m, std::move(held));
 }
 
-// The result of `name` created (the broadcast shape, `result` dtype, class rs, in new storage) and
+// The result created (the broadcast shape, `result` dtype, class rs, in new storage) and
 // the family run into it: kernel(operands, out) with the operands as it reads them. The family
 // writes every class but an identity completely (a bool result's dense or triangular words with
 // their padding; not its bool diagonal's bytes): those are not zeroed first. `may_fail`: the kernel may find
 // that the result fits no dtype, so it writes beside an out= matrix, not into it.
 template <size_t N, typename Kernel>
-std::unique_ptr<MatrixBase> run(const char* name, const std::array<const MatrixBase*, N>& in, DataType result,
+std::unique_ptr<MatrixBase> run(const std::array<const MatrixBase*, N>& in, DataType result,
                                 structure::ResultStructure rs, Kernel&& kernel, bool may_fail = false) {
-    const auto [rows, cols] = broadcast_shape(in, name);
+    const auto shape = broadcast_shape(in);
+    if (!shape) throw std::logic_error("zip::run: operands that do not broadcast (the entry checks them)");
+    const auto [rows, cols] = *shape;
     uint64_t work = 0;  // what the walk holds of the operands' files
     for (const MatrixBase* m : in) work += band_walk_bytes(*m);
-    const core::Plan plan = entry_plan(name, in, result_bytes_of(rows, cols, result, rs.structure), true, work, Work::wanted);
+    const core::Plan plan = entry_plan(in, result_bytes_of(rows, cols, result, rs.structure), true, work, Work::wanted);
     std::optional<core::Destination::Aside> aside;
     if (may_fail) aside.emplace();
     std::unique_ptr<MatrixBase> out;
@@ -203,9 +210,9 @@ std::unique_ptr<MatrixBase> run(const char* name, const std::array<const MatrixB
     return out;
 }
 template <typename Kernel>
-std::unique_ptr<MatrixBase> run(const char* name, const MatrixBase& a, const MatrixBase& b, DataType result,
+std::unique_ptr<MatrixBase> run(const MatrixBase& a, const MatrixBase& b, DataType result,
                                 structure::ResultStructure rs, Kernel&& kernel, bool may_fail = false) {
-    return run(name, std::array<const MatrixBase*, 2>{&a, &b}, result, rs,
+    return run(std::array<const MatrixBase*, 2>{&a, &b}, result, rs,
                [&](const std::array<const MatrixBase*, 2>& x, MatrixBase& out) { kernel(*x[0], *x[1], out); }, may_fail);
 }
 

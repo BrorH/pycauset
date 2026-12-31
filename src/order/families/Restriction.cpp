@@ -29,7 +29,7 @@ std::unique_ptr<TriangularMatrix<bool>> restriction(const Relation& r, const std
     for (uint64_t a = 0; a < m; ++a)
         if (idx[a] >= n || (a && idx[a] <= idx[a - 1]))
             throw std::invalid_argument("restriction: the elements must be increasing and below " + std::to_string(n));
-    const core::Plan plan = family_plan("restriction", r, triangle_bytes(m));
+    const core::Plan plan = family_plan(r, triangle_bytes(m));
     work::add(double(m) * double(m > 0 ? m - 1 : 0) / 2, work::Route::order);  // (a pair each: core/WorkCount.hpp)
     auto out = std::make_unique<TriangularMatrix<bool>>(m, "");
     if (m < 2) return out;

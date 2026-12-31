@@ -101,23 +101,23 @@ Route route() { return g_route.load(std::memory_order_relaxed); }
 PlannedBuild::PlannedBuild() { ++t_planned; }
 PlannedBuild::~PlannedBuild() { --t_planned; }
 
-core::Plan family_plan(const char* op, const Relation& in, uint64_t result, double passes) {
+core::Plan family_plan(const Relation& in, uint64_t result, double passes) {
     core::Operand o[1];
     int k = 0;
     if (const MemoryMapper* mp = in.storage()) o[k++] = {mp, bits_bytes(in)};
-    return entry_plan(op, std::span<const core::Operand>(o, k), result, true, 0, passes);
+    return entry_plan(std::span<const core::Operand>(o, k), result, true, 0, passes);
 }
 
-core::Plan family_plan(const char* op, const Relation& a, const Relation& b, uint64_t result, double passes) {
+core::Plan family_plan(const Relation& a, const Relation& b, uint64_t result, double passes) {
     core::Operand o[2];
     int k = 0;
     for (const Relation* r : {&a, &b})
         if (const MemoryMapper* mp = r->storage(); mp && !(k == 1 && o[0].storage == mp)) o[k++] = {mp, bits_bytes(*r)};
-    return entry_plan(op, std::span<const core::Operand>(o, k), result, true, 0, passes);
+    return entry_plan(std::span<const core::Operand>(o, k), result, true, 0, passes);
 }
 
-core::Plan family_plan(const char* op, uint64_t result) {
-    return entry_plan(op, std::span<const core::Operand>(), result, true);
+core::Plan family_plan(uint64_t result) {
+    return entry_plan(std::span<const core::Operand>(), result, true);
 }
 
 uint64_t triangle_bytes(uint64_t n) { return result_bytes_of<bool>(n, n, Structure::TRIANGULAR); }

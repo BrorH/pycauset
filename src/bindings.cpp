@@ -44,10 +44,11 @@ namespace {
 // operation's name. Read and cleared by _gil_audit.
 std::mutex g_gil_audit_m;
 std::vector<std::string> g_gil_audit;
-void gil_probe(const char* where) {
+}  // namespace
+void pycauset_bindings::gil_probe(const char* where) {
     if (t_gil_kept > 0 || !PyGILState_Check()) return;
     std::string entry = where;
-    if (const char* op = pycauset::core::operation_name()) entry += std::string(" [") + op + "]";
+    if (const char* op = pycauset::core::operation_name(pycauset::core::NameKey())) entry += std::string(" [") + op + "]";
     PyFrameObject* f = PyEval_GetFrame();  // borrowed
     Py_XINCREF(f);
     for (int depth = 0; f && depth < 3; ++depth) {
@@ -66,6 +67,7 @@ void gil_probe(const char* where) {
     std::lock_guard<std::mutex> lk(g_gil_audit_m);
     if (g_gil_audit.size() < 10000) g_gil_audit.push_back(std::move(entry));
 }
+namespace {
 
 void format_seconds(double s, char* out, size_t n) {
     const long t = static_cast<long>(s + 0.5);
@@ -197,7 +199,7 @@ PYBIND11_MODULE(_pycauset, m) {
     pycauset::core::set_notice_report(&python_notice);
     m.def("_set_progress", [](bool on) { return g_progress_on.exchange(on); }, py::arg("on"),
           "Internal: progress lines for long calls on (True) or off; returns the previous setting.");
-    pycauset::core::set_gil_probe(&gil_probe);
+    pycauset::core::set_gil_probe(&pycauset_bindings::gil_probe);
     m.def("_gil_audit", [](bool on) {
         pycauset::core::set_gil_audit(on);
         std::lock_guard<std::mutex> lk(g_gil_audit_m);

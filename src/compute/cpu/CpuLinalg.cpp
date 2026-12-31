@@ -246,7 +246,7 @@ core::Cost cpu::lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs,
         }
     const uint64_t need = bytes >= 1.8e19 ? UINT64_MAX : static_cast<uint64_t>(bytes);
     core::Cost c;
-    c.op = kName[static_cast<int>(w)];
+    c.label = kName[static_cast<int>(w)];
     // The storage the call creates (placed in RAM from the claim while it fits): the operands it
     // writes out in dt, and the outputs: values only, a vector; a solve, n x nrhs; svd U and V^H
     // (k = min(m, n) each way); qr Q and R; a real matrix's eigenvectors, complex (twice its

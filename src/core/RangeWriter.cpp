@@ -190,10 +190,10 @@ RangeWriter::RangeWriter(MemoryMapper& m, bool whole, bool scattered, bool read_
     if (fixed_bound_) {
         bound_.store(g_bound.load());
     } else {
-        held_claims_.push_back(std::make_unique<budget::Claim>(0, floor + slack, "explicit writes: held stripes"));
+        held_claims_.push_back(std::make_unique<budget::Claim>(0, floor + slack));
         bound_.store(std::max(floor, held_claims_.back()->bytes() > slack ? held_claims_.back()->bytes() - slack : 0));
     }
-    claim_ = std::make_unique<budget::Claim>(0, (kQueue + kWriters) * kStripe, "explicit writes");
+    claim_ = std::make_unique<budget::Claim>(0, (kQueue + kWriters) * kStripe);
     queue_cap_ = std::clamp<size_t>(static_cast<size_t>(claim_->bytes() / kStripe), kWriters + 2, kQueue + kWriters) - kWriters;
     for (int t = 0; t < kWriters; ++t) threads_.emplace_back([this] { writer(); });
 }
@@ -299,7 +299,7 @@ void RangeWriter::make_room(uint64_t bytes) {
     std::lock_guard<std::mutex> lk(relieve_);
     if (held_.load() + bytes <= bound_.load()) return;
     if (!fixed_bound_) {
-        auto c = std::make_unique<budget::Claim>(0, kGrow, "explicit writes: held stripes");
+        auto c = std::make_unique<budget::Claim>(0, kGrow);
         if (c->bytes() > 0) {
             bound_.fetch_add(c->bytes());
             held_claims_.push_back(std::move(c));

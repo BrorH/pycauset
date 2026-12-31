@@ -36,7 +36,7 @@ enum class Work { needed, wanted };
 // 32nd of it, at most 64 MB each; nothing of one in memory. An entry's `work`.
 uint64_t band_walk_bytes(const MatrixBase& a);
 
-// The plan of `op` reading `in` (a pending operand by the storages it is made from) into a new
+// The plan of a call reading `in` (a pending operand by the storages it is made from) into a new
 // result of `result` bytes: past the memory a file in the backing directory, checked against its
 // disk before it is made, unless `result_file` is false (save's payload, written into the saved
 // file). The trivial plan (no state) when nothing it touches is past
@@ -45,18 +45,19 @@ uint64_t band_walk_bytes(const MatrixBase& a);
 // working memory the call holds beside its result (an operand copied whole into the heap),
 // claimed for the call (refused past the room, before anything is made), or
 // as far as the room goes (`Work::wanted`: a call that runs whatever is free).
-core::Plan entry_plan(const char* op, std::span<const MatrixBase* const> in, uint64_t result, bool result_file = true,
+core::Plan entry_plan(std::span<const MatrixBase* const> in, uint64_t result, bool result_file = true,
                       uint64_t work = 0, Work need = Work::needed);
 
 // The same plan from the storages read directly (the order layer's families read a relation's
 // storage, not a matrix: order::family_plan), each read `passes` times.
-core::Plan entry_plan(const char* op, std::span<const core::Operand> in, uint64_t result, bool result_file = true,
+core::Plan entry_plan(std::span<const core::Operand> in, uint64_t result, bool result_file = true,
                       uint64_t work = 0, double passes = 1.0, Work need = Work::needed);
 
 // The plan of a call whose kernel has its own cost (the LAPACK routines', the slabs', the tiled
 // product's: its routes and working memory). `reads`: the matrices the call reads (null: none). A
 // storage of theirs the cost does not name is declared to the plan here, read once, so no call
-// reads a file its plan does not know of; a composed cost (Cost::parts) names all its own.
-core::Plan entry_plan(std::initializer_list<const MatrixBase*> reads, core::Cost cost);
+// reads a file its plan does not know of; a composed cost (Cost::parts) names all its own. `part`:
+// the part of a composed plan this one is (core::Plan::part).
+core::Plan entry_plan(std::initializer_list<const MatrixBase*> reads, core::Cost cost, core::Plan::Handed part = {});
 
 }  // namespace pycauset

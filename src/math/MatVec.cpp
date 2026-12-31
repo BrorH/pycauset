@@ -629,7 +629,7 @@ core::Cost matvec_cost(const MatrixBase& m, const VectorBase& v, bool left) {
     const uint64_t vs = (v.size() + m.rows() + m.cols()) * 16;
     const uint64_t temps = 2 * (ms + vs) + (uint64_t{64} << 20);
     core::Cost c;
-    c.op = left ? "vector @ matrix" : "matrix @ vector";
+    c.label = left ? "vector @ matrix" : "matrix @ vector";
     c.result_bytes = (left ? m.cols() : m.rows()) * 16;
     c.routes[0] = core::Route{"ram.matvec", file, file, temps, 1.0, pages, file};
     c.n_routes = 1;

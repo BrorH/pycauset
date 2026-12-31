@@ -25,9 +25,20 @@
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
+#include <string>
+
+namespace pycauset_bindings {
+std::string build_notice_text(uint64_t n, uint64_t bytes, const char* from);
+void gil_probe(const char* where);
+struct PlanRecords;
+}
 
 namespace pycauset::core {
+class Plan;
+[[noreturn]] void refuse_claim(uint64_t bytes);  // MemoryPlan.cpp
+[[noreturn]] void refuse_uint64_past_int64();   // PromotionResolver.cpp
 
 // True when an interrupt is pending (called on the thread that started the operation).
 using InterruptPoll = bool (*)();
@@ -57,7 +68,19 @@ public:
 private:
     const char* previous_;
 };
-const char* operation_name();  // this thread's, or nullptr
+// The key to the running operation's name: only its friends make one, and they refuse, trace or
+// report a call. A routine or a shared piece cannot ask which operation runs it, so no path can
+// depend on it (the path rule); a shared entry takes no operation's name either.
+class NameKey {
+    NameKey() {}
+    friend class Plan;                                       // the plan's refusals, trace and I/O check
+    friend void refuse_claim(uint64_t bytes);                 // a claim past the room
+    friend void refuse_uint64_past_int64();                  // a value past its dtype
+    friend std::string pycauset_bindings::build_notice_text(uint64_t n, uint64_t bytes, const char* from);
+    friend void pycauset_bindings::gil_probe(const char* where);  // the GIL audit
+    friend struct pycauset_bindings::PlanRecords;             // a finished plan's records, for the tests
+};
+const char* operation_name(NameKey);  // this thread's, or nullptr
 // Called on the calling thread when its outermost operation name ends (the bindings: notices
 // raised on the thread pool during the operation become Python warnings). Must not throw.
 using OperationEndHook = void (*)();

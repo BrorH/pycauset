@@ -72,13 +72,14 @@ void warn_all(std::vector<std::pair<std::string, const char*>>& all) {
     for (const auto& [t, category] : all) w.attr("warn")(t, w.attr(category));
 }
 
-std::string notice_text(uint64_t n, uint64_t bytes, const char* from) {
+}  // namespace
+std::string pycauset_bindings::build_notice_text(uint64_t n, uint64_t bytes, const char* from) {
     char size[64];
     const double b = static_cast<double>(bytes);
     if (b >= 1e9) std::snprintf(size, sizeof size, "%.1f GB", b / 1e9);
     else if (b >= 1e6) std::snprintf(size, sizeof size, "%.1f MB", b / 1e6);
     else std::snprintf(size, sizeof size, "%.0f kB", b / 1e3);
-    const char* op = core::operation_name();
+    const char* op = core::operation_name(core::NameKey());
     return std::string("building the bits of ") + from + " (" + std::to_string(n) + " elements, " +
            size + ")" + (op ? std::string(" for ") + op : std::string()) +
            ": this operation reads the bits, which the order layer does not answer without them. They are built "
@@ -86,13 +87,14 @@ std::string notice_text(uint64_t n, uint64_t bytes, const char* from) {
            "warnings.simplefilter('error', pycauset.PyCausetPerformanceWarning).";
 }
 
+namespace {
 // Builds of at least this many bytes are announced (smaller bits cost less than noticing them:
 // 64 MiB is about 32,000 elements). _set_build_notice_bytes changes it (the tests).
 std::atomic<uint64_t> g_notice_bytes{uint64_t{64} << 20};
 
 void build_notice(uint64_t n, uint64_t bytes, const char* from) {
     if (bytes < g_notice_bytes.load(std::memory_order_relaxed)) return;
-    pycauset_bindings::notice(notice_text(n, bytes, from), "PyCausetPerformanceWarning", true);  // may raise: no build
+    pycauset_bindings::notice(pycauset_bindings::build_notice_text(n, bytes, from), "PyCausetPerformanceWarning", true);  // may raise: no build
 }
 
 // The end of an operation on a Python thread: the notices its thread pool raised, as warnings
