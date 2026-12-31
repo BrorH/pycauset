@@ -409,7 +409,8 @@ its writers reported, the resident parts). A background thread reads it every 20
   nothing written since stays there: its pages are clean, and the kernel takes them back by itself.
   Paged out too, a file that a call reads again and again came back from the disk after every pass,
   and the stalls of those reads kept the level up after its cause was gone (`eigvals_arnoldi` of a
-  72 MB file: 9 s, not done in 55 s);
+  72 MB file: 9 s, not done in 55 s). Before a plan refuses a call for memory, the clean ones
+  leave too (`write_behind_give_back`: once, with no call reading them);
 - keeps the **dirty-data budget**: writers report their bytes (`write_behind_account`, in steps per
   thread of a quarter of the budget shared by the threads, 1-32 MB; the sprinkle reports each row) and wait past the budget, about two seconds
   of the passes' measured write speed (at least 256 MB, at most 1/16 of the RAM, 64 MB at high

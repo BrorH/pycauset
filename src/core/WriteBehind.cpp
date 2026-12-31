@@ -290,11 +290,10 @@ void pass_locked(State& s, bool drop = false, bool release = true, bool evict = 
     const auto t0 = std::chrono::steady_clock::now();
     for (const View& v : s.views) {
         const uint64_t r = v.reported->load();  // reported before this view's flush: written by it
-        // Out of the page cache (drop) only a view written since its last pass. A clean one's pages the kernel takes
-        // back by itself where memory is short; paged out under a call that reads them, they came back from the disk
-        // after every pass, and those reads' stalls held the level up: eigvals_arnoldi of a 72 MB file (1,672 products)
-        // read 245 MB/s and did not end in 55 s, for 9 s, once the level had been rising for two seconds.
-        if (!flush_view(v, resident, drop && r != 0, release, evict)) continue;  // still unwritten: counted, and the speed left alone
+        // Under pressure only a view written since its last pass leaves the page cache (drop): a clean one, paged out
+        // under a call that reads it, came back from the disk after every pass, and those stalls held the level up
+        // (Out of Core.md). Given back for a call's room (evict), once and before the call, the clean ones leave too.
+        if (!flush_view(v, resident, evict || (drop && r != 0), release, evict)) continue;  // still unwritten: counted, and the speed left alone
         v.reported->fetch_sub(r);
         take_off_pending(s, r);
         reported += r;
