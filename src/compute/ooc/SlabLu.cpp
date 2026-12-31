@@ -855,11 +855,10 @@ UnpackCost slab_unpack_cost(uint64_t m, uint64_t n, DataType dt) {
     c.u = n == k ? c.returned("U", {k, k, dt, Structure::TRIANGULAR, true}, core::How::Once) : c.returned("U", {k, n, dt}, core::How::Once);
     c.p = c.returned("p", core::Shape::vector<int64_t>(m), core::How::Once);
     c.add_operand(nullptr, m * n * elem);
-    // (A block of rows, the factor's reader's, which is given back by now. The chunks of a file F are read into the
-    // factor's own buffers' room: its route past the memory claims two.)
-    const uint64_t work = reader_bytes(m, n, elem);
+    // (Two chunks of a file F's columns, slab_lu_unpack's: the factor's own buffers are given back by now.)
+    const uint64_t work = std::min(2 * chunk_columns(slab_columns(m, n, elem)), n) * m * elem;
     c.routes[0] = core::Route{"slab_unpack", work, work, 0, 1.0};
-    c.why = "unpacking the factor holds a block of its rows in memory";
+    c.why = "unpacking the factor holds two chunks of its columns in memory";
     return c;
 }
 

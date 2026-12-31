@@ -12,6 +12,8 @@ import pycauset as pc
 import numpy as np
 import pytest
 
+from tests.conftest import pinned_room
+
 nat = pc._native
 N = 1024
 
@@ -224,6 +226,32 @@ def test_a_solver_makes_its_storage_through_its_plan(call, slab_mib):
         if slab_mib:
             nat._set_slab_bytes(before)
     np.testing.assert_allclose(got, want, atol=1e-7)
+
+
+@pytest.mark.parametrize("call, slab_mib, mib", [("lu", 1, 20), ("lu wide", 1, 20), ("inv", 1, 20), ("solve", 1, 20), ("cholesky", 1, 20),
+                                                 ("lu", 0, 12), ("inv", 0, 18), ("qr", 0, 16)])
+def test_a_solver_runs_near_its_least_memory(call, slab_mib, mib):
+    # The storages of 2 MB beside what the routine holds and the file writer's stripes: what does not fit goes to files.
+    f = _solver_cases()[call]
+    before = nat._set_slab_bytes(slab_mib << 20) if slab_mib else None
+    try:
+        with pinned_room(mib << 20):
+            got, want = f()
+    finally:
+        if slab_mib:
+            nat._set_slab_bytes(before)
+    np.testing.assert_allclose(got, want, atol=1e-7)
+
+
+def test_an_inverse_near_its_limit_keeps_its_result_rather_than_its_identity():
+    """The identity is swept more than the result, so it was kept first; the result's file writer then had no room and
+    the call was refused, 17 MB above what it needs."""
+    n = 1500
+    a = np.random.default_rng(3).standard_normal((n, n))
+    A = pc.matrix(a)
+    with pinned_room(58 << 20):
+        x = pc.inv(A)
+    np.testing.assert_allclose(np.asarray(x) @ a, np.eye(n), atol=1e-7)
 
 
 @pytest.mark.parametrize("call", ["multiply", "cumsum", "or", "xor", "triu", "in place", "sum of a product"])

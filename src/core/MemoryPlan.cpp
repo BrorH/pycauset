@@ -600,25 +600,37 @@ Candidate evaluate(const Model& m, const Figures& f, const std::vector<int>& rs,
         const double db = saving(b) / double(std::max<uint64_t>(m.stores[b].bytes, 1));
         return da > db;
     });
-    for (size_t i : order) {
-        const Store_& st = m.stores[i];
-        if (st.free) {
-            c.kept[i] = 1;
-            continue;
-        }
-        if (!st.keepable || (st.anon && !route0)) continue;
-        if (f.known && st.bytes > left) continue;
-        c.kept[i] = 1;
-        left -= std::min(left, st.bytes);
-    }
     // The RAM route with its result in a file holds the writer's stripes beside what it still
     // holds while writing: in the room left (they are the writer's, not the route's work).
-    for (size_t p = 0; p < m.parts.size() && f.known; ++p) {
-        const Cost& k = *m.parts[p].cost;
-        if (rs[p] == 0 && any_result(m, m.parts[p], [&](size_t i) { return !c.kept[i]; })) {
+    const auto writer_fits = [&] {
+        for (size_t p = 0; p < m.parts.size() && f.known; ++p) {
+            const Cost& k = *m.parts[p].cost;
+            if (rs[p] != 0 || k.routes[0].work_min < budget::kSmallBytes) continue;
             const uint64_t need = with_writer(k, 0);  // (of the claim, the largest part's)
-            if (k.routes[0].work_min >= budget::kSmallBytes && need > w && need - w > left) return c;
+            if (need > w && need - w > left && any_result(m, m.parts[p], [&](size_t i) { return !c.kept[i]; })) return false;
         }
+        return true;
+    };
+    for (size_t from = 0;; ++from) {
+        for (size_t at = from; at < order.size(); ++at) {
+            const size_t i = order[at];
+            const Store_& st = m.stores[i];
+            if (st.free) {
+                c.kept[i] = 1;
+                continue;
+            }
+            if (c.kept[i] || !st.keepable || (st.anon && !route0)) continue;
+            if (f.known && st.bytes > left) continue;
+            c.kept[i] = 1;
+            left -= std::min(left, st.bytes);
+        }
+        if (writer_fits()) break;
+        // Not in what is left: without the storage worth the most, in whose room the result may stay (an
+        // inverse's identity), or its writer; none left to give up: no candidate.
+        while (from < order.size() && (!c.kept[order[from]] || m.stores[order[from]].free)) ++from;
+        if (from == order.size()) return c;
+        c.kept[order[from]] = 0;
+        left += m.stores[order[from]].bytes;
     }
     c.read.assign(n, 0);
     c.write.assign(n, 0);
@@ -656,22 +668,36 @@ Candidate decide(const Model& m, const Figures& f) {
             if (m.stores[i].kind == Store::Result && !c.kept[i] && m.stores[i].bytes >= budget::kSmallBytes) return true;
         return false;
     };
+    // The candidate at work `w`, taken where it is better. True: no other can be (it keeps the results, and moves
+    // fewer bytes than a tie is wide), as for every call with room for all it wants.
+    const auto consider = [&](uint64_t w) {
+        Candidate c = evaluate(m, f, rs, w);
+        if (!c.ok) return false;
+        const double tol = std::max(double(uint64_t{1} << 20), 1e-6 * best.bytes);
+        if (!best.ok || c.bytes < best.bytes - tol || (c.bytes <= best.bytes + tol && spills(best) && !spills(c)))
+            best = std::move(c);
+        return best.bytes <= double(uint64_t{1} << 20) && !spills(best);
+    };
     for (;;) {
-        // The works worth trying: each part's least and wanted, the RAM route's with its writer,
+        // The works worth trying: each part's least and wanted (the most first), the RAM route's with its writer,
         // and the room less each prefix of the storages in the order they would be kept.
         uint64_t lo = 0, hi = 0;
+        for (size_t p = 0; p < np; ++p) {
+            const Route& r = m.parts[p].cost->routes[rs[p]];
+            lo = std::max(lo, r.work_min);
+            hi = std::max(hi, std::max(r.work_want, r.work_min));
+        }
+        if (consider(hi)) return best;
         std::vector<uint64_t> ws;
         for (size_t p = 0; p < np; ++p) {
             const Cost& k = *m.parts[p].cost;
             const Route& r = k.routes[rs[p]];
-            lo = std::max(lo, r.work_min);
-            hi = std::max(hi, std::max(r.work_want, r.work_min));
             ws.push_back(r.work_min);
             ws.push_back(r.work_want);
             if (rs[p] == 0) ws.push_back(with_writer(k, 0));
         }
         if (!f.known) {
-            ws = {hi};
+            ws.clear();
         } else {
             // (the storages that could be kept, largest first: the room past each prefix of them,
             // and past each one alone)
@@ -687,16 +713,11 @@ Candidate decide(const Model& m, const Figures& f) {
                 if (b < f.avail) ws.push_back(f.avail - b);
             }
         }
-        for (uint64_t& w : ws) w = std::clamp(w, lo, std::max(lo, hi));
+        for (uint64_t& w : ws) w = std::clamp(w, lo, hi);
         std::sort(ws.begin(), ws.end(), std::greater<uint64_t>());
         ws.erase(std::unique(ws.begin(), ws.end()), ws.end());
-        for (const uint64_t w : ws) {
-            Candidate c = evaluate(m, f, rs, w);
-            if (!c.ok) continue;
-            const double tol = std::max(double(uint64_t{1} << 20), 1e-6 * best.bytes);
-            if (!best.ok || c.bytes < best.bytes - tol || (c.bytes <= best.bytes + tol && spills(best) && !spills(c)))
-                best = std::move(c);
-        }
+        for (const uint64_t w : ws)
+            if (w != hi && consider(w)) return best;
         size_t p = 0;  // (the next combination of routes)
         for (; p < np; ++p) {
             if (++rs[p] < m.parts[p].cost->n_routes) break;
