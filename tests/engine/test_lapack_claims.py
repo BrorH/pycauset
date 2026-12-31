@@ -58,13 +58,13 @@ def test_a_tall_complete_qr_claims_its_q():
 def test_the_claim_covers_the_routine_and_its_queried_workspace(op):
     # The claim is the kernel's buffers, LAPACK's own workspace query and the outputs: ?syevd's
     # work array with vectors is 2 n^2 (it was read as 0 when the query's result was copied
-    # before the query ran), eig holds the copy and the vectors and makes complex vectors.
+    # before the query ran), eig holds the copy and the vectors and makes complex vectors, qr a packed R.
     n = 600
     x = np.random.default_rng(1).standard_normal((n, n))
     A = pc.matrix(x + x.T if op.startswith("eigh") or op == "eigvalsh" else x)
     claims = _claims(lambda: getattr(pc, op)(A))
     copy = n * n * 8
-    copies = {"eig": 4, "eigh": 4, "qr": 3, "eigvals": 1, "eigvalsh": 1}[op]
+    copies = {"eig": 4, "eigh": 4, "qr": 2.5, "eigvals": 1, "eigvalsh": 1}[op]
     assert claims and max(claims) >= copies * copy
 
 

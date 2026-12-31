@@ -105,7 +105,7 @@ LuCost slab_lu_cost(uint64_t m, uint64_t n, DataType dt, std::span<const core::O
     c.label = "lu_factor";
     c.makes_all = true;
     c.factor = c.returned("factor", {n, m, dt}, core::How::Once);
-    c.pivots = c.returned("interchanges", core::Shape::vector(std::min(m, n), DataType::INT32), core::How::Once);
+    c.pivots = c.returned("interchanges", core::Shape::vector<int32_t>(std::min(m, n)), core::How::Once);
     for (const core::Operand& o : ops) c.add_operand(o.storage, o.bytes);
     // In memory: the factor is the result (in place), the reader's block of A beside it; only with
     // F in RAM (a file F needs the buffers of the route below, which it claims: catalog 676).
@@ -163,7 +163,7 @@ CholeskyCost slab_cholesky_cost(uint64_t n, DataType dt) {
     CholeskyCost c;
     c.label = "cholesky";
     c.makes_all = true;
-    c.lt = c.returned("L^T", {n, n, dt, Structure::TRIANGULAR, true}, core::How::Placed);  // (its rows' padding is not written)
+    c.lt = c.returned("result", {n, n, dt, Structure::TRIANGULAR, true}, core::How::Placed);  // (its rows' padding is not written)
     // (A slab buffer on both routes: L^T is packed, so no slab is its storage; past the memory a
     // group of slabs. With L^T in memory the earlier chunks are its own rows: not the stored-rows
     // source's two buffers, only the chunk gathered from them.)
@@ -205,7 +205,7 @@ SolveCost slab_solve_cost(uint64_t n, uint64_t nrhs, DataType dt, uint64_t temps
     SolveCost c;
     c.label = inverse ? "inv" : "solve";
     c.makes_all = true;
-    c.x = c.returned("solution", {n, nrhs, dt}, core::How::Once);
+    c.x = c.returned("result", {n, nrhs, dt}, core::How::Once);
     c.add_operand(f.storage, f.bytes);
     // A block of X's columns (column-major) and two chunks of the factor (the one in use, the next).
     const uint64_t work = slab_solve_work(n, nrhs, elem, 1);
@@ -853,7 +853,7 @@ UnpackCost slab_unpack_cost(uint64_t m, uint64_t n, DataType dt) {
     c.makes_all = true;
     c.l = m == k ? c.returned("L", {k, k, dt, Structure::TRIANGULAR, true}, core::How::Once) : c.returned("L", {m, k, dt}, core::How::Once);
     c.u = n == k ? c.returned("U", {k, k, dt, Structure::TRIANGULAR, true}, core::How::Once) : c.returned("U", {k, n, dt}, core::How::Once);
-    c.p = c.returned("p", core::Shape::vector(m, DataType::INT64), core::How::Once);
+    c.p = c.returned("p", core::Shape::vector<int64_t>(m), core::How::Once);
     c.add_operand(nullptr, m * n * elem);
     // (A block of rows, the factor's reader's, which is given back by now. The chunks of a file F are read into the
     // factor's own buffers' room: its route past the memory claims two.)
@@ -872,16 +872,18 @@ void slab_lu_unpack(const T* f, bool f_file, const MatrixBase& fs, uint64_t m, u
     const access::Layout F = factor_rows(f, m, n, sizeof(T), f_file);
     ChunkPieces chunks;
     for (uint64_t j0 = 0; j0 < n; j0 += uc) chunks.add(j0, std::min(n, j0 + uc), 0, m);
-    io::Stored ls(l, /*whole=*/true, /*scattered=*/true), us(u, /*whole=*/true, /*scattered=*/true);  // (by columns)
+    // (By columns: pieces of the rows of U and of a dense L; a square L's are its stored rows, in their order.)
+    io::Stored ls(l, /*whole=*/true, /*scattered=*/l.get_structure() != Structure::TRIANGULAR), us(u, /*whole=*/true, /*scattered=*/true);
     auto lr = ls.rows<T>(), ur = us.rows<T>();
     walk(F, std::move(chunks.pieces), io::Passes::once, factor_route(fs, F), [&](const io::RowPiece& piece) {
         const uint64_t j0 = piece.r0, j1 = piece.r1;
         const T* s = reinterpret_cast<const T*>(piece.data);
         // U's rows [0, k) and L's rows [0, m), columns [j0, j1).
         unpack_rows<T, true>(s, m, j0, j1, ur, k, us.layout().packed());
-        if (!ls.layout().packed()) return unpack_rows<T, false>(s, m, j0, std::min(j1, k), lr, m);
+        const uint64_t c1 = std::min(j1, k);
+        if (!ls.layout().packed()) return unpack_rows<T, false>(s, m, j0, c1, lr, m);
         // (Column j of a square L from its diagonal down: stored row j of L^T.)
-        ParallelBlocks(static_cast<size_t>(j1 - j0), static_cast<size_t>(m), [&](size_t b, size_t e) {
+        if (j0 < c1) ParallelBlocks(static_cast<size_t>(c1 - j0), static_cast<size_t>(m), [&](size_t b, size_t e) {
             for (uint64_t j = j0 + b; j < j0 + e; ++j) {
                 T* o = lr.get(j, j, m, j);
                 o[j] = T(1);

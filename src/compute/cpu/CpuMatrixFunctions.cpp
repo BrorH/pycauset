@@ -859,14 +859,14 @@ void with_blas_type(const MatrixBase& m, const char* op, F&& f) {
 // Its scratch in memory: A and its powers (A2, A4, A6), two sums of them, and the square matrices the plan makes.
 ExpmCost expm_cost(uint64_t n, DataType dt, bool upper) {
     const double nn = static_cast<double>(n) * static_cast<double>(n) * (rules::element_bits(dt) / 8);
-    ExpmCost c{lapack_cost("expm", dt, (upper ? 7.0 : 6.0) * nn), {}, {}, {}, {}, {}, {}};
+    ExpmCost c{lapack_cost("expm", dt, (upper ? 7.0 : 6.0) * nn), {}};
     c.out = c.returned("result", {n, n, dt, upper ? Structure::TRIANGULAR : Structure::DENSE, upper}, core::How::Once);
     c.u = c.temp_in_ram("U", {n, n, dt}, core::How::Once);
     c.v = c.temp_in_ram("V", {n, n, dt}, core::How::Once);
     c.x = c.temp_in_ram("X", {n, n, dt}, core::How::Once);
     if (upper) return c;
     c.f = c.temp_in_ram("factor", {n, n, dt}, core::How::Once);
-    c.piv = c.temp_in_ram("interchanges", core::Shape::vector(n, DataType::INT32), core::How::Once);
+    c.piv = c.temp_in_ram("interchanges", core::Shape::vector<int32_t>(n), core::How::Once);
     return c;
 }
 
@@ -881,7 +881,7 @@ std::unique_ptr<MatrixBase> expm(const MatrixBase& a, bool upper, core::Plan& pl
 SchurCost schur_cost(uint64_t n, DataType dt, bool log, bool upper) {
     const double nn = static_cast<double>(n) * static_cast<double>(n) * (rules::element_bits(dt) / 8);
     const bool real = !is_complex_dtype(dt);
-    SchurCost c{lapack_cost(log ? "logm" : "sqrtm", dt, (real ? 10.0 : 6.0) * nn), {}, {}};
+    SchurCost c{lapack_cost(log ? "logm" : "sqrtm", dt, (real ? 10.0 : 6.0) * nn), {}};
     const Structure st = upper ? Structure::TRIANGULAR : Structure::DENSE;
     c.complex = c.returned("result", {n, n, promotion::resolve_complex(dt), st, upper}, core::How::Once);
     if (real) c.real = c.returned("real result", {n, n, dt, st, upper}, core::How::Once);

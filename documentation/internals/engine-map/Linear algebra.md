@@ -69,7 +69,7 @@ flowchart TD
 ```mermaid
 flowchart TD
   S["solve (Decompositions.cpp:644)"] --> SD["diagonal_solve"]
-  S --> ST["triangular: packed solve or ?trsm, no plan"]
+  S --> ST["triangular: packed solve or ?trsm, entry_plan"]
   S --> SS["slabbed: Plan(slab_lu_cost) reads claimed()"]
   S --> SR["RAM: Plan(solve_plan) then lu_factor nested"]
   SS --> SF["ooc::slab_lu_factor + slab_lu_back"]
@@ -78,14 +78,14 @@ flowchart TD
   SF --> LR["io::StoredRows: chunks with row windows (Pieces::cols), explicit reads"]
   SF --> LL["cpu::lu_factor recursion, ?getrf leaves, ?trsm, ?gemm"]
   SR --> LS["cpu::lu_solve: trsm_right, raw x.data() writes"]
-  INV["inv (derived_algebra::inverse)"] --> IT["upper triangular: triangular_inverse (lapack_cost plan)"]
+  INV["inv (derived_algebra::inverse)"] --> IT["upper triangular: triangular_inverse (solve_cost plan)"]
   INV --> IB["Bunch-Kaufman: sytrf, sytri (cpu::blocking)"]
-  INV --> IS["slabbed: solve_plan + lu_factor + slab_solve_with"]
-  INV --> ID["dense: solve(a, eye), nested"]
-  LU["lu (own Plan)"] --> LF
+  INV --> IS["slabbed: one plan, parts slab_lu_cost + slab_solve_cost"]
+  INV --> ID["dense: one plan, the identity + solve_as(a, eye)"]
+  LU["lu: one plan, parts slab_lu_cost + slab_unpack_cost"] --> LF
   LU --> UP["slab_lu_unpack"]
   CH["cholesky: Plan(slab_cholesky_cost)"] --> SC["ooc::slab_cholesky: ?herk, ?potrf L"]
-  QR["qr, svd, lstsq, eigh, eig: lapack_input Plan(lapack_cost)"] --> LP["CpuLinalg.cpp LAPACK in std::vector, io::write_rows"]
+  QR["qr, svd, lstsq, eigh, eig: lapack_input Plan(the routine's cost)"] --> LP["CpuLinalg.cpp LAPACK in std::vector, io::write_rows"]
 ```
 
 ### Eigen routes
@@ -93,13 +93,13 @@ flowchart TD
 ```mermaid
 flowchart TD
   E["eig, eigh, eigvals, eigvalsh (dense, cached_pair or derived vector)"] --> EL["lapack_input then cpu::eigh / cpu::eig"]
-  K["eig_topk, eigvals_arnoldi, eig_skew, eigvals_skew"] --> W["eig_topk wrapper (Decompositions.cpp:1074): w, v made first"]
+  K["eig_topk, eigvals_arnoldi, eig_skew, eigvals_skew"] --> W["eig_topk wrapper (Decompositions.cpp): kind, dtypes"]
   W --> R["cpu::eig_topk (CpuIterative.cpp:246)"]
-  R --> RD["dense_faster (n up to 8192): Plan(lapack_cost), convert float64"]
+  R --> RD["dense_faster (n up to 8192): Plan(eigh_cost or eig_cost), convert float64"]
   RD --> RE["cpu::eigh / eig / skew_hermitian_solve (raw zheevd)"]
   R --> RS["streamed(): Plan::of, no governing plan"]
-  RS --> RB["block_krylov_schur: build_for_passes then Plan(krylov_cost)"]
-  RS --> RA["Spectra GenEigsSolver Arnoldi: no plan"]
+  RS --> RB["block_krylov_schur: Plan(block_krylov_cost), build_for_passes"]
+  RS --> RA["Spectra GenEigsSolver Arnoldi: Plan(krylov_cost)"]
   RB --> MV["MatVecOperator: matrix_block_multiply"]
   RA --> MV
 ```
@@ -118,7 +118,7 @@ flowchart TD
 | GEMM kernels | `src/compute/cpu/CpuMatmul.cpp` | which kernel runs a product, split dgemm for ints | `cpu::matmul`, `gemm_watched` | product dispatch | tiled GEMM, panels, blas, write-behind, long-run | `documentation/internals/Compute Architecture.md` |
 | product panels | `src/compute/cpu/CpuProductPanels.cpp` | exact float panels for integer products | `int_product_panels`, `product_panels`, `panel_route` | R5i, R5 thin | stored-rows, buffer-pool, value-reader | this chapter |
 | matvec kernels | `src/compute/cpu/CpuSolverMatvec.cpp`, `CpuMatvecPacked.cpp`, `CpuMatvecHalf.cpp`, `Popcount.*` | gemv over stored rows, packed, half, bits | `cpu::matrix_vector_multiply`, `packed_matvec`, `half_matvec`, `solve_triangular_packed` | matvec dispatch, triangular solve | stored-rows, order families | `documentation/internals/Compute Architecture.md` |
-| LAPACK wrappers | `src/compute/cpu/CpuLinalg.cpp`, `Blas.hpp`, `BlasFunctions.def` | LAPACK cost, workspace, dense factor and solve | `lapack_cost`, `cpu::eigh`, `cpu::qr`, `cpu::lu_solve`, `trsm_right`, `triangular_inverse` | decompositions, matrix functions | blas, sink | `documentation/internals/Compute Architecture.md` |
+| LAPACK wrappers | `src/compute/cpu/CpuLinalg.cpp`, `Blas.hpp`, `BlasFunctions.def` | LAPACK cost, workspace, dense factor and solve | `lapack_cost`, `eigh_cost`, `svd_cost`, `cpu::eigh`, `cpu::qr`, `cpu::lu_solve`, `trsm_right`, `triangular_inverse` | decompositions, matrix functions | blas, sink | `documentation/internals/Compute Architecture.md` |
 | recursive LU | `src/compute/cpu/LuFactor.hpp` | recursive getrf2 with getrf leaves | `cpu::lu_factor` | slab LU, expm | blas, threads | none |
 | BLAS guard and estimate | `src/compute/cpu/BlasGuard.cpp`, `BlasSpin.cpp`, `WorkEstimate.*` | BLAS turn, watched thread for long LAPACK steps | `BlasTurn`, `cpu::blocking` | bindings, kernels | thread-pool, long-run | `documentation/internals/Compute Architecture.md` |
 | iterative eigen | `src/compute/cpu/CpuIterative.cpp`, `CpuBlockKrylov.cpp` | top-k route (dense, block Krylov-Schur, Arnoldi) | `cpu::eig_topk`, `block_krylov_schur`, `krylov_cost` | decompositions | matvec dispatch, Spectra, Eigen, core-plan | `documentation/internals/Algorithms.md` |
@@ -228,7 +228,7 @@ Legend: yes, part, no, n/a. Plan "yes" means a plan is built; sizes "yes" means 
 - **`pc.solve(A, b)`**: `solve` (`Decompositions.cpp`) -> triangular branch (`?trsm`, no plan), or
   `lu_factor` (cached) -> `ooc::slab_lu_factor` (one slab in RAM: the recursive `cpu::lu_factor`
   leaf) -> `cpu::lu_solve`, or past RAM `solve_by_chunks`.
-- **`pc.eigh(A)`**: `eigh` -> `derived_algebra` / `cached_pair` -> `lapack_cost` plan ->
+- **`pc.eigh(A)`**: `eigh` -> `derived_algebra` / `cached_pair` -> `eigh_cost` plan ->
   `eigh_t` (`CpuLinalg.cpp`) under `cpu::blocking` -> `io::write_rows`.
 - **`pc.eigh(A, k=10)`**: `eig_topk` -> `Plan::of` residency picks block Krylov-Schur
   (`block_krylov_schur`, `krylov_cost`) or Spectra -> `matrix_block_multiply`.

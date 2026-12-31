@@ -546,7 +546,7 @@ static void solve_topk(const MatrixBase& a, TopkOut& out, int k, int m, double t
             col.emplace_back(j, true);
         }
     }
-    finish_topk(out, std::move(vals), factor, [&](size_t j, size_t i) {
+    finish_topk(out, plan, std::move(vals), factor, [&](size_t j, size_t i) {
         const std::complex<double> x = X(static_cast<Eigen::Index>(i), static_cast<Eigen::Index>(col[j].first));
         return col[j].second ? std::conj(x) : x;
     });

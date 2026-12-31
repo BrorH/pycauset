@@ -147,6 +147,85 @@ def _past_memory_cases():
     }
 
 
+def _solver_cases():
+    """Every factorization, solve, eigen problem and matrix function, and NumPy's values from what it returns."""
+    rng = np.random.default_rng(7)
+    n = 512
+    a = rng.normal(size=(n, n)) / np.sqrt(n) + 2.0 * np.eye(n)
+    s = a + a.T
+    p = a @ a.T
+    b = rng.normal(size=(n, n))
+    A, S, P, B = pc.matrix(a), pc.matrix(s), pc.matrix(p), pc.matrix(b)
+    T = pc.triu(A)
+    npa = np.asarray
+
+    def lu():
+        q, l, u = pc.lu(A)
+        return (npa(l) @ npa(u))[npa(q)], a
+
+    def lu_wide():
+        q, l, u = pc.lu(pc.matrix(np.hstack([a, b])))
+        return (npa(l) @ npa(u))[npa(q)], np.hstack([a, b])
+
+    def qr():
+        q, r = pc.qr(A)
+        return npa(q) @ npa(r), a
+
+    def svd():
+        u, w, vt = pc.svd(A)
+        return (npa(u) * npa(w)) @ npa(vt), a
+
+    def eigh():
+        w, v = pc.eigh(S)
+        return npa(s @ npa(v)), npa(v) * npa(w)
+
+    def eig():
+        w, v = pc.eig(A)
+        return a @ npa(v), npa(v) * npa(w)
+
+    def topk():
+        w, v = pc.eigh(S, k=4)
+        return s @ npa(v), npa(v) * npa(w)
+
+    def cholesky():
+        l = npa(pc.cholesky(P))
+        return l @ l.T, p
+
+    def sqrtm():
+        r = npa(pc.sqrtm(A))
+        return r @ r, a
+
+    return {
+        "lu": lu, "lu wide": lu_wide, "qr": qr, "svd": svd, "eigh": eigh, "eig": eig, "eigh k": topk,
+        "cholesky": cholesky, "sqrtm": sqrtm,
+        "inv": lambda: (npa(pc.inv(A)) @ a, np.eye(n)),
+        "inv symmetric": lambda: (npa(pc.inv(S)) @ s, np.eye(n)),
+        "inv triangle": lambda: (npa(pc.inv(T)) @ np.triu(a), np.eye(n)),
+        "solve": lambda: (a @ npa(pc.solve(A, B)), b),
+        "solve triangle": lambda: (np.triu(a) @ npa(pc.solve(T, B)), b),
+        "lstsq": lambda: (a @ npa(pc.lstsq(A, B)), b),
+        "logm expm": lambda: (npa(pc.expm(pc.logm(A))), a),
+        "expm triangle": lambda: (npa(pc.expm(T)) @ npa(pc.expm(-1.0 * T)), np.eye(n)),
+        "pinv": lambda: (npa(pc.pinv(A)) @ a, np.eye(n)),
+    }
+
+
+@pytest.mark.parametrize("call", ["lu", "lu wide", "qr", "svd", "eigh", "eig", "eigh k", "cholesky", "sqrtm", "inv",
+                                  "inv symmetric", "inv triangle", "solve", "solve triangle", "lstsq", "logm expm",
+                                  "expm triangle", "pinv"])
+@pytest.mark.parametrize("slab_mib", [0, 1])
+def test_a_solver_makes_its_storage_through_its_plan(call, slab_mib):
+    # (The fill pattern shows a value left unwritten, conftest a storage of 1 MiB made beside the plan; 1 MiB
+    # slabs: the slab routes, several slabs of 2 MB.)
+    before = nat._set_slab_bytes(slab_mib << 20) if slab_mib else None
+    try:
+        got, want = _solver_cases()[call]()
+    finally:
+        if slab_mib:
+            nat._set_slab_bytes(before)
+    np.testing.assert_allclose(got, want, atol=1e-7)
+
+
 @pytest.mark.parametrize("call", ["multiply", "cumsum", "or", "xor", "triu", "in place", "sum of a product"])
 @pytest.mark.parametrize("mib", [1, 4, 20])
 def test_a_step_that_writes_its_own_temporary_is_not_refused_past_the_memory(call, mib):

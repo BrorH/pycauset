@@ -616,8 +616,8 @@ Candidate evaluate(const Model& m, const Figures& f, const std::vector<int>& rs,
     for (size_t p = 0; p < m.parts.size() && f.known; ++p) {
         const Cost& k = *m.parts[p].cost;
         if (rs[p] == 0 && any_result(m, m.parts[p], [&](size_t i) { return !c.kept[i]; })) {
-            const uint64_t need = with_writer(k, 0), wp = std::min(w, std::max(k.routes[0].work_want, k.routes[0].work_min));
-            if (k.routes[0].work_min >= budget::kSmallBytes && need > wp && need - wp > left) return c;
+            const uint64_t need = with_writer(k, 0);  // (of the claim, the largest part's)
+            if (k.routes[0].work_min >= budget::kSmallBytes && need > w && need - w > left) return c;
         }
     }
     c.read.assign(n, 0);
@@ -1412,6 +1412,17 @@ Plan::Outside::Outside() {
 
 Plan::Outside::~Outside() {
     if (--t_outside_depth == 0) t_governing = t_outside_saved;
+}
+
+void Composed::add(const Cost& part, std::initializer_list<int> reads, std::initializer_list<Makes> makes) {
+    if (n_parts >= kMostParts || static_cast<int>(reads.size()) != part.n_operands || part.n_operands > 4)
+        throw std::logic_error("Plan: a composed cost's part with other operands than it was given");
+    int* const map = maps_[n_parts];
+    std::fill_n(map, part.n_storages(), -1);
+    std::copy(reads.begin(), reads.end(), map);
+    for (const Makes& m : makes) map[part.index(m.part)] = index(m.here);
+    parts_[n_parts++] = {&part, map};
+    why = part.why;
 }
 
 }  // namespace pycauset::core

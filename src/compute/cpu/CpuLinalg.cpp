@@ -229,7 +229,7 @@ void declare_eigen(cpu::EigenCost& c, uint64_t n, DataType values, DataType vect
 cpu::EigenCost cpu::eigh_cost(uint64_t n, DataType dt, bool vectors, std::initializer_list<const MatrixBase*> written) {
     const double nn = static_cast<double>(n) * static_cast<double>(n);
     const Held h(dt, nn, nn, workspace(dt, n == 0, [&](auto* t) { return blas::heevd_workspace(vectors ? 'V' : 'N', static_cast<lapack_int>(n), t); }));
-    EigenCost c{lapack_cost(vectors ? "eigh" : "eigvalsh", dt, h.bytes, written, h.writing), {}, {}};
+    EigenCost c{lapack_cost(vectors ? "eigh" : "eigvalsh", dt, h.bytes, written, h.writing), {}};
     declare_eigen(c, n, promotion::resolve_real(dt), dt, vectors);
     return c;
 }
@@ -239,7 +239,7 @@ cpu::EigenCost cpu::eig_cost(uint64_t n, DataType dt, bool vectors, std::initial
     const double nn = static_cast<double>(n) * static_cast<double>(n);
     const double held = nn + (vectors ? nn : 0.0) + (is_complex_dtype(dt) ? 0.0 : 2.0 * static_cast<double>(n));
     const Held h(dt, held, nn, workspace(dt, n == 0, [&](auto* t) { return blas::geev_workspace(vectors ? 'V' : 'N', static_cast<lapack_int>(n), t); }));
-    EigenCost c{lapack_cost(vectors ? "eig" : "eigvals", dt, h.bytes, written, h.writing), {}, {}};
+    EigenCost c{lapack_cost(vectors ? "eig" : "eigvals", dt, h.bytes, written, h.writing), {}};
     declare_eigen(c, n, promotion::resolve_complex(dt), promotion::resolve_complex(dt), vectors);
     return c;
 }
@@ -251,7 +251,7 @@ cpu::QrCost cpu::qr_cost(uint64_t m, uint64_t n, uint64_t k, DataType dt, std::i
     const Held h(dt, held, held, workspace(dt, empty, [&](auto* t) {
         return blas::qr_workspace(static_cast<lapack_int>(m), static_cast<lapack_int>(n), static_cast<lapack_int>(k), t);
     }));
-    QrCost c{lapack_cost("qr", dt, h.bytes, written, h.writing), {}, {}};
+    QrCost c{lapack_cost("qr", dt, h.bytes, written, h.writing), {}};
     c.q = c.returned("Q", {m, k, dt}, core::How::Once);
     c.r = c.returned("R", {k, n, dt, k == n ? Structure::TRIANGULAR : Structure::DENSE, k == n}, core::How::Once);
     return c;
@@ -266,7 +266,7 @@ cpu::SvdCost cpu::svd_cost(uint64_t m, uint64_t n, uint64_t uc, uint64_t vr, Dat
     const Held h(dt, static_cast<double>(m) * static_cast<double>(n) + factors, factors, workspace(dt, empty, [&](auto* t) {
         return blas::gesdd_workspace(job, static_cast<lapack_int>(m), static_cast<lapack_int>(n), static_cast<lapack_int>(std::max<uint64_t>(1, vr)), t);
     }));
-    SvdCost c{lapack_cost(uc || vr ? "svd" : "svdvals", dt, h.bytes, written, h.writing), {}, {}, {}};
+    SvdCost c{lapack_cost(uc || vr ? "svd" : "svdvals", dt, h.bytes, written, h.writing), {}};
     c.u = c.returned("U", {m, uc, dt}, core::How::Once);
     c.s = c.returned("s", core::Shape::vector(k, promotion::resolve_real(dt)), core::How::Once);
     c.vt = c.returned("Vh", {vr, n, dt}, core::How::Once);
@@ -277,7 +277,7 @@ cpu::SvdCost cpu::svd_cost(uint64_t m, uint64_t n, uint64_t uc, uint64_t vr, Dat
 cpu::SolutionCost cpu::solve_cost(uint64_t n, uint64_t nrhs, DataType dt, std::initializer_list<const MatrixBase*> written) {
     const double held = 1.1 * static_cast<double>(n) * static_cast<double>(n + nrhs);
     SolutionCost c{lapack_cost("solve", dt, held * (rules::element_bits(dt) / 8), written), {}};
-    c.x = c.returned("solution", {n, nrhs, dt}, core::How::Once);
+    c.x = c.returned("result", {n, nrhs, dt}, core::How::Once);
     return c;
 }
 
@@ -285,7 +285,7 @@ cpu::SolutionCost cpu::solve_cost(uint64_t n, uint64_t nrhs, DataType dt, std::i
 cpu::SolutionCost cpu::lstsq_cost(uint64_t m, uint64_t n, uint64_t nrhs, DataType dt, std::initializer_list<const MatrixBase*> written) {
     const double held = 2.0 * (static_cast<double>(m) * static_cast<double>(n) + static_cast<double>(std::max(m, n)) * static_cast<double>(nrhs));
     SolutionCost c{lapack_cost("lstsq", dt, held * (rules::element_bits(dt) / 8), written), {}};
-    c.x = c.returned("solution", {n, nrhs, dt}, core::How::Once);
+    c.x = c.returned("result", {n, nrhs, dt}, core::How::Once);
     return c;
 }
 

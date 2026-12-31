@@ -98,25 +98,29 @@ core::Cost lapack_cost(const char* label, DataType dt, double held, std::initial
                        double writing = -1);
 // ?heevd and ?geev of an n x n operand, with or without the vectors. (Past the memory their refusals point to the
 // top-k solvers, which work out of core.)
-struct EigenCost : core::Cost {
+struct EigenStores {
     core::StoreId values, vectors;
 };
+using EigenCost = core::CostOf<EigenStores>;
 EigenCost eigh_cost(uint64_t n, DataType dt, bool vectors, std::initializer_list<const MatrixBase*> written = {});
 EigenCost eig_cost(uint64_t n, DataType dt, bool vectors, std::initializer_list<const MatrixBase*> written = {});
 // Q m x k and R k x n (k = m: mode "complete"); a square R a triangle.
-struct QrCost : core::Cost {
+struct QrStores {
     core::StoreId q, r;
 };
+using QrCost = core::CostOf<QrStores>;
 QrCost qr_cost(uint64_t m, uint64_t n, uint64_t k, DataType dt, std::initializer_list<const MatrixBase*> written = {});
 // U m x uc, s and V^H vr x n (the reduced factors, or the square ones); uc = vr = 0: s alone.
-struct SvdCost : core::Cost {
+struct SvdStores {
     core::StoreId u, s, vt;
 };
+using SvdCost = core::CostOf<SvdStores>;
 SvdCost svd_cost(uint64_t m, uint64_t n, uint64_t uc, uint64_t vr, DataType dt, std::initializer_list<const MatrixBase*> written = {});
 // X, n x nrhs, from an n x n matrix or its factor in memory.
-struct SolutionCost : core::Cost {
+struct SolutionStores {
     core::StoreId x;
 };
+using SolutionCost = core::CostOf<SolutionStores>;
 SolutionCost solve_cost(uint64_t n, uint64_t nrhs, DataType dt, std::initializer_list<const MatrixBase*> written = {});
 SolutionCost lstsq_cost(uint64_t m, uint64_t n, uint64_t nrhs, DataType dt, std::initializer_list<const MatrixBase*> written = {});
 // Whether the LAPACK kernels read m as it is (plain dense storage of `dt`); else it is written out.
@@ -155,9 +159,10 @@ bool symmetric_inverse(MatrixBase& A, int kind);
 // (products and the solve triangular, the diagonal and superdiagonal formed directly at each
 // squaring); the result is then a packed upper triangle too. Its plan, of an expm_cost, makes the result
 // and the square matrices it works on: U, V, the solution X and, for a full matrix, the factor of V - U.
-struct ExpmCost : core::Cost {
+struct ExpmStores {
     core::StoreId out, u, v, x, f, piv;
 };
+using ExpmCost = core::CostOf<ExpmStores>;
 ExpmCost expm_cost(uint64_t n, DataType dt, bool upper);
 std::unique_ptr<MatrixBase> expm(const MatrixBase& a, bool upper, core::Plan& plan, const ExpmCost& stores);
 // The principal square root (log = false) or logarithm (log = true) through a Schur form A =
@@ -173,9 +178,10 @@ struct SchurFunction {
 };
 // Its plan is of a schur_cost: which dtype the value has is known from the eigenvalues, so both are declared (a
 // complex `a`: `complex` alone).
-struct SchurCost : core::Cost {
+struct SchurStores {
     core::StoreId real, complex;
 };
+using SchurCost = core::CostOf<SchurStores>;
 SchurCost schur_cost(uint64_t n, DataType dt, bool log, bool upper);
 SchurFunction schur_function(const MatrixBase& a, bool log, bool upper, core::Plan& plan, const SchurCost& stores);
 

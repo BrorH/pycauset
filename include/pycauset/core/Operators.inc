@@ -7,9 +7,9 @@
 // Kept complete by tests/engine/test_operator_table.py: every name the package can report at the
 // call boundary has a row, and every row is one of them.
 ROW("Cholesky decomposition", Core, Factor, Library, "")
-ROW("LU decomposition", Core, Factor, Library | Map, "")
+ROW("LU decomposition", Core, Factor, Library, "")
 ROW("Pauli-Jordan matrix", Core, Once, Map | Zip, "")
-ROW("QR decomposition", Rest, Factor, Library | Map, "")
+ROW("QR decomposition", Rest, Factor, Library, "")
 ROW("abs", Rest, Once, Map, "")
 ROW("absolute", Rest, Once, Map, "")
 ROW("add", Rest, Once, Zip, "")

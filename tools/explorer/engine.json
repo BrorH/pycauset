@@ -5585,7 +5585,7 @@
 "iterative-eigen",
 "core-plan",
 "plans",
-"Plan(lapack_cost) dense, Plan(krylov_cost), Plan::of route choice"
+"Plan(eigh_cost, eig_cost) dense, Plan(krylov_cost), Plan::of route choice"
 ],
 [
 "iterative-eigen",

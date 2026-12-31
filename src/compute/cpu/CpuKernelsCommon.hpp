@@ -59,9 +59,10 @@ namespace pycauset::cpu_detail {
     // start vector in a's null space gets its unit vector added.
     uint64_t nonzero_column(const MatrixBase& a);
     // Under the caller's `plan`, of a block_krylov_cost (and the caller's own results declared after its two bases).
-    struct KrylovCost : core::Cost {
+    struct KrylovStores {
         core::StoreId v, w;
     };
+    using KrylovCost = core::CostOf<KrylovStores>;
     KrylovCost block_krylov_cost(const MatrixBase& a, cpu::TopkKind kind, int k, int m, const char* op);
     std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, cpu::TopkKind kind, int k, int m, double tol,
                                                          core::Plan& plan, const KrylovCost& stores,

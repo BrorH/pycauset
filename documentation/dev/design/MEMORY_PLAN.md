@@ -199,7 +199,7 @@ Plan plan(const Cost&, Destination dest = {});  // the route, its claim, the res
   plan's from the start.
 - **The plan decides by predicted device bytes** (2026-12-25; LAYER_ENFORCEMENT.md §4.3). A cost
   lists every storage the call touches: its operands (`Cost::operands`), the temporaries it makes
-  and sweeps (`Cost::temps`) and its result, and each route says what it does to each of them past
+  and sweeps and its results (`core::Stores`, §3.6), and each route says what it does to each of them past
   the memory (`Route::sweeps(store, work)`: reads and writes in multiples of its bytes; by default
   an operand read `passes` times, a temporary written and read once, the result written once).
   The plan evaluates every candidate, the RAM route on the same footing as the others: a route
@@ -211,13 +211,16 @@ Plan plan(const Cost&, Destination dest = {});  // the route, its claim, the res
   factored in place, `result_in_ram`), then by bytes saved per byte kept (the swept most stays,
   the written once goes to disk first), then what saves nothing while room is left (a storage
   read once keeps its pages). The decision places the call's storage: each declared temporary
-  and the result is matched to the call's first new storage of its exact size, in declaration
-  order, and goes where the decision put it (kept: drawn from the claim; else a file); the
+  and result goes where the decision put it (kept: drawn from the claim; else a file) when the plan
+  makes it (§3.6); the
   operands' records (`Plan::of`) are the decision's. It replaces `Route::temps_in_ram` (PR 775's
   special case: the RAM route only while the factor fit beside the result).
 - **Costs compose** (`Cost::parts`). An entry that runs other entries (the inverse: the factor,
   then the solve) declares them as parts, each with its own cost and the map of its storages to
   the composed cost's (the factor's result is the inverse's temporary F, the solve's operand).
+  The map names declared storages by their index (`Cost::index`); one that a part makes and the
+  composed cost declares is made once, by the composed plan, whichever of the two is asked. A storage
+  no part names is the call's own (written once; a temporary read once too).
   The composed plan decides every part's route and work and places the shared storages once; each
   part's own plan, made inside the call, is handed its part (`Plan::part(i)`) and takes
   that route and work instead of deciding again, claiming nothing (E4: a call never re-decides
@@ -332,15 +335,25 @@ shape, How)`), and asks the plan for it by the id it got (`plan.make(id)`):
   cleared) or `Placed` (values among zeros: cleared). The tests fill `Once` storage with a pattern
   (`_fill_new_storage`, on in every suite), so a byte left unwritten shows.
 - An id is made once; a second time, or an id the cost did not declare, is a `logic_error`.
+- A call with several results declares each (`cost.returned(name, shape, How)`: never a destination's):
+  its first is the one the routes' sweeps speak of, a later one is written once. Each is kept or put in a
+  file by itself, and all that go to files are checked against the disk together before any work.
+- `cost.temp_in_ram` is a temporary its kernel works on as memory (expm's square buffers): kept, or the
+  call refused.
 - A storage only known below the entry (C^T's bits for a closure's lower half) is declared in a plan
   of its own there, nested in the call's: its own decision places it, its bytes are charged to the call,
   and what a nested plan may create is added to what the call may create (the bound below).
 
 The loop families and what stands behind them are on it (`EntryCost`, math/EntryPlan.hpp): zip, map,
-scan, reduce (each line reduction's vector), the conversions, `linear_vector`, `diagonal`. Under
+scan, reduce (each line reduction's vector), the conversions, `linear_vector`, `diagonal`. So are the
+factorizations, the solves, the eigen problems and the matrix functions (F2c), each routine with its
+own cost: `slab_lu_cost`, `slab_unpack_cost`, `slab_cholesky_cost`, `slab_solve_cost`, `cpu::eigh_cost`,
+`eig_cost`, `qr_cost`, `svd_cost`, `solve_cost`, `lstsq_cost`, `expm_cost`, `schur_cost`,
+`block_krylov_cost`; `lu` and `inv` compose theirs. `pinv` and the top-k solvers declare what they make, but
+their products do not yet, so they do not say `makes_all`. Under
 their plans (`Cost::makes_all`) the call's storage is bounded by what it and the plans nested in it declared, and storage of 1 MiB or
 more placed any other way is a breach of the I/O check ("undeclared"). Not yet: the products, gathers
-and `kron` (§10.3.1's F2b), the factorizations and matrix functions (F2c), and the makers outside the
+and `kron` (§10.3.1's F2b), and the makers outside the
 engine's operations (imports, factories, the order layer: F3); their storage is still matched to their
 plan by its bytes (`Plan::place`), and they clear their memory themselves (`UninitializedStorage`).
 
@@ -465,7 +478,7 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    past the larger of the declared result + temporaries and the room at the plan (TempBudget's
    bound, the free-memory share now all of the room: decision 3). The matvec entries and the
    LAPACK entries plan (`cpu::lapack_cost`: the factorizations from LAPACK's workspace queries,
-   the rest a copies table, as the routines' declared cost); the zip, map and reduce entries plan with their out-of-core routes (steps 4-7), where a
+   the rest by their copies, each routine its own cost); the zip, map and reduce entries plan with their out-of-core routes (steps 4-7), where a
    second route exists to choose. 472 stays with step 4 (the block Krylov basis's claim).
    `pc.last_io_trace(op)["plan"]`.
 4. **The panel source and the panel product.** Panels.hpp over the value reader and RangeReader;
@@ -484,13 +497,13 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    `matrix_block_multiply`'s OneDigit sums take them, Exact stays single products. The matvec
    Cost has `ram.matvec` (working memory: the file's bytes) and `ooc.panel_product` (none
    required, two panels wanted). The block Krylov basis (472) is a Cost:
-   one route, `block_krylov`, with V and W its declared temporaries (`krylov_bases`, `Cost::temps`:
+   one route, `block_krylov`, with V and W its declared temporaries (`block_krylov_cost`:
    V read every pass and written once, W written a block an expansion, that block read back, and
    read whole only at a restart), each kept or put in a file by the plan beside A by the device
    bytes it saves (it was three routes, both in RAM, W a file, both files, which left the bases
    out of the comparison); the scratch claimed is 4 m^2 + n (min(m, k + 2w) + 4w)
    doubles (the projected problem, the Ritz vectors, a few blocks), counted past one panel. V and
-   W are `Eigen::Map`s over two DenseMatrix storages, placed in that order, and a restart
+   W are `Eigen::Map`s over the two storages the plan makes, and a restart
    multiplies them in place. Not yet: thin
    products through matmul (496, with step 5's tiled GEMM: the matmul entry's route), a packed
    window, float32 operators (their products stay float32's single products).

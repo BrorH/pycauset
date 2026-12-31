@@ -261,9 +261,7 @@ std::tuple<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>, std::unique
     const core::Operand op_a = operand_of(&a, m * n * lapack_elem(dt));
     const ooc::LuCost factor = ooc::slab_lu_cost(m, n, dt, {&op_a, 1});
     const ooc::UnpackCost unpack = ooc::slab_unpack_cost(m, n, dt);
-    core::Cost cost;
-    cost.label = "lu";
-    cost.makes_all = true;
+    core::Composed cost("lu");
     cost.add_operand(op_a.storage, op_a.bytes);
     const core::StoreId f_id = cost.temp("factor", factor.store(factor.factor.at).shape, core::How::Once);
     const auto returned = [&](core::StoreId id) {
@@ -271,15 +269,9 @@ std::tuple<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>, std::unique
         return cost.returned(d.name, d.shape, d.how);
     };
     const core::StoreId l_id = returned(unpack.l), u_id = returned(unpack.u), p_id = returned(unpack.p);
-    int factor_map[3] = {0, -1, -1}, unpack_map[4] = {cost.index(f_id), -1, -1, -1};  // (A; F)
-    factor_map[factor.index(factor.factor)] = cost.index(f_id);
-    unpack_map[unpack.index(unpack.l)] = cost.index(l_id);
-    unpack_map[unpack.index(unpack.u)] = cost.index(u_id);
-    unpack_map[unpack.index(unpack.p)] = cost.index(p_id);
-    const core::Part parts[] = {{&factor, factor_map}, {&unpack, unpack_map}};
-    cost.parts = parts;
-    cost.n_parts = 2;
-    cost.why = factor.why;
+    cost.add(factor, {0}, {{factor.factor, f_id}});
+    cost.add(unpack, {cost.index(f_id)}, {{unpack.l, l_id}, {unpack.u, u_id}, {unpack.p, p_id}});
+    cost.why = factor.why;  // (the larger claim's)
     core::Plan plan = entry_plan({&a}, std::move(cost));
     auto [f, piv] = lu_factor(a, plan.part(0));
     const auto ft = f->transpose();
@@ -674,7 +666,7 @@ static std::unique_ptr<MatrixBase> solve_as(const MatrixBase& a, const MatrixBas
             const uint64_t cols[] = {n, nrhs};
             ooc::LuCost cost = ooc::slab_lu_cost(n, n + nrhs, dt, ops, cols, false);  // (U backwards: no L)
             cost.label = "solve";
-            const core::StoreId x_id = cost.returned("solution", {n, nrhs, dt}, core::How::Once);
+            const core::StoreId x_id = cost.returned("result", {n, nrhs, dt}, core::How::Once);
             core::Plan plan = entry_plan({&a, &b}, std::move(cost));
             const auto [f, piv] = slab_factor(a, &b, dt, plan, cost, false);
             auto x = plan.make(x_id);
@@ -706,7 +698,7 @@ static std::unique_ptr<MatrixBase> solve_as(const MatrixBase& a, const MatrixBas
     const MatrixBase& B = pb ? *pb : b;
     const MatrixBase* in[] = {&a, &B};
     EntryCost cost(in);
-    const core::StoreId x_id = cost.returned("solution", {B.rows(), B.cols(), dt}, core::How::Once);
+    const core::StoreId x_id = cost.returned("result", {B.rows(), B.cols(), dt}, core::How::Once);
     core::Plan plan = entry_plan(cost);
     auto x = plan.make(x_id);
     // A thin right-hand side (a vector, a few columns): substitution over the triangle's stored
@@ -845,19 +837,12 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
         // write of F fewer.)
         const ooc::LuCost factor = ooc::slab_lu_cost(n, n, dt, {&op_a, 1}, {}, false);
         const ooc::SolveCost solution = ooc::slab_solve_cost(n, n, dt, nn + n * 4, op_f, true);  // (a copy of F, if not in dt)
-        core::Cost cost;
-        cost.label = "inv";
-        cost.makes_all = true;
+        core::Composed cost("inv");
         cost.add_operand(op_a.storage, op_a.bytes);
         const core::StoreId f_id = cost.temp("factor", {n, n, dt}, core::How::Once);
-        const core::StoreId x_id = cost.returned("inverse", {n, n, dt}, core::How::Once);
-        int factor_map[3] = {0, -1, -1};  // (A; F)
-        factor_map[factor.index(factor.factor)] = cost.index(f_id);
-        const int solve_map[] = {cost.index(f_id), cost.index(x_id)};
-        const core::Part parts[] = {{&factor, factor_map}, {&solution, solve_map}};
-        cost.parts = parts;
-        cost.n_parts = 2;
-        cost.why = solution.why;
+        const core::StoreId x_id = cost.returned("result", {n, n, dt}, core::How::Once);
+        cost.add(factor, {0}, {{factor.factor, f_id}});
+        cost.add(solution, {cost.index(f_id)}, {{solution.x, x_id}});
         core::Plan plan = entry_plan({&a}, std::move(cost));
         const auto [f, piv] = lu_factor_u(a, plan.part(0));
         const auto p = vector_values<int64_t>(*piv);
@@ -878,17 +863,11 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
         cpu::SolutionCost solution = cpu::solve_cost(n, n, dt);
         solution.routes[0].temp_bytes = nn + n * 4;  // (lu_factor's, by its own plan)
         solution.add_operand(op_a.storage, op_a.bytes);
-        core::Cost cost;
-        cost.label = "inv";
-        cost.makes_all = true;
+        core::Composed cost("inv");
         const core::StoreId eye_id = cost.temp("identity", {n, n, dt}, core::How::Placed);
-        const core::StoreId x_id = cost.returned("inverse", {n, n, dt}, core::How::Once);
+        const core::StoreId x_id = cost.returned("result", {n, n, dt}, core::How::Once);
         cost.add_operand(op_a.storage, op_a.bytes);
-        const int solve_map[] = {0, cost.index(x_id)};  // (A, X)
-        const core::Part parts[] = {{&solution, solve_map}};
-        cost.parts = parts;
-        cost.n_parts = 1;
-        cost.why = solution.why;
+        cost.add(solution, {0}, {{solution.x, x_id}});
         core::Plan plan = entry_plan({&a}, std::move(cost));  // (before anything is written)
         auto eye = plan.make(eye_id);
         for (uint64_t i = 0; i < n; ++i) set_complex(*eye, i, i, 1.0);
@@ -955,7 +934,7 @@ static std::unique_ptr<MatrixBase> imaginary_closure_as_real(const MatrixBase& a
         const uint64_t n = a.rows();
         const MatrixBase* in[] = {&a};  // (the plan places the real form: a read of a, a result)
         EntryCost cost(in);
-        const core::StoreId id = cost.returned("real form", {n, n, DataType::FLOAT64, Structure::ANTISYMMETRIC}, core::How::Once);
+        const core::StoreId id = cost.returned("real form", core::Shape::of<double>(n, n, Structure::ANTISYMMETRIC), core::How::Once);
         core::Plan plan = entry_plan(cost);
         auto b = plan.make(id);
         io::Stored out(*b, /*whole=*/true);
@@ -1086,7 +1065,7 @@ static std::unique_ptr<MatrixBase> real_parts(const MatrixBase& a, bool& real, b
     const uint64_t n = a.rows(), m = a.cols();
     const MatrixBase* in[] = {&a};  // (as imaginary_closure_as_real's stored form)
     EntryCost cost(in);
-    const core::StoreId id = cost.returned("real form", {n, m, DataType::FLOAT64}, core::How::Placed);
+    const core::StoreId id = cost.returned("real form", core::Shape::of<double>(n, m), core::How::Placed);
     core::Plan plan = entry_plan(cost);
     auto out = plan.make(id);
     auto& d = cls::expect<DenseMatrix<double>>(*out);
@@ -1226,7 +1205,7 @@ static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> skew_
     const int kk = static_cast<int>(std::min<uint64_t>(static_cast<uint64_t>(k), n));
     if (kk == 0)  // 0 x 0: empty
         return std::make_pair(vector_of<std::complex<double>>(0, [](uint64_t) { return std::complex<double>(); }),
-                              vectors ? zeros({0, 0, DataType::COMPLEX128}) : nullptr);
+                              vectors ? zeros(core::Shape::of<std::complex<double>>(0, 0)) : nullptr);
     return eig_topk(a, kk, 0, kSkewTol, vectors, false, op);
 }
 

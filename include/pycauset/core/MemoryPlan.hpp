@@ -26,6 +26,7 @@
 #include <span>
 #include <vector>
 
+#include "pycauset/core/MatrixTraits.hpp"
 #include "pycauset/core/Types.hpp"
 
 class MemoryMapper;
@@ -81,6 +82,13 @@ struct Shape {
     Structure structure = Structure::DENSE;
     bool has_diagonal = false;
     static Shape vector(uint64_t n, DataType dtype) { return {n, 1, dtype, Structure::VECTOR, false}; }
+    // The same for a kernel's own element type T.
+    template <typename T>
+    static Shape of(uint64_t rows, uint64_t cols, Structure structure = Structure::DENSE, bool has_diagonal = false) {
+        return {rows, cols, MatrixTraits<T>::data_type, structure, has_diagonal};
+    }
+    template <typename T>
+    static Shape vector(uint64_t n) { return vector(n, MatrixTraits<T>::data_type); }
 };
 
 // A storage declared in a cost, asked of its plan (Plan::make).
@@ -250,6 +258,36 @@ struct Cost : Stores {
     // A composed cost (Part): its routes are its parts' (routes and n_routes unused).
     const Part* parts = nullptr;
     int n_parts = 0;
+};
+
+// A cost with the names of the storages it declares, `Ids` a struct of StoreIds (an LU's factor and interchanges): the
+// routine asks its plan for them by these.
+template <typename Ids>
+struct CostOf : Cost, Ids {};
+
+// A composed cost (Cost::parts), which holds what its parts' maps say. Declare its operands and storages first, then
+// add the parts in the order they run. Not copied: its plan points into it.
+class Composed : public Cost {
+public:
+    explicit Composed(const char* name) {
+        label = name;
+        makes_all = true;
+        parts = parts_;
+    }
+    Composed(const Composed&) = delete;
+    Composed& operator=(const Composed&) = delete;
+    // One the part makes, as this cost's storage.
+    struct Makes {
+        StoreId part, here;
+    };
+    // `reads`: the index here (Cost::index) of each of the part's operands, in their order. A storage of the part's
+    // that is not named is its own. A refusal says the last part's `why`.
+    void add(const Cost& part, std::initializer_list<int> reads, std::initializer_list<Makes> makes);
+
+private:
+    static constexpr int kMostParts = 4;
+    Part parts_[kMostParts];
+    int maps_[kMostParts][4 + kMost + 1];  // (Cost::held, its storages, a result not declared)
 };
 
 // The plan's decision (one record: the ledger compares against it, the trace prints it,

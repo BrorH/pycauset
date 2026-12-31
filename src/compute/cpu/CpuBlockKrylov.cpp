@@ -583,9 +583,9 @@ KrylovCost block_krylov_cost(const MatrixBase& a, cpu::TopkKind kind, int k, int
     // At least the first basis's mcap / w products (each restart more; how many is not known before).
     const double passes = static_cast<double>(mcap / std::max<uint64_t>(w, 1)), mc = static_cast<double>(mcap);
     const uint64_t ritz_cols = std::min<uint64_t>(mcap, static_cast<uint64_t>(k) + 2 * w) + 4 * w;
-    KrylovCost c{krylov_cost(a, 0.0, 4.0 * mc * mc + static_cast<double>(n) * static_cast<double>(ritz_cols), passes, op), {}, {}};
-    c.v = c.temp("krylov V", {mcap, n, DataType::FLOAT64}, core::How::Placed);
-    c.w = c.temp("krylov W", {mcap, n, DataType::FLOAT64}, core::How::Placed);
+    KrylovCost c{krylov_cost(a, 0.0, 4.0 * mc * mc + static_cast<double>(n) * static_cast<double>(ritz_cols), passes, op), {}};
+    c.v = c.temp("krylov V", core::Shape::of<double>(mcap, n), core::How::Placed);
+    c.w = c.temp("krylov W", core::Shape::of<double>(mcap, n), core::How::Placed);
     c.routes[0].sweeps = [ops = c.n_operands, passes](int i, uint64_t) {
         if (i < ops) return core::Sweeps{passes, 0};
         if (i >= ops + 2) return core::Sweeps{0, 1};  // (the caller's result)

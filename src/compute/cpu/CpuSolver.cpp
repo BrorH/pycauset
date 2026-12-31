@@ -80,8 +80,8 @@ std::unique_ptr<MatrixBase> cpu::compute_k_matrix(const TriangularMatrix<bool>& 
                        n <= static_cast<uint64_t>(std::numeric_limits<int>::max());
     const MatrixBase* in[] = {&C};
     EntryCost cost(in);
-    const core::StoreId k_id = cost.returned("K", {n, n, DataType::FLOAT64, Structure::TRIANGULAR, false}, core::How::Placed);
-    const core::StoreId m_id = dense ? cost.temp("aI + C", {n, n, DataType::FLOAT64}, core::How::Once) : core::StoreId{};
+    const core::StoreId k_id = cost.returned("K", core::Shape::of<double>(n, n, Structure::TRIANGULAR), core::How::Placed);
+    const core::StoreId m_id = dense ? cost.temp("aI + C", core::Shape::of<double>(n, n), core::How::Once) : core::StoreId{};
     core::Plan plan = entry_plan(cost);
     auto K = plan.make(k_id);
     const access::Layout Lc = access::layout_of(C);
@@ -110,7 +110,7 @@ std::unique_ptr<MatrixBase> cpu::compute_k_matrix(const TriangularMatrix<bool>& 
         return K;
     }
 
-    const access::Layout Lk = access::layout_of(*K);
+    const access::Layout Lk = access::layout_of(cls::expect<TriangularMatrix<double>>(*K));
     ParallelFor(0, n, [&](size_t j) {
         std::vector<double> col_j(j + 1, 0.0);
 
