@@ -1,0 +1,1035 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "44d600ef7d66bc3cd7d1fb91fa0e9a9d94634be4",
+  "time": "2026-12-31T13:33:40Z",
+  "author_time": "2026-12-31T14:33:40+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-j3vg45",
+  "subject": "Compile the value reader's constructor once (#1163)"
+ },
+ "benchmarks": [
+  {
+   "group": "reader_once_pc",
+   "name": "flip int32:1024 1t[op=flip int32:1024 1t]",
+   "fullname": "reader_once_pc::reader_once_pc::flip int32:1024 1t[op=flip int32:1024 1t]",
+   "params": {
+    "op": "flip int32:1024 1t"
+   },
+   "param": "flip int32:1024 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 770895872,
+    "numpy": true,
+    "digest": "d7c37f93103db81d",
+    "numpy_seconds": 0.0008576199999879464
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0009771799999725773,
+    "max": 0.000998960000106308,
+    "mean": 0.0009903144444453776,
+    "stddev": 8.821658214120277e-06,
+    "rounds": 9,
+    "median": 0.0009959300001355586,
+    "iqr": 1.260999997612102e-05,
+    "q1": 0.0009845900000073015,
+    "q3": 0.0009971999999834225,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0009771799999725773,
+    "hd15iqr": 0.000998960000106308,
+    "ops": 1009.780283029242,
+    "total": 0.008912830000008398,
+    "iterations": 1,
+    "data": [
+     0.000996560000021418,
+     0.0009785999998712213,
+     0.0009845900000073015,
+     0.0009771799999725773,
+     0.000998960000106308,
+     0.0009983199999624049,
+     0.0009971999999834225,
+     0.0009959300001355586,
+     0.0009854899999481859
+    ]
+   }
+  },
+  {
+   "group": "reader_once_pc",
+   "name": "norm ord 3 ax1 float64:1024 1t[op=norm ord 3 ax1 float64:1024 1t]",
+   "fullname": "reader_once_pc::reader_once_pc::norm ord 3 ax1 float64:1024 1t[op=norm ord 3 ax1 float64:1024 1t]",
+   "params": {
+    "op": "norm ord 3 ax1 float64:1024 1t"
+   },
+   "param": "norm ord 3 ax1 float64:1024 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 787677184,
+    "numpy": true,
+    "digest": "c4f71b23b1e65094",
+    "numpy_seconds": 0.01752992000001541
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.01643227000004117,
+    "max": 0.016768650000085473,
+    "mean": 0.01650401222224092,
+    "stddev": 0.00010494776009639908,
+    "rounds": 9,
+    "median": 0.0164793699999791,
+    "iqr": 7.213000008050516e-05,
+    "q1": 0.016439859999991313,
+    "q3": 0.016511990000071818,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.01643227000004117,
+    "hd15iqr": 0.016528459999972257,
+    "ops": 60.591326917002235,
+    "total": 0.14853611000016825,
+    "iterations": 1,
+    "data": [
+     0.016768650000085473,
+     0.016511990000071818,
+     0.016432650000024297,
+     0.01643227000004117,
+     0.01648432000001776,
+     0.016528459999972257,
+     0.01645853999998508,
+     0.0164793699999791,
+     0.016439859999991313
+    ]
+   }
+  },
+  {
+   "group": "reader_once_pc",
+   "name": "nonzero complex64:1024 1t[op=nonzero complex64:1024 1t]",
+   "fullname": "reader_once_pc::reader_once_pc::nonzero complex64:1024 1t[op=nonzero complex64:1024 1t]",
+   "params": {
+    "op": "nonzero complex64:1024 1t"
+   },
+   "param": "nonzero complex64:1024 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 787677184,
+    "digest": "a37961276731ffe1+f79afd33a6989e8f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.004730969999945956,
+    "max": 0.004955089999930351,
+    "mean": 0.004818403333350337,
+    "stddev": 7.539018371265995e-05,
+    "rounds": 9,
+    "median": 0.004793400000016846,
+    "iqr": 0.00010788000017782854,
+    "q1": 0.004758509999919625,
+    "q3": 0.004866390000097453,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.004730969999945956,
+    "hd15iqr": 0.004955089999930351,
+    "ops": 207.53762830075894,
+    "total": 0.04336563000015303,
+    "iterations": 1,
+    "data": [
+     0.004881380000006175,
+     0.004751930000020365,
+     0.004859820000092441,
+     0.004730969999945956,
+     0.004955089999930351,
+     0.004768140000123822,
+     0.004793400000016846,
+     0.004758509999919625,
+     0.004866390000097453
+    ]
+   }
+  },
+  {
+   "group": "reader_once_pc",
+   "name": "where(x) complex64:1024 1t[op=where(x) complex64:1024 1t]",
+   "fullname": "reader_once_pc::reader_once_pc::where(x) complex64:1024 1t[op=where(x) complex64:1024 1t]",
+   "params": {
+    "op": "where(x) complex64:1024 1t"
+   },
+   "param": "where(x) complex64:1024 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 792186880,
+    "digest": "a37961276731ffe1+f79afd33a6989e8f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00474026000010781,
+    "max": 0.004878520000056596,
+    "mean": 0.004774395555533475,
+    "stddev": 4.2554007499600285e-05,
+    "rounds": 9,
+    "median": 0.004765489999954298,
+    "iqr": 2.8000000020256613e-05,
+    "q1": 0.004746739999973215,
+    "q3": 0.004774739999993472,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.00474026000010781,
+    "hd15iqr": 0.0047942499999408025,
+    "ops": 209.45059712134878,
+    "total": 0.042969559999801274,
+    "iterations": 1,
+    "data": [
+     0.004746739999973215,
+     0.004754780000075698,
+     0.004878520000056596,
+     0.0047942499999408025,
+     0.004774739999993472,
+     0.004769179999857443,
+     0.004745599999841943,
+     0.004765489999954298,
+     0.00474026000010781
+    ]
+   }
+  },
+  {
+   "group": "reader_once_pc",
+   "name": "argwhere complex64:1024 1t[op=argwhere complex64:1024 1t]",
+   "fullname": "reader_once_pc::reader_once_pc::argwhere complex64:1024 1t[op=argwhere complex64:1024 1t]",
+   "params": {
+    "op": "argwhere complex64:1024 1t"
+   },
+   "param": "argwhere complex64:1024 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 792186880,
+    "numpy": true,
+    "digest": "6acd42bef8f4cef6",
+    "numpy_seconds": 0.02341433000001416
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00467529999987164,
+    "max": 0.004825970000092638,
+    "mean": 0.004727682222215259,
+    "stddev": 4.592188148660905e-05,
+    "rounds": 9,
+    "median": 0.004721059999974386,
+    "iqr": 3.2640000063110554e-05,
+    "q1": 0.004699230000005628,
+    "q3": 0.004731870000068738,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.00467529999987164,
+    "hd15iqr": 0.004772740000043995,
+    "ops": 211.5201388327298,
+    "total": 0.04254913999993733,
+    "iterations": 1,
+    "data": [
+     0.004699230000005628,
+     0.004731870000068738,
+     0.004825970000092638,
+     0.004695729999912146,
+     0.004772740000043995,
+     0.00470500000010361,
+     0.0047222399998645415,
+     0.00467529999987164,
+     0.004721059999974386
+    ]
+   }
+  },
+  {
+   "group": "reader_once_pc",
+   "name": "flip int32:1024 allt[op=flip int32:1024 allt]",
+   "fullname": "reader_once_pc::reader_once_pc::flip int32:1024 allt[op=flip int32:1024 allt]",
+   "params": {
+    "op": "flip int32:1024 allt"
+   },
+   "param": "flip int32:1024 allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 773554176,
+    "numpy": true,
+    "digest": "d7c37f93103db81d",
+    "numpy_seconds": 0.000856720000047062
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00019879000010405434,
+    "max": 0.000304859999960172,
+    "mean": 0.000226552222193277,
+    "stddev": 3.9412383458148414e-05,
+    "rounds": 9,
+    "median": 0.0002077199998893775,
+    "iqr": 9.540000064589549e-06,
+    "q1": 0.0002050299999609706,
+    "q3": 0.00021457000002556015,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.00019879000010405434,
+    "hd15iqr": 0.00021457000002556015,
+    "ops": 4413.993340338444,
+    "total": 0.002038969999739493,
+    "iterations": 1,
+    "data": [
+     0.0002853500000128406,
+     0.0002110299999912968,
+     0.00019879000010405434,
+     0.00021457000002556015,
+     0.00020442999993974809,
+     0.0002077199998893775,
+     0.0002071899998554727,
+     0.000304859999960172,
+     0.0002050299999609706
+    ]
+   }
+  },
+  {
+   "group": "reader_once_pc",
+   "name": "norm ord 3 ax1 float64:1024 allt[op=norm ord 3 ax1 float64:1024 allt]",
+   "fullname": "reader_once_pc::reader_once_pc::norm ord 3 ax1 float64:1024 allt[op=norm ord 3 ax1 float64:1024 allt]",
+   "params": {
+    "op": "norm ord 3 ax1 float64:1024 allt"
+   },
+   "param": "norm ord 3 ax1 float64:1024 allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 790368256,
+    "numpy": true,
+    "digest": "c4f71b23b1e65094",
+    "numpy_seconds": 0.01768214000003354
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0019122600000628155,
+    "max": 0.0019920500000807804,
+    "mean": 0.001945503333344176,
+    "stddev": 3.020764267992457e-05,
+    "rounds": 9,
+    "median": 0.001935149999917485,
+    "iqr": 3.9380000089295425e-05,
+    "q1": 0.0019218499999624327,
+    "q3": 0.001961230000051728,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.0019122600000628155,
+    "hd15iqr": 0.0019920500000807804,
+    "ops": 514.0058014092806,
+    "total": 0.017509530000097584,
+    "iterations": 1,
+    "data": [
+     0.0019906300000002374,
+     0.001961230000051728,
+     0.0019493100000545383,
+     0.001930499999980384,
+     0.0019218499999624327,
+     0.0019122600000628155,
+     0.0019165499999871827,
+     0.0019920500000807804,
+     0.001935149999917485
+    ]
+   }
+  },
+  {
+   "group": "reader_once_pc",
+   "name": "nonzero complex64:1024 allt[op=nonzero complex64:1024 allt]",
+   "fullname": "reader_once_pc::reader_once_pc::nonzero complex64:1024 allt[op=nonzero complex64:1024 allt]",
+   "params": {
+    "op": "nonzero complex64:1024 allt"
+   },
+   "param": "nonzero complex64:1024 allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 790368256,
+    "digest": "a37961276731ffe1+f79afd33a6989e8f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0006339999999909196,
+    "max": 0.0008237399999416084,
+    "mean": 0.0006814066666467827,
+    "stddev": 7.897827246446855e-05,
+    "rounds": 9,
+    "median": 0.0006464799998866511,
+    "iqr": 1.2140000035287747e-05,
+    "q1": 0.0006381499999406515,
+    "q3": 0.0006502899999759393,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.0006339999999909196,
+    "hd15iqr": 0.0006502899999759393,
+    "ops": 1467.5524161232854,
+    "total": 0.006132659999821044,
+    "iterations": 1,
+    "data": [
+     0.0008237399999416084,
+     0.0006339999999909196,
+     0.0006365400000504451,
+     0.0006502899999759393,
+     0.0006464799998866511,
+     0.000639460000093095,
+     0.0006470199999967008,
+     0.0008169799999450334,
+     0.0006381499999406515
+    ]
+   }
+  },
+  {
+   "group": "reader_once_pc",
+   "name": "where(x) complex64:1024 allt[op=where(x) complex64:1024 allt]",
+   "fullname": "reader_once_pc::reader_once_pc::where(x) complex64:1024 allt[op=where(x) complex64:1024 allt]",
+   "params": {
+    "op": "where(x) complex64:1024 allt"
+   },
+   "param": "where(x) complex64:1024 allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 797335552,
+    "digest": "a37961276731ffe1+f79afd33a6989e8f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.000611899999967136,
+    "max": 0.0008233999998992659,
+    "mean": 0.0006667788888282505,
+    "stddev": 8.34659441288758e-05,
+    "rounds": 9,
+    "median": 0.0006260099999053637,
+    "iqr": 1.7839999964053364e-05,
+    "q1": 0.0006207399999766494,
+    "q3": 0.0006385799999407027,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.000611899999967136,
+    "hd15iqr": 0.0006385799999407027,
+    "ops": 1499.7475426334033,
+    "total": 0.0060010099994542545,
+    "iterations": 1,
+    "data": [
+     0.0006260099999053637,
+     0.0006171600000016042,
+     0.0006207399999766494,
+     0.0006385799999407027,
+     0.000611899999967136,
+     0.0006239500000447152,
+     0.0008024899998417823,
+     0.0008233999998992659,
+     0.0006367799998770352
+    ]
+   }
+  },
+  {
+   "group": "reader_once_pc",
+   "name": "argwhere complex64:1024 allt[op=argwhere complex64:1024 allt]",
+   "fullname": "reader_once_pc::reader_once_pc::argwhere complex64:1024 allt[op=argwhere complex64:1024 allt]",
+   "params": {
+    "op": "argwhere complex64:1024 allt"
+   },
+   "param": "argwhere complex64:1024 allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 797335552,
+    "numpy": true,
+    "digest": "6acd42bef8f4cef6",
+    "numpy_seconds": 0.023530440000104135
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0006153499998617917,
+    "max": 0.0008517000000210828,
+    "mean": 0.0006921355555378896,
+    "stddev": 9.820194618133079e-05,
+    "rounds": 9,
+    "median": 0.0006318799998553005,
+    "iqr": 0.0001700199998595053,
+    "q1": 0.0006272100001297077,
+    "q3": 0.000797229999989213,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.0006153499998617917,
+    "hd15iqr": 0.0008517000000210828,
+    "ops": 1444.8036833230667,
+    "total": 0.006229219999841007,
+    "iterations": 1,
+    "data": [
+     0.0008158000000548782,
+     0.0006153499998617917,
+     0.0006313300000329036,
+     0.0006318799998553005,
+     0.0006255199999941396,
+     0.00063319999990199,
+     0.000797229999989213,
+     0.0008517000000210828,
+     0.0006272100001297077
+    ]
+   }
+  },
+  {
+   "group": "reader_once_pc",
+   "name": "flip int32:4000 1t[op=flip int32:4000 1t]",
+   "fullname": "reader_once_pc::reader_once_pc::flip int32:4000 1t[op=flip int32:4000 1t]",
+   "params": {
+    "op": "flip int32:4000 1t"
+   },
+   "param": "flip int32:4000 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1609936896,
+    "numpy": true,
+    "digest": "f6f5f99464ce9312",
+    "numpy_seconds": 0.011834999999337015
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.015301600000384497,
+    "max": 0.015650100000129896,
+    "mean": 0.015417255555601313,
+    "stddev": 0.0001269124611410468,
+    "rounds": 9,
+    "median": 0.015356699999756529,
+    "iqr": 0.00019040000188397244,
+    "q1": 0.015327799999795388,
+    "q3": 0.01551820000167936,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.015301600000384497,
+    "hd15iqr": 0.015650100000129896,
+    "ops": 64.86238723834902,
+    "total": 0.1387553000004118,
+    "iterations": 1,
+    "data": [
+     0.015376699999251286,
+     0.015355499999714084,
+     0.015301600000384497,
+     0.015305200000511832,
+     0.015563499999188934,
+     0.01551820000167936,
+     0.015356699999756529,
+     0.015650100000129896,
+     0.015327799999795388
+    ]
+   }
+  },
+  {
+   "group": "reader_once_pc",
+   "name": "norm ord 3 ax1 float64:4000 1t[op=norm ord 3 ax1 float64:4000 1t]",
+   "fullname": "reader_once_pc::reader_once_pc::norm ord 3 ax1 float64:4000 1t[op=norm ord 3 ax1 float64:4000 1t]",
+   "params": {
+    "op": "norm ord 3 ax1 float64:4000 1t"
+   },
+   "param": "norm ord 3 ax1 float64:4000 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1802788864,
+    "numpy": true,
+    "digest": "58c5dae2b65b236e",
+    "numpy_seconds": 0.2732279000010749
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.25032520000058867,
+    "max": 0.25223730000107025,
+    "mean": 0.2510911333336278,
+    "stddev": 0.0006594041777735889,
+    "rounds": 9,
+    "median": 0.25079030000051716,
+    "iqr": 0.001090099998691585,
+    "q1": 0.25066010000045935,
+    "q3": 0.25175019999915094,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.25032520000058867,
+    "hd15iqr": 0.25223730000107025,
+    "ops": 3.9826177321494183,
+    "total": 2.2598202000026504,
+    "iterations": 1,
+    "data": [
+     0.2507357000013144,
+     0.2505536000007851,
+     0.25175019999915094,
+     0.2510091999993165,
+     0.25066010000045935,
+     0.25223730000107025,
+     0.25079030000051716,
+     0.25032520000058867,
+     0.25175859999944805
+    ]
+   }
+  },
+  {
+   "group": "reader_once_pc",
+   "name": "nonzero complex64:4000 1t[op=nonzero complex64:4000 1t]",
+   "fullname": "reader_once_pc::reader_once_pc::nonzero complex64:4000 1t[op=nonzero complex64:4000 1t]",
+   "params": {
+    "op": "nonzero complex64:4000 1t"
+   },
+   "param": "nonzero complex64:4000 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1802788864,
+    "digest": "af6aacdbd0bde59a+951d519cd5af270d"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.07474980000006326,
+    "max": 0.07738439999957336,
+    "mean": 0.0759433666666559,
+    "stddev": 0.0008036731392678009,
+    "rounds": 9,
+    "median": 0.07590399999935471,
+    "iqr": 0.0011166000003868248,
+    "q1": 0.07542099999955099,
+    "q3": 0.07653759999993781,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.07474980000006326,
+    "hd15iqr": 0.07738439999957336,
+    "ops": 13.167706988674567,
+    "total": 0.6834902999999031,
+    "iterations": 1,
+    "data": [
+     0.07653759999993781,
+     0.07590399999935471,
+     0.07602050000059535,
+     0.07546999999976833,
+     0.07738439999957336,
+     0.07542099999955099,
+     0.07474980000006326,
+     0.07663460000003397,
+     0.07536840000102529
+    ]
+   }
+  },
+  {
+   "group": "reader_once_pc",
+   "name": "where(x) complex64:4000 1t[op=where(x) complex64:4000 1t]",
+   "fullname": "reader_once_pc::reader_once_pc::where(x) complex64:4000 1t[op=where(x) complex64:4000 1t]",
+   "params": {
+    "op": "where(x) complex64:4000 1t"
+   },
+   "param": "where(x) complex64:4000 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1805307904,
+    "digest": "af6aacdbd0bde59a+951d519cd5af270d"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.07491330000084417,
+    "max": 0.0771229999991192,
+    "mean": 0.07541239999995418,
+    "stddev": 0.0006718235200300827,
+    "rounds": 9,
+    "median": 0.07526990000042133,
+    "iqr": 0.00040490000174031593,
+    "q1": 0.07503799999904004,
+    "q3": 0.07544290000078036,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.07491330000084417,
+    "hd15iqr": 0.07550199999968754,
+    "ops": 13.260418710989274,
+    "total": 0.6787115999995876,
+    "iterations": 1,
+    "data": [
+     0.07514409999930649,
+     0.07498950000081095,
+     0.07544290000078036,
+     0.07550199999968754,
+     0.0771229999991192,
+     0.07503799999904004,
+     0.07491330000084417,
+     0.07528889999957755,
+     0.07526990000042133
+    ]
+   }
+  },
+  {
+   "group": "reader_once_pc",
+   "name": "argwhere complex64:4000 1t[op=argwhere complex64:4000 1t]",
+   "fullname": "reader_once_pc::reader_once_pc::argwhere complex64:4000 1t[op=argwhere complex64:4000 1t]",
+   "params": {
+    "op": "argwhere complex64:4000 1t"
+   },
+   "param": "argwhere complex64:4000 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1805324288,
+    "numpy": true,
+    "digest": "378501146cceb6d2",
+    "numpy_seconds": 0.3546114000000671
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.07374709999930928,
+    "max": 0.07638600000063889,
+    "mean": 0.07457754444415816,
+    "stddev": 0.0009441527911422697,
+    "rounds": 9,
+    "median": 0.07408810000015364,
+    "iqr": 0.0012413000004016794,
+    "q1": 0.07387359999847831,
+    "q3": 0.07511489999887999,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.07374709999930928,
+    "hd15iqr": 0.07638600000063889,
+    "ops": 13.408861976526667,
+    "total": 0.6711978999974235,
+    "iterations": 1,
+    "data": [
+     0.07385880000038014,
+     0.07374709999930928,
+     0.07511489999887999,
+     0.07408810000015364,
+     0.07638600000063889,
+     0.07437600000048405,
+     0.07387359999847831,
+     0.07403669999985141,
+     0.0757166999992478
+    ]
+   }
+  },
+  {
+   "group": "reader_once_pc",
+   "name": "flip int32:4000 allt[op=flip int32:4000 allt]",
+   "fullname": "reader_once_pc::reader_once_pc::flip int32:4000 allt[op=flip int32:4000 allt]",
+   "params": {
+    "op": "flip int32:4000 allt"
+   },
+   "param": "flip int32:4000 allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1613324288,
+    "numpy": true,
+    "digest": "f6f5f99464ce9312",
+    "numpy_seconds": 0.01221119999900111
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.004511099999945145,
+    "max": 0.004631199999494129,
+    "mean": 0.0045636777776962845,
+    "stddev": 4.1554024200992964e-05,
+    "rounds": 9,
+    "median": 0.0045821000003343215,
+    "iqr": 6.409999878087547e-05,
+    "q1": 0.00452450000011595,
+    "q3": 0.004588599998896825,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.004511099999945145,
+    "hd15iqr": 0.004631199999494129,
+    "ops": 219.12151749346197,
+    "total": 0.04107309999926656,
+    "iterations": 1,
+    "data": [
+     0.004631199999494129,
+     0.004583100000672857,
+     0.004588599998896825,
+     0.004593499999828055,
+     0.00452450000011595,
+     0.004543499999272171,
+     0.004515500000707107,
+     0.0045821000003343215,
+     0.004511099999945145
+    ]
+   }
+  },
+  {
+   "group": "reader_once_pc",
+   "name": "norm ord 3 ax1 float64:4000 allt[op=norm ord 3 ax1 float64:4000 allt]",
+   "fullname": "reader_once_pc::reader_once_pc::norm ord 3 ax1 float64:4000 allt[op=norm ord 3 ax1 float64:4000 allt]",
+   "params": {
+    "op": "norm ord 3 ax1 float64:4000 allt"
+   },
+   "param": "norm ord 3 ax1 float64:4000 allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1811128320,
+    "numpy": true,
+    "digest": "58c5dae2b65b236e",
+    "numpy_seconds": 0.27599019999979646
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.02416129999983241,
+    "max": 0.02552269999978307,
+    "mean": 0.024697899999915132,
+    "stddev": 0.00037763457175231217,
+    "rounds": 9,
+    "median": 0.024701899999854504,
+    "iqr": 0.00019529999917722307,
+    "q1": 0.02456700000038836,
+    "q3": 0.024762299999565585,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.0243376000016724,
+    "hd15iqr": 0.024825399999826914,
+    "ops": 40.48927236742542,
+    "total": 0.22228109999923618,
+    "iterations": 1,
+    "data": [
+     0.024650299999848357,
+     0.02456700000038836,
+     0.02552269999978307,
+     0.024762299999565585,
+     0.02416129999983241,
+     0.024825399999826914,
+     0.0243376000016724,
+     0.024752599998464575,
+     0.024701899999854504
+    ]
+   }
+  },
+  {
+   "group": "reader_once_pc",
+   "name": "nonzero complex64:4000 allt[op=nonzero complex64:4000 allt]",
+   "fullname": "reader_once_pc::reader_once_pc::nonzero complex64:4000 allt[op=nonzero complex64:4000 allt]",
+   "params": {
+    "op": "nonzero complex64:4000 allt"
+   },
+   "param": "nonzero complex64:4000 allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1811128320,
+    "digest": "af6aacdbd0bde59a+951d519cd5af270d"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.012913399999888497,
+    "max": 0.013405499999862514,
+    "mean": 0.013077588889144762,
+    "stddev": 0.00015309744779156234,
+    "rounds": 9,
+    "median": 0.013053399999989779,
+    "iqr": 0.0001550999986648094,
+    "q1": 0.012970400000995141,
+    "q3": 0.01312549999965995,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.012913399999888497,
+    "hd15iqr": 0.013178200000766083,
+    "ops": 76.46669492952667,
+    "total": 0.11769830000230286,
+    "iterations": 1,
+    "data": [
+     0.013178200000766083,
+     0.01312549999965995,
+     0.013405499999862514,
+     0.013112699998600874,
+     0.012913399999888497,
+     0.01301420000163489,
+     0.012925000000905129,
+     0.013053399999989779,
+     0.012970400000995141
+    ]
+   }
+  },
+  {
+   "group": "reader_once_pc",
+   "name": "where(x) complex64:4000 allt[op=where(x) complex64:4000 allt]",
+   "fullname": "reader_once_pc::reader_once_pc::where(x) complex64:4000 allt[op=where(x) complex64:4000 allt]",
+   "params": {
+    "op": "where(x) complex64:4000 allt"
+   },
+   "param": "where(x) complex64:4000 allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1823698944,
+    "digest": "af6aacdbd0bde59a+951d519cd5af270d"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.012827399999878253,
+    "max": 0.013353300000744639,
+    "mean": 0.01303893333291247,
+    "stddev": 0.00017393319156437193,
+    "rounds": 9,
+    "median": 0.013041399999565328,
+    "iqr": 0.00023350000083155464,
+    "q1": 0.012889199999335688,
+    "q3": 0.013122700000167242,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 0.012827399999878253,
+    "hd15iqr": 0.013353300000744639,
+    "ops": 76.6933900548315,
+    "total": 0.11735039999621222,
+    "iterations": 1,
+    "data": [
+     0.013223899999502464,
+     0.012827399999878253,
+     0.013353300000744639,
+     0.013122700000167242,
+     0.013041399999565328,
+     0.013054199998805416,
+     0.012864999998782878,
+     0.012889199999335688,
+     0.01297329999943031
+    ]
+   }
+  },
+  {
+   "group": "reader_once_pc",
+   "name": "argwhere complex64:4000 allt[op=argwhere complex64:4000 allt]",
+   "fullname": "reader_once_pc::reader_once_pc::argwhere complex64:4000 allt[op=argwhere complex64:4000 allt]",
+   "params": {
+    "op": "argwhere complex64:4000 allt"
+   },
+   "param": "argwhere complex64:4000 allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1823698944,
+    "numpy": true,
+    "digest": "378501146cceb6d2",
+    "numpy_seconds": 0.35802759999933187
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.012479099999836762,
+    "max": 0.012948300000061863,
+    "mean": 0.01269194444466848,
+    "stddev": 0.0001559941353673437,
+    "rounds": 9,
+    "median": 0.012729900001431815,
+    "iqr": 0.00022700000045006163,
+    "q1": 0.012534299999970244,
+    "q3": 0.012761300000420306,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 0.012479099999836762,
+    "hd15iqr": 0.012948300000061863,
+    "ops": 78.79013372297507,
+    "total": 0.11422750000201631,
+    "iterations": 1,
+    "data": [
+     0.012734899999486515,
+     0.012479099999836762,
+     0.012948300000061863,
+     0.012703200000032666,
+     0.01282549999996263,
+     0.012761300000420306,
+     0.01251100000081351,
+     0.012729900001431815,
+     0.012534299999970244
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-31T14:07:40.113916+00:00",
+ "version": "5.1.0",
+ "suite": "reader_once_pc",
+ "argv": [
+  "d31c"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "r2-11fb7771, MSVC 19.51",
+  "pycauset": "C:\\scratch\\r2_11fb7771",
+  "script": "p15_op.py ctor",
+  "sample": "median of one process",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.162
+}
