@@ -552,10 +552,17 @@ struct ComplexSum {
     // Column sums: the parts of each column's values added in row order.
     static constexpr bool kLightLanes = true;
     using Lane = std::complex<double>;
+    // (Parts that widen are added in a function of their own: inside the walk GCC converts them
+    // through the stack.)
+    PYCAUSET_NOINLINE static void widened_lanes(double* __restrict z, const typename R::Real* __restrict x,
+                                                uint64_t parts) {
+        for (uint64_t q = 0; q < parts; ++q) z[q] += static_cast<double>(x[q]);
+    }
     static void lanes(std::complex<double>* z, const C* x, uint64_t len) {
         double* __restrict zp = reinterpret_cast<double*>(z);
         const auto* __restrict xp = reinterpret_cast<const typename R::Real*>(x);
         if constexpr (!kNan) {
+            if constexpr (sizeof(typename R::Real) < sizeof(double)) return widened_lanes(zp, xp, 2 * len);
             std::complex<double>* __restrict zc = z;
             for (uint64_t q = 0; q < len; ++q) zc[q] += std::complex<double>(x[q]);
             return;
