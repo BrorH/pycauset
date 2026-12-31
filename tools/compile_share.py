@@ -1,12 +1,13 @@
-"""Compiles one share of the engine's units, for a Linux build spread over several machines.
+"""Compiles one share of the engine's units, for a build spread over several machines (Linux or Windows).
 
-    python tools/compile_share.py K/N          # K from 0; with the environment of CI's Linux build
+    python tools/compile_share.py K/N          # K from 0; with the environment of CI's build
     python tools/compile_share.py K/N --list   # the share's units, nothing compiled
 
-ci.yml's job `linux-share` runs one share per machine with ccache, and `linux-build` then makes the
-wheel from the results. Nothing is judged here: a unit that is missing or fails is compiled again there,
-where its error shows. The compile commands are Ninja's own, from the configuration the wheel build
-makes (CMAKE_ARGS, SKBUILD_BUILD_DIR), so that every one is found in the cache.
+ci.yml's jobs `linux-share` and `windows-share` run one share per machine with ccache or sccache, and
+`linux-build` and `windows-build` then make the wheel from the results. Nothing is judged here: a unit that
+is missing or fails is compiled again there, where its error shows. The compile commands are Ninja's own,
+from the configuration the wheel build makes (CMAKE_ARGS, SKBUILD_BUILD_DIR), so that every one is found in
+the cache.
 """
 from __future__ import annotations
 
@@ -30,8 +31,19 @@ SECONDS = {
 }
 
 
+def arguments(command: str) -> list[str]:
+    return [a.strip('"') for a in shlex.split(command, posix=os.name != "nt")]  # (backslashes are paths on Windows)
+
+
 def unit(command: str) -> str:
-    return os.path.splitext(os.path.basename(shlex.split(command)[-1]))[0]
+    return os.path.splitext(os.path.basename(arguments(command)[-1]))[0]
+
+
+def output(command: str) -> str:
+    args = arguments(command)
+    if "-o" in args:
+        return args[args.index("-o") + 1]
+    return next(a[3:] for a in args if a.startswith("/Fo"))  # (cl.exe)
 
 
 def configure(build: str) -> list[str]:
@@ -72,11 +84,10 @@ def main() -> int:
         return 0
 
     def compile_one(command: str) -> int:
-        args = shlex.split(command)
-        os.makedirs(os.path.join(build, os.path.dirname(args[args.index("-o") + 1])), exist_ok=True)
+        os.makedirs(os.path.join(build, os.path.dirname(output(command))), exist_ok=True)
         start = time.monotonic()
-        done = subprocess.run(command, shell=True, cwd=build, text=True, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT)
+        done = subprocess.run(command, shell=os.name != "nt", cwd=build, text=True, errors="replace",
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         failed = "  FAILED" if done.returncode else ""
         print(f"{time.monotonic() - start:6.0f} s  {unit(command)}{failed}\n{done.stdout}", end="", flush=True)
         return done.returncode
