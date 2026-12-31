@@ -90,6 +90,8 @@ KNOWN = {"wide @ square": "a product of fewer than 512 rows is one BLAS call, wh
 
 
 def child(name, threads, path):
+    if WINDOWS:  # (a background shell ignores Ctrl-C, and a child process inherits that)
+        __import__("ctypes").windll.kernel32.SetConsoleCtrlHandler(None, 0)
     signal.signal(signal.SIGINT, signal.default_int_handler)
     import pycauset as pc
 
