@@ -177,7 +177,8 @@ void gemm_block(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int K, const T* ap,
             else blas::gemm(CblasRowMajor, ta, tb, r, w, K, T(1), a0, lda, b0, ldb, beta, cp, ldc);
         };
         // (A call of 2 x 10^10 multiply-adds lasts up to a second on one thread: on a thread of its own,
-        // this one answering Ctrl-C meanwhile.)
+        // this one answering Ctrl-C meanwhile. Not through cpu::blocking yet: its step replaces the product's
+        // share on the progress line at every block, and its first estimate times a 1,024^3 product.)
         if (blas::units<T>(double(r) * double(w) * double(K)) >= 2e10) core::run_step_watched(call);
         else call();
     };

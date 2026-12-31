@@ -143,6 +143,7 @@ TEST(ParallelUtilsTest, InterruptReachesEveryPath) {
     const std::vector<std::function<void()>> paths = {
         [&] { ParallelFor(0, 20, [&](size_t) { wait(std::chrono::milliseconds(250)); }); },
         [&] { ParallelBlocks(20, kParallelBlocksWork, [&](size_t b, size_t e) { wait(std::chrono::milliseconds(250) * (e - b)); }); },
+        [&] { ParallelFor(0, 1920, [&](size_t) { wait(std::chrono::milliseconds(100)); }); },  // (a first piece is one item)
         [&] { ParallelForFew(4, long_item); }, [&] { ParallelFor(0, 4, [&](size_t) { ParallelFor(0, 2, long_item); }); }, one_at_a_time};
     for (size_t threads : {size_t{1}, size_t{4}})
         for (size_t p = 0; p < paths.size(); ++p) {

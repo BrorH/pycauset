@@ -5,7 +5,8 @@ is one LAPACK routine (LAPACK below) says within 1 s that it stops when that rou
 
 Each case is a child process (this file run as a script): it grows its operand until the call lasts TARGET
 seconds, makes a fresh one (no kept answer), and is interrupted at 30% of the time. A call that stays too
-quick at its largest size is skipped with its time, never passed.
+quick at its largest size is skipped with its time, never passed; one that is known not to keep the promise
+(KNOWN) is reported as an expected failure with its times, never passed either.
 """
 import os
 import signal
@@ -58,6 +59,7 @@ def cases(np, pc, path):
     return {
         "C @ C": (4000, 60000, causal, lambda a: mat(a @ a)),
         "A @ A": (2000, 14000, dense, lambda a: mat(a @ a)),
+        "wide @ square": (4000, 24000, lambda n: pc.matrix(np.ones((n, n), "float32")), lambda a: mat(a[:500] @ a)),
         "int @ int": (1000, 9000, lambda n: pc.matrix(r.integers(0, 9, (n, n))), lambda a: mat(a @ a)),
         "triangular solve": (4000, 20000, lambda n: pc.triu(positive(n)), lambda a: pc.solve(a, rhs(a))),
         "lower triangular solve": (4000, 20000, lambda n: pc.tril(positive(n)), lambda a: pc.solve(a, rhs(a))),
@@ -84,6 +86,7 @@ def cases(np, pc, path):
 
 
 LAPACK = {"eigh", "svd", "qr"}
+KNOWN = {"wide @ square": "a product of fewer than 512 rows is one BLAS call, which runs to its end (cleanup step 6)"}
 
 
 def child(name, threads, path):
@@ -182,6 +185,8 @@ else:
         if how is None:
             pytest.skip(f"{what}: too quick to interrupt")
         print(f"{what}: said after {notice and round(notice[0], 2)}, {how} after {ended:.2f} s")
+        if name in KNOWN:
+            pytest.xfail(f"{KNOWN[name]}; {what}: said after {notice and round(notice[0], 2)}, over after {ended:.2f}")
         assert how == "stopped", f"{what}: ran on to its end, {ended:.2f} s after Ctrl-C"
         # (A Ctrl-C between two engine calls is Python's own: no notice, and the call has stopped.)
         answered = min(notice[0], ended) if notice else ended
