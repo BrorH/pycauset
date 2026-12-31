@@ -1,0 +1,201 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "44d600ef7d66bc3cd7d1fb91fa0e9a9d94634be4",
+  "time": "2026-12-31T13:33:40Z",
+  "author_time": "2026-12-31T14:33:40+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-j3vg45",
+  "subject": "Compile the value reader's constructor once (#1163)"
+ },
+ "benchmarks": [
+  {
+   "group": "stream_family_diag_pc",
+   "name": "diag of A:32 allt[op=diag of A:32 allt]",
+   "fullname": "stream_family_diag_pc::stream_family_diag_pc::diag of A:32 allt[op=diag of A:32 allt]",
+   "params": {
+    "op": "diag of A:32 allt"
+   },
+   "param": "diag of A:32 allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 707325952,
+    "numpy": true,
+    "digest": "831213132abdb492",
+    "numpy_seconds": 1.268666668086856e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.14899999567812e-06,
+    "max": 5.255333338330577e-06,
+    "mean": 5.1969259254326095e-06,
+    "stddev": 3.3658736972432554e-08,
+    "rounds": 9,
+    "median": 5.1850000030147685e-06,
+    "iqr": 2.1666667938309682e-08,
+    "q1": 5.1813333326814855e-06,
+    "q3": 5.203000000619795e-06,
+    "iqr_outliers": 2,
+    "stddev_outliers": 3,
+    "outliers": "3;2",
+    "ld15iqr": 5.14899999567812e-06,
+    "hd15iqr": 5.203000000619795e-06,
+    "ops": 192421.44574472777,
+    "total": 4.6772333328893484e-05,
+    "iterations": 1,
+    "data": [
+     5.1786666638993965e-06,
+     5.1813333326814855e-06,
+     5.2453333288819216e-06,
+     5.1933333331059354e-06,
+     5.1850000030147685e-06,
+     5.1813333326814855e-06,
+     5.255333338330577e-06,
+     5.203000000619795e-06,
+     5.14899999567812e-06
+    ]
+   }
+  },
+  {
+   "group": "stream_family_diag_pc",
+   "name": "diag of A:1024 allt[op=diag of A:1024 allt]",
+   "fullname": "stream_family_diag_pc::stream_family_diag_pc::diag of A:1024 allt[op=diag of A:1024 allt]",
+   "params": {
+    "op": "diag of A:1024 allt"
+   },
+   "param": "diag of A:1024 allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 732229632,
+    "numpy": true,
+    "digest": "8f53eaf799071dbe",
+    "numpy_seconds": 2.412000012554927e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 9.565000000293367e-06,
+    "max": 1.0835000011866214e-05,
+    "mean": 1.0090111114146164e-05,
+    "stddev": 3.5454740550854293e-07,
+    "rounds": 9,
+    "median": 1.0040999986813404e-05,
+    "iqr": 2.730000051087697e-07,
+    "q1": 9.92900000710506e-06,
+    "q3": 1.020200001221383e-05,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 9.565000000293367e-06,
+    "hd15iqr": 1.034099999742466e-05,
+    "ops": 99106.93635454787,
+    "total": 9.081100002731547e-05,
+    "iterations": 1,
+    "data": [
+     1.020200001221383e-05,
+     1.0835000011866214e-05,
+     9.565000000293367e-06,
+     1.0040999986813404e-05,
+     9.872999999060995e-06,
+     1.034099999742466e-05,
+     9.935000016412231e-06,
+     9.92900000710506e-06,
+     1.0089999996125698e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_diag_pc",
+   "name": "diag of A:4000 allt[op=diag of A:4000 allt]",
+   "fullname": "stream_family_diag_pc::stream_family_diag_pc::diag of A:4000 allt[op=diag of A:4000 allt]",
+   "params": {
+    "op": "diag of A:4000 allt"
+   },
+   "param": "diag of A:4000 allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 970792960,
+    "numpy": true,
+    "digest": "5d47e4474c64eee0",
+    "numpy_seconds": 3.226700000595884e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 3.371400000105496e-05,
+    "max": 3.537500000675209e-05,
+    "mean": 3.449433333622033e-05,
+    "stddev": 6.100452886463854e-07,
+    "rounds": 9,
+    "median": 3.4505999992688884e-05,
+    "iqr": 7.879999975557474e-07,
+    "q1": 3.405100000236416e-05,
+    "q3": 3.483899999991991e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 3.371400000105496e-05,
+    "hd15iqr": 3.537500000675209e-05,
+    "ops": 28990.26893063513,
+    "total": 0.000310449000025983,
+    "iterations": 1,
+    "data": [
+     3.4505999992688884e-05,
+     3.405100000236416e-05,
+     3.537500000675209e-05,
+     3.3736000004864765e-05,
+     3.424799999265815e-05,
+     3.483899999991991e-05,
+     3.471600000921171e-05,
+     3.371400000105496e-05,
+     3.5264000016468346e-05
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-31T14:07:39.451331+00:00",
+ "version": "5.1.0",
+ "suite": "stream_family_diag_pc",
+ "argv": [
+  "d31c"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "r2-11fb7771, MSVC 19.51",
+  "pycauset": "C:\\scratch\\r2_11fb7771",
+  "script": "p15_op.py dg",
+  "sample": "median of one process",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.163
+}
