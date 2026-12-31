@@ -261,12 +261,13 @@ using SteadyClock = std::chrono::steady_clock;
 // thread could not be stopped. The first piece is one item, as in run_chunks (1/64 of the loop was 3 s of
 // 1,920 items of 100 ms), and a piece grows while it is short of ~25 ms: a loop of microseconds reads the
 // clock a few times, and items that cost more towards the end still make short pieces. A pool worker reads
-// its loop's flag alone, no clock, 64 times. The check comes before the first piece too: a routine that
+// its loop's flag alone, no clock, kWorkerPieces times. The check comes before the first piece too: a routine that
 // calls short loops one after another is asked at each. `report`: the loop's share goes to the progress line.
 void on_this_thread(size_t start, size_t end, ChunkFn chunk, const void* ctx, bool report) {
     const bool worker = ThreadPool::on_worker_thread();
     const size_t range = end - start;
-    size_t piece = worker ? std::max<size_t>(1, range / 64) : 1;
+    constexpr size_t kWorkerPieces = 64;
+    size_t piece = worker ? std::max<size_t>(1, range / kWorkerPieces) : 1;
     auto last = worker ? SteadyClock::time_point{} : SteadyClock::now();
     pycauset::core::LoopProgress progress(report ? range : 0, last);
     for (size_t at = start; at < end;) {
