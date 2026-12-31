@@ -634,7 +634,22 @@
 "group":"operator",
 "files":[
 "src/math/ReduceFamily.hpp",
-"src/math/ReduceAccumulators.hpp"
+"src/math/ReduceAccumulators.hpp",
+"src/math/ReduceKernels.hpp",
+"src/math/ReduceWhole.hpp",
+"src/math/ReduceLines.hpp",
+"src/math/ReduceInt8.cpp",
+"src/math/ReduceInt16.cpp",
+"src/math/ReduceInt32.cpp",
+"src/math/ReduceInt64.cpp",
+"src/math/ReduceUInt8.cpp",
+"src/math/ReduceUInt16.cpp",
+"src/math/ReduceUInt32.cpp",
+"src/math/ReduceUInt64.cpp",
+"src/math/ReduceFloat32.cpp",
+"src/math/ReduceFloat64.cpp",
+"src/math/ReduceComplex64.cpp",
+"src/math/ReduceComplex128.cpp"
 ],
 "plain":"The one loop that boils a matrix, or each row or column, down to a number (sum, max, argmax, count).",
 "owns":"accumulators, mirrored halves, bits by counts, lanes, positions, pending rows",
@@ -1111,8 +1126,7 @@
 "group":"entry",
 "files":[
 "src/math/Reductions.cpp",
-"src/math/ReductionsAxis.cpp",
-"src/math/ReductionsAxisOrder.cpp"
+"src/math/ReductionsAxis.cpp"
 ],
 "plain":"Front doors for sum, max, argmax, count, trace and their per-row/column forms; some answers are remembered.",
 "owns":"compute kind, cached scalars, product shortcuts, order-layer counts",

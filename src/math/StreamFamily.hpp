@@ -142,7 +142,7 @@ private:
     }
     uint64_t n_ = 0;
     // (not a std::optional: GCC 15 takes its payload for maybe uninitialized where the reader's
-    // stored rows are inlined beside it, ReductionsAxisOrder.cpp, and -Werror stops the build)
+    // stored rows are inlined beside it, ReduceLines.hpp, and -Werror stops the build)
     std::unique_ptr<core::PoolScratch<T>> buf_;
 };
 

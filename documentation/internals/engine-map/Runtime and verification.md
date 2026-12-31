@@ -406,7 +406,8 @@ Beside the gates of the next section: `board_status.py` (moves the board's cards
   `ZipArithmetic`, `ZipCompare`, `ZipBitwise`, `ZipDivision`, `ZipShiftPower`, `ZipExtremum`,
   `ZipFloatFunctions` (one operator group each over `ZipFamily.hpp`); `ElementwiseMath`,
   `ElementwisePredicates`, `ElementwiseTranscendental`, `ElementwiseParams` (over `MapFamily.hpp`);
-  `ReductionsAxis` / `ReductionsAxisOrder`; `CpuSolverMatvec` / `CpuMatvecPacked` / `CpuMatvecHalf`.
+  `ReduceInt8` ... `ReduceComplex128` (the reductions' kernels, one compute type each,
+  over `ReduceWhole.hpp` and `ReduceLines.hpp`); `CpuSolverMatvec` / `CpuMatvecPacked` / `CpuMatvecHalf`.
 
 ## Adoption
 
