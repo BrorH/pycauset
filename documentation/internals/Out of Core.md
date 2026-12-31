@@ -32,7 +32,7 @@ panel for dense float64 or integer storage, the packed kernel w columns wide for
 triangle or symmetric / antisymmetric class). The panels are the same in RAM and in a file (they
 depend on the shape and the dtype only), so the values never depend on where the matrix lives.
 The matrix-vector plan declares one read of the matrix, whether its file fits in the room or not
-(`pc.last_io_trace(op)["plan"]`: its passes, and the two pieces of the file it wants held). The block solver's basis (2 n m
+(`pc.last_io_trace(op)["plan"]`: its passes, and what it wants to hold of the file). The block solver's basis (2 n m
 doubles) is planned too: in RAM while it fits, a file past the room, and refused with the
 numbers when even its projected problem does not fit.
 

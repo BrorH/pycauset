@@ -613,13 +613,11 @@ std::unique_ptr<VectorBase> single_precision_product(const MatrixBase& m, const 
 
 namespace {
 // The plan of a matrix-vector product: the matrix read once by panels of stored rows (the panel product,
-// ooc/Panels.hpp: a single front-to-back scan), two pieces of its file the working memory. The result and what a
-// rule below writes beside it (a copy of the matrix in the vector's dtype) are the rule's own steps, made inside it.
+// ooc/Panels.hpp: a single front-to-back scan), what a walk of its file holds the working memory. The result and what
+// a rule below writes beside it (a copy of the matrix in the vector's dtype) are the rule's own steps, made inside it.
 core::Plan matvec_plan(const MatrixBase& m) {
     const MatrixBase* in[] = {&m};
-    const auto mp = m.shared_mapper();
-    const bool file = mp && !mp->is_pending() && m.is_file_backed();
-    return entry_plan(EntryCost(in, file ? 2 * ooc::gemv_piece_cap(true, mp->get_data_size()) : 0, Work::wanted));
+    return entry_plan(EntryCost(in, band_walk_bytes(m), Work::wanted));
 }
 
 // A scaled bit matrix (k C, k an exact integer) times an integer or bool vector: k (C x), C x

@@ -490,7 +490,7 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    symmetric or antisymmetric class (the width a template argument of its inner loop, its rows a
    panel at a time). `matrix_block_width` is 4 for those classes as for the closure (528);
    `matrix_block_multiply`'s OneDigit sums take them, Exact stays single products. The matvec
-   entry's plan reads the matrix once, two pieces of its file its working memory (as far as the room goes). The block Krylov basis (472) is a Cost:
+   entry's plan reads the matrix once, what a walk of its file holds its working memory (as far as the room goes). The block Krylov basis (472) is a Cost:
    one route, `block_krylov`, with V and W its declared temporaries (`krylov_bases`, `Cost::temps`:
    V read every pass and written once, W written a block an expansion, that block read back, and
    read whole only at a restart), each kept or put in a file by the plan beside A by the device

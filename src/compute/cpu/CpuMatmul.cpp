@@ -452,7 +452,7 @@ cpu::IntDigits split_digits(uint64_t k, int bits) {
 }
 
 template <typename R>
-bool in_digits(const DenseMatrix<R>& a, const DenseMatrix<R>& b, DenseMatrix<R>& c, const cpu::IntDigits& digits, core::Plan& plan) {
+bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b, DenseMatrix<R>& c, const cpu::IntDigits& digits, core::Plan& plan) {
     const uint64_t m = a.rows(), k = a.cols(), n = b.cols();
     if (a.get_scalar() != std::complex<double>(1.0, 0.0) || b.get_scalar() != std::complex<double>(1.0, 0.0)) return false;
     if (c.is_transposed() || c.is_subview() || c.rows() != c.base_rows() || c.cols() != c.base_cols()) return false;
@@ -566,7 +566,7 @@ bool cpu::int_product_digits(const MatrixBase& a, const MatrixBase& b, MatrixBas
     visit_dtype(result.get_data_type(), [&](auto tag) {
         using R = typename decltype(tag)::type;
         if constexpr (rules::Rules<R>::is_int)
-            done = in_digits<R>(cls::expect<DenseMatrix<R>>(a), cls::expect<DenseMatrix<R>>(b), cls::expect<DenseMatrix<R>>(result), digits, plan);
+            done = int_matmul_via_split_dgemm<R>(cls::expect<DenseMatrix<R>>(a), cls::expect<DenseMatrix<R>>(b), cls::expect<DenseMatrix<R>>(result), digits, plan);
     });
     if (done) debug_trace::set_last("cpu.matmul.int_split_dgemm");
     return done;

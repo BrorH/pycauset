@@ -1261,8 +1261,8 @@ static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType
     cost.routes[0].arithmetic = [mnk](uint64_t) { return mnk; };
     // (A thin product is the panel product on every route: one read of A, no tiled route.)
     const bool thin = m > 1 && n <= static_cast<uint64_t>(ooc::kThinColumns) && k >= 2;
-    // (Two pieces of A's file its working memory, as A @ v's: matvec_plan.)
-    if (thin) cost.routes[0].passes = 1.0, cost.routes[0].sweeps = sweeps(1), cost.routes[0].work_want = 2 * ooc::gemv_piece_cap(true, a_file);
+    // (What a walk of A's file holds is its working memory, as A @ v's: matvec_plan.)
+    if (thin) cost.routes[0].passes = 1.0, cost.routes[0].sweeps = sweeps(1), cost.routes[0].work_want = band_walk_bytes(a);
     if (made.digits.p) cost.routes[0].passes = 1.0, cost.routes[0].sweeps = nullptr;  // (A and B read once, into digits)
     if (e && copies + files && step < m && k >= 2 && !thin) {
         made.tiled = 1;
