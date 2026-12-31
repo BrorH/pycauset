@@ -105,6 +105,14 @@ def test_a_long_axis_reduction_declares_its_vector(op, dtype):
     assert stored < (1 << 20) or any(p >= stored for p in planned), planned
 
 
+def test_a_diagonal_does_not_plan_the_whole_matrix():
+    """It reads n elements: a plan over all of the matrix's bytes nearly doubled a call of 3 microseconds."""
+    a = np.arange(512.0 * 512).reshape(512, 512)
+    m = pc.matrix(a)
+    got, planned = _plans(lambda: pc.diag(m))
+    assert np.array_equal(np.asarray(got), np.diag(a)) and planned == []
+
+
 def test_a_closures_mirrored_bits_are_declared():
     n = 4096
     c = pc.causal_matrix(np.triu(np.ones((n, n), dtype=bool), 1))

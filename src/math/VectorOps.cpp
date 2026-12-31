@@ -144,8 +144,8 @@ std::unique_ptr<VectorBase> diagonal_of(const MatrixBase& a, int64_t offset) {
         using R = rules::Rules<T>;
         using W = std::conditional_t<R::is_bool, uint8_t, std::conditional_t<rules::float_part_bits(MatrixTraits<T>::data_type) != 16, T,
                                      std::conditional_t<R::is_complex, std::complex<float>, float>>>;
-        const MatrixBase* const in[] = {&a};
-        EntryCost cost(in);
+        // (a is not declared: n of its elements are read, and a plan over all its bytes cost a small call 4 us.)
+        EntryCost cost({});
         const core::Shape shape{1, n, MatrixTraits<W>::data_type};
         const core::StoreId id = std::is_same_v<T, W> ? cost.result(shape, core::How::Once, {})
                                                       : cost.temp("the diagonal read", shape, core::How::Once);
