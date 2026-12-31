@@ -420,8 +420,8 @@ struct IntSum {
     static std::unique_ptr<VectorBase> lines(const std::vector<Line>& v, DataType dt, AxisReduction op, int axis) {
         return int_sums_vector(v, dt == DataType::BIT || !is_unsigned_int_dtype(dt), op, axis);
     }
-    // (Every accumulator's lanes() is a function of its own: inlined into the walk, GCC spilled its registers in some
-    // units, 1.5 instructions a value.)
+    // (The lanes() are functions of their own: inlined into the walk, GCC spilled a register in some units, 1.5
+    // instructions a value. ComplexSum's is not: alone it costs two more a value, z's alignment being lost.)
     // Column sums: 32-bit values in int64 lanes (exact for the family's 2^16 rows a lane), else int128.
     static constexpr bool kLightLanes = true;
     using Lane = std::conditional_t<sizeof(C) <= 4, int64_t, int128>;
@@ -552,7 +552,7 @@ struct ComplexSum {
     // Column sums: the parts of each column's values added in row order.
     static constexpr bool kLightLanes = true;
     using Lane = std::complex<double>;
-    PYCAUSET_NOINLINE static void lanes(std::complex<double>* __restrict z, const C* __restrict x, uint64_t len) {
+    static void lanes(std::complex<double>* __restrict z, const C* __restrict x, uint64_t len) {
         double* __restrict zp = reinterpret_cast<double*>(z);
         const auto* __restrict xp = reinterpret_cast<const typename R::Real*>(x);
         if constexpr (!kNan) {
