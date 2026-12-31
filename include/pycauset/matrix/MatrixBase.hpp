@@ -154,6 +154,16 @@ public:
         return out;
     }
 
+    // line_clone: this transposed view of one row or one column over a whole dense storage of bytes, as the matrix of the
+    // same shape whose storage is not transposed: the bytes are the same ones in the same order.
+    std::unique_ptr<MatrixBase> line_clone() const {
+        auto out = view_clone();
+        out->rows_ = rows(), out->cols_ = cols();
+        out->set_view(rows(), cols(), 0, 0);
+        out->set_transposed(false);
+        return out;
+    }
+
     virtual std::unique_ptr<MatrixBase> transpose() const = 0;
 
     // The view over a causal matrix's bits this object is (BitClosureMatrix, BitScaledMatrix), or

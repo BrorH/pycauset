@@ -162,7 +162,7 @@ std::unique_ptr<MatrixBase> kron(const MatrixBase& a, const MatrixBase& b) {
     // The call's plan before its result (m p x n q: an outer product of two 10^5 vectors is 80 GB):
     // the result's place and disk room, the operands' residency, decided once.
     const MatrixBase* in[] = {&a, &b};
-    const core::Plan plan = entry_plan("kron", in, result_bytes_of(m * p, n * q, r, Structure::DENSE));
+    const core::Plan plan = entry_plan(in, result_bytes_of(m * p, n * q, r, Structure::DENSE));
     std::unique_ptr<MatrixBase> out;
     {
         UninitializedStorage u;  // every element (bool: every word of a row) is written below

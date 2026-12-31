@@ -12,6 +12,8 @@
 
 namespace pycauset {
 
+using Op = AxisReduction;
+
 namespace {
 
 template <typename C, bool kNan>
@@ -44,24 +46,24 @@ std::unique_ptr<VectorBase> arg_lines(const MatrixBase& m, bool by_rows) {
 }
 
 template <typename C>
-std::unique_ptr<VectorBase> order_lines(const MatrixBase& m, const std::string& op, bool by_rows) {
-    if (op == "max" || op == "min") return extreme_lines<C, false>(m, by_rows, op == "max");
-    if (op == "nanmax" || op == "nanmin") return extreme_lines<C, true>(m, by_rows, op == "nanmax");
-    if (op == "ptp") return ptp_lines<C>(m, by_rows);
-    if (op == "any" || op == "all") {
+std::unique_ptr<VectorBase> order_lines(const MatrixBase& m, AxisReduction op, bool by_rows) {
+    if (op == Op::Max || op == Op::Min) return extreme_lines<C, false>(m, by_rows, op == Op::Max);
+    if (op == Op::NanMax || op == Op::NanMin) return extreme_lines<C, true>(m, by_rows, op == Op::NanMax);
+    if (op == Op::Ptp) return ptp_lines<C>(m, by_rows);
+    if (op == Op::Any || op == Op::All) {
         Seen<C> init;
-        init.zero = op == "all";
+        init.zero = op == Op::All;
         const auto acc = lines_of<C, Seen<C>>(m, by_rows, Fixed<Seen<C>>{init});
         return vector_of<bool>(acc.size(), [&](uint64_t q) { return acc[q].hit != init.zero; });
     }
-    if (op == "argmax") return arg_lines<C, true>(m, by_rows);
-    if (op == "argmin") return arg_lines<C, false>(m, by_rows);
-    throw std::invalid_argument("reduce_axis: unknown reduction " + op);
+    if (op == Op::ArgMax) return arg_lines<C, true>(m, by_rows);
+    if (op == Op::ArgMin) return arg_lines<C, false>(m, by_rows);
+    throw std::logic_error(std::string("reduce_axis: not an order reduction: ") + axis_reduction_name(op));
 }
 
 }  // namespace
 
-std::unique_ptr<VectorBase> reduce_axis_order(const MatrixBase& m, const std::string& op, bool by_rows) {
+std::unique_ptr<VectorBase> reduce_axis_order(const MatrixBase& m, AxisReduction op, bool by_rows) {
     std::unique_ptr<VectorBase> out;
     with_reduce_compute(m, value_kind(m), [&](auto c) { out = order_lines<decltype(c)>(m, op, by_rows); });
     return out;

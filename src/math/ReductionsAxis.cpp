@@ -19,6 +19,29 @@
 
 namespace pycauset {
 
+using Op = AxisReduction;
+
+namespace {
+constexpr std::pair<AxisReduction, const char*> kAxisReductions[] = {
+    {Op::Sum, "sum"}, {Op::WideSum, "wide_sum"}, {Op::NanSum, "nansum"},
+    {Op::Prod, "prod"}, {Op::Max, "max"}, {Op::Min, "min"},
+    {Op::NanMax, "nanmax"}, {Op::NanMin, "nanmin"}, {Op::Ptp, "ptp"},
+    {Op::Any, "any"}, {Op::All, "all"}, {Op::ArgMax, "argmax"},
+    {Op::ArgMin, "argmin"}, {Op::CountNonzero, "count_nonzero"},
+    {Op::CountNotNan, "count_notnan"}, {Op::SqDev, "sqdev"}};
+}  // namespace
+
+std::optional<AxisReduction> axis_reduction_by_name(std::string_view name) {
+    for (const auto& [op, n] : kAxisReductions)
+        if (name == n) return op;
+    return std::nullopt;
+}
+const char* axis_reduction_name(AxisReduction op) {
+    for (const auto& [o, n] : kAxisReductions)
+        if (o == op) return n;
+    return "reduction";
+}
+
 // Entry: a reduction along an axis (B7; protocol: Adding Operations).
 //   result:  a vector, one value a line (axis 1: each row, axis 0: each column), NumPy's dtype:
 //            sum / nansum / prod as Acc::lines (exact integers in int64 / uint64, else
@@ -38,11 +61,11 @@ bool lines_are_rows(const MatrixBase& m, int axis) {
 }
 
 template <typename Acc>
-std::unique_ptr<VectorBase> line_results(const std::vector<Acc>& acc, DataType dt, const char* name, int axis) {
+std::unique_ptr<VectorBase> line_results(const std::vector<Acc>& acc, DataType dt, AxisReduction op, int axis) {
     std::vector<typename Acc::Line> v;
     v.reserve(acc.size());
     for (const auto& a : acc) v.push_back(a.line());
-    return Acc::lines(v, dt, name, axis);
+    return Acc::lines(v, dt, op, axis);
 }
 
 template <typename C>
@@ -52,17 +75,17 @@ std::unique_ptr<VectorBase> sqdev_lines(const MatrixBase& m, bool by_rows) {
 }
 
 template <typename C>
-std::unique_ptr<VectorBase> axis_lines(const MatrixBase& m, const std::string& op, bool by_rows, int axis, DataType dt) {
-    if (op == "sum") return line_results(lines_of<C, SumOf<C>>(m, by_rows), dt, "sum", axis);
-    if (op == "nansum") return line_results(lines_of<C, SumOf<C, true>>(m, by_rows), dt, "nansum", axis);
-    if (op == "prod") return line_results(lines_of<C, ProdOf<C>>(m, by_rows), dt, "prod", axis);
-    if (op == "count_nonzero" || op == "count_notnan") {
-        const auto acc = op == "count_nonzero" ? lines_of<C, Count<C>>(m, by_rows) : std::vector<Count<C>>{};
-        const auto nn = op == "count_notnan" ? lines_of<C, Count<C, true>>(m, by_rows) : std::vector<Count<C, true>>{};
+std::unique_ptr<VectorBase> axis_lines(const MatrixBase& m, AxisReduction op, bool by_rows, int axis, DataType dt) {
+    if (op == Op::Sum) return line_results(lines_of<C, SumOf<C>>(m, by_rows), dt, Op::Sum, axis);
+    if (op == Op::NanSum) return line_results(lines_of<C, SumOf<C, true>>(m, by_rows), dt, Op::NanSum, axis);
+    if (op == Op::Prod) return line_results(lines_of<C, ProdOf<C>>(m, by_rows), dt, Op::Prod, axis);
+    if (op == Op::CountNonzero || op == Op::CountNotNan) {
+        const auto acc = op == Op::CountNonzero ? lines_of<C, Count<C>>(m, by_rows) : std::vector<Count<C>>{};
+        const auto nn = op == Op::CountNotNan ? lines_of<C, Count<C, true>>(m, by_rows) : std::vector<Count<C, true>>{};
         const uint64_t lines = by_rows ? m.rows() : m.cols();
         return vector_of<int64_t>(lines, [&](uint64_t q) { return static_cast<int64_t>(acc.empty() ? nn[q].c : acc[q].c); });
     }
-    if (op == "sqdev") return sqdev_lines<C>(m, by_rows);
+    if (op == Op::SqDev) return sqdev_lines<C>(m, by_rows);
     return reduce_axis_order(m, op, by_rows);
 }
 
@@ -158,30 +181,30 @@ std::vector<double> vector_norms(const MatrixBase& m, double p, int axis) {
     const MatrixBase& a = as_stored(m, keep);
     const bool by_rows = lines_are_rows(m, axis);
     const MatrixBase* const in[] = {&a};
-    const core::Plan plan = entry_plan("vector_norms", in, 0, false, stream::walk_bytes(a), Work::wanted);  // (as reduce_axis's)
+    const core::Plan plan = entry_plan(in, 0, false, stream::walk_bytes(a), Work::wanted);  // (as reduce_axis's)
     with_reduce_compute(m, value_kind(m), [&](auto c) { norms_in<decltype(c)>(a, p, axis, by_rows, out); });
     debug_trace::set_last(axis == -1 ? "reduce.vector_norm" : by_rows ? "reduce.norm_rows" : "reduce.norm_columns");
     return out;
 }
 
-std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, const std::string& name, int axis) {
+std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, AxisReduction given, int axis) {
     if (axis != 0 && axis != 1) throw std::invalid_argument("reduce_axis: axis must be 0 or 1");
     // wide_sum: the sums rounded to the compute dtype (a float16 mean adds in float32, as NumPy's:
     // 60000 + 60000 is inf in float16), not a cast of the operand written out first (a float16
     // file past the memory made a float32 copy twice its size: catalog 692).
-    const std::string op = name == "wide_sum" ? "sum" : name;
-    const DataType dt = name == "wide_sum" && rules::float_part_bits(m.get_data_type()) == 16 ? rules::compute_dtype(m.get_data_type())
+    const AxisReduction op = given == Op::WideSum ? Op::Sum : given;
+    const DataType dt = given == Op::WideSum && rules::float_part_bits(m.get_data_type()) == 16 ? rules::compute_dtype(m.get_data_type())
                                                                                      : m.get_data_type();
     // The sums of what has no storage yet, on the caller's product route (ones @ M): a pending
     // product's as (ones @ A) @ B, a pending float sum's as ones @ A + ones @ B, a causal matrix's
     // relation from the order layer (its row and column counts; its bits are not built, 523).
-    if (op == "sum" && narrow_float(m.get_data_type()) && pending_sum_view(m)) {
+    if (op == Op::Sum && narrow_float(m.get_data_type()) && pending_sum_view(m)) {
         std::unique_ptr<VectorBase> out;
         with_reduce_compute(m, value_kind(m), [&](auto c) {
             using C = decltype(c);
             if constexpr (!rules::Rules<C>::is_int) {
                 std::vector<typename SumOf<C>::Line> v(axis == 1 ? m.rows() : m.cols());
-                if (distributed_sums<C>(m, axis, 1.0, v)) out = SumOf<C>::lines(v, dt, "sum", axis);
+                if (distributed_sums<C>(m, axis, 1.0, v)) out = SumOf<C>::lines(v, dt, Op::Sum, axis);
             }
         });
         if (out) {
@@ -189,15 +212,16 @@ std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, const std::string& 
             return out;
         }
     }
-    if (op == "sum" && (pending_product_view(m) || order::pending_relation(m) ||
+    if (op == Op::Sum && (pending_product_view(m) || order::pending_relation(m) ||
                         (pending_sum_view(m) && !is_integer_or_bit(m.get_data_type()))))
         return nullptr;
     const uint64_t len = axis == 1 ? m.cols() : m.rows();
-    const bool identity = op == "sum" || op == "nansum" || op == "prod" || op == "any" || op == "all" ||
-                          op == "count_nonzero" || op == "count_notnan" || op == "sqdev";
+    const bool identity = op == Op::Sum || op == Op::NanSum || op == Op::Prod || op == Op::Any ||
+                          op == Op::All || op == Op::CountNonzero || op == Op::CountNotNan || op == Op::SqDev;
     if (len == 0 && !identity) {  // (NumPy: whatever the number of lines)
-        if (op == "argmax" || op == "argmin") throw std::invalid_argument("attempt to get " + op + " of an empty sequence");
-        throw std::invalid_argument("zero-size array to reduction operation " + op + " which has no identity");
+        if (op == Op::ArgMax || op == Op::ArgMin)
+            throw std::invalid_argument(std::string("attempt to get ") + axis_reduction_name(op) + " of an empty sequence");
+        throw std::invalid_argument(std::string("zero-size array to reduction operation ") + axis_reduction_name(op) + " which has no identity");
     }
     // A transpose is read as stored, its axis flipped: the lines of A.T along axis 0 are A's rows,
     // each in the same order, so one front-to-back pass (through the view, column by column, a
@@ -208,14 +232,14 @@ std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, const std::string& 
     // The call's plan: the operand declared, and the line kernels' scratch charged to it and held
     // within the claims of their loops (core::Plan::loop; LAYER_ENFORCEMENT.md §2.3).
     const MatrixBase* const in[] = {&a};
-    const core::Plan plan = entry_plan("reduce_axis", in, 0, false, stream::walk_bytes(a), Work::wanted);
+    const core::Plan plan = entry_plan(in, 0, false, stream::walk_bytes(a), Work::wanted);
     std::unique_ptr<VectorBase> out;
     with_reduce_compute(m, value_kind(m), [&](auto c) {
         using C = decltype(c);
         // The caller's product route (ones @ A: the bit kernels) for the column sums of bits
         // (causal n = 4096: 0.5 ms, the loop's bit blocks 1.4) and for the sums of bits read
         // with explicit reads (the other reductions read their lines through the mapping).
-        if (op == "sum" && ((!by_rows && reduce::two_valued<C>(a)) || !reduce::reads_lines<C>(a))) return;
+        if (op == Op::Sum && ((!by_rows && reduce::two_valued<C>(a)) || !reduce::reads_lines<C>(a))) return;
         out = axis_lines<C>(a, op, by_rows, axis, dt);
     });
     if (out) debug_trace::set_last(by_rows ? "reduce.rows" : "reduce.columns");
@@ -228,12 +252,12 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<VectorBase>> nansum_count
     if (axis != 0 && axis != 1) throw std::invalid_argument("nansum_count_axis: axis must be 0 or 1");
     const uint64_t lines = axis == 1 ? m.rows() : m.cols(), len = axis == 1 ? m.cols() : m.rows();
     if (value_kind(m) == ReductionValue::Kind::Int)
-        return {reduce_axis(m, "sum", axis), vector_of<int64_t>(lines, [&](uint64_t) { return static_cast<int64_t>(len); })};
+        return {reduce_axis(m, Op::Sum, axis), vector_of<int64_t>(lines, [&](uint64_t) { return static_cast<int64_t>(len); })};
     std::unique_ptr<MatrixBase> keep;
     const MatrixBase& a = as_stored(m, keep);
     const bool by_rows = lines_are_rows(m, axis);
     const MatrixBase* const in[] = {&a};
-    const core::Plan plan = entry_plan("nansum_count_axis", in, 0, false, stream::walk_bytes(a), Work::wanted);  // (as reduce_axis's)
+    const core::Plan plan = entry_plan(in, 0, false, stream::walk_bytes(a), Work::wanted);  // (as reduce_axis's)
     std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<VectorBase>> out;
     with_reduce_compute(m, value_kind(m), [&](auto c) {
         using C = decltype(c);
@@ -242,7 +266,7 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<VectorBase>> nansum_count
         std::vector<typename S::Line> v;
         v.reserve(acc.size());
         for (const auto& q : acc) v.push_back(q.a.line());
-        out.first = S::lines(v, m.get_data_type(), "nansum", axis);
+        out.first = S::lines(v, m.get_data_type(), Op::NanSum, axis);
         out.second = vector_of<int64_t>(acc.size(), [&](uint64_t q) { return static_cast<int64_t>(acc[q].b.c); });
     });
     debug_trace::set_last(by_rows ? "reduce.rows" : "reduce.columns");

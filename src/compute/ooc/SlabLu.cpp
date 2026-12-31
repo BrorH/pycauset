@@ -101,7 +101,7 @@ core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps, s
                         std::span<const uint64_t> cols, bool want_l) {
     const uint64_t w = slab_columns(m, n, elem), slabs = (n + w - 1) / w;
     core::Cost c;
-    c.op = "lu_factor";
+    c.label = "lu_factor";
     c.result_bytes = m * n * elem + std::min(m, n) * 4;  // F and the interchanges
     if (!ops.empty()) c.operands = ops.data(), c.n_operands = static_cast<int>(ops.size());
     // In memory: the factor is the result (in place), the reader's block of A beside it; only with
@@ -158,7 +158,7 @@ core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps, s
 core::Cost slab_cholesky_cost(uint64_t n, uint64_t elem) {
     const uint64_t w = slab_columns(n, n, elem), slabs = (n + w - 1) / w;
     core::Cost c;
-    c.op = "cholesky";
+    c.label = "cholesky";
     c.result_bytes = n * (n + 1) / 2 * elem + n * 8;  // (rows aligned to 8 bytes)
     // (A slab buffer on both routes: L^T is packed, so no slab is its storage; past the memory a
     // group of slabs. With L^T in memory the earlier chunks are its own rows: not the stored-rows
@@ -194,12 +194,12 @@ uint64_t solve_group(uint64_t n, uint64_t nrhs, uint64_t elem, uint64_t work) {
     return g;
 }
 
-core::Cost slab_solve_cost(uint64_t n, uint64_t nrhs, uint64_t elem, const char* op, uint64_t temps,
+core::Cost slab_solve_cost(uint64_t n, uint64_t nrhs, uint64_t elem, uint64_t temps,
                            const core::Operand& f, bool inverse) {
     const uint64_t cb = slab_columns(n, nrhs, elem);
     const uint64_t blocks = (nrhs + cb - 1) / std::max<uint64_t>(cb, 1);
     core::Cost c;
-    c.op = op;
+    c.label = inverse ? "inv" : "solve";
     c.result_bytes = n * nrhs * elem;
     c.operands = &f;
     c.n_operands = 1;

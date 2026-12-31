@@ -28,9 +28,9 @@ class Edges;
 // past the memory) are then the plan's, decided once for the call. The trivial plan when nothing
 // is past budget::kSmallBytes, as entry_plan's. A family called inside another operation's plan
 // (an eigensolver's products) nests in it.
-core::Plan family_plan(const char* op, const Relation& in, uint64_t result, double passes = 1.0);
-core::Plan family_plan(const char* op, const Relation& a, const Relation& b, uint64_t result, double passes = 1.0);
-core::Plan family_plan(const char* op, uint64_t result);  // a family reading no relation (percolation)
+core::Plan family_plan(const Relation& in, uint64_t result, double passes = 1.0);
+core::Plan family_plan(const Relation& a, const Relation& b, uint64_t result, double passes = 1.0);
+core::Plan family_plan(uint64_t result);  // a family reading no relation (percolation)
 // The bytes of a new n x n causal matrix (stored bits, a strict upper triangle).
 uint64_t triangle_bytes(uint64_t n);
 

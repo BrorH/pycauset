@@ -88,7 +88,7 @@ StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passe
     // A route that declared the buffers as its work (the panel product's two panels) lends them
     // from its plan's claim; anything else claims them itself.
     if (explicit_walk() && !drawn_) {
-        claim_ = std::make_shared<core::budget::Claim>(0, 2 * widest(), "explicit reads");
+        claim_ = std::make_shared<core::budget::Claim>(0, 2 * widest());
         auto own = [&] {
             const uint64_t b0 = begin_of(s.front());
             return core::budget::limit() || !layout_.base

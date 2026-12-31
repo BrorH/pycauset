@@ -42,22 +42,21 @@ void storages_of(const MatrixBase& m, std::vector<core::Operand>& out) {
 }
 }  // namespace
 
-core::Plan entry_plan(const char* op, std::span<const MatrixBase* const> in, uint64_t result, bool result_file,
+core::Plan entry_plan(std::span<const MatrixBase* const> in, uint64_t result, bool result_file,
                       uint64_t work, Work need) {
     std::vector<core::Operand> ops;
     ops.reserve(in.size());
     for (const MatrixBase* m : in)
         if (m) storages_of(*m, ops);
-    return entry_plan(op, std::span<const core::Operand>(ops), result, result_file, work, 1.0, need);
+    return entry_plan(std::span<const core::Operand>(ops), result, result_file, work, 1.0, need);
 }
 
-core::Plan entry_plan(const char* op, std::span<const core::Operand> ops, uint64_t result, bool result_file,
+core::Plan entry_plan(std::span<const core::Operand> ops, uint64_t result, bool result_file,
                       uint64_t work, double passes, Work need) {
     bool tiny = result < core::budget::kSmallBytes && work < core::budget::kSmallBytes;
     for (const core::Operand& o : ops) tiny = tiny && o.bytes < core::budget::kSmallBytes;
     if (tiny) return core::Plan();
     core::Cost cost;
-    cost.op = op;
     cost.result_bytes = result;
     cost.routes[0] = core::Route{"rows"};
     cost.routes[0].work_want = work;
@@ -72,7 +71,7 @@ core::Plan entry_plan(const char* op, std::span<const core::Operand> ops, uint64
     return core::Plan(cost);
 }
 
-core::Plan entry_plan(std::initializer_list<const MatrixBase*> reads, core::Cost cost) {
+core::Plan entry_plan(std::initializer_list<const MatrixBase*> reads, core::Cost cost, core::Plan::Handed part) {
     std::vector<core::Operand> ops;
     for (int i = 0; i < cost.n_operands; ++i) ops.push_back(cost.operand(i));
     if (cost.n_parts == 0) {
@@ -86,7 +85,7 @@ core::Plan entry_plan(std::initializer_list<const MatrixBase*> reads, core::Cost
             if (!named(o)) ops.push_back(o);
     }
     const int had = cost.n_operands, added = static_cast<int>(ops.size()) - had;
-    if (added == 0) return core::Plan(cost);
+    if (added == 0) return core::Plan(cost, part);
     // (A route's sweeps are by storage index, operands first: the cost's own keep their numbers.)
     for (core::Route& r : std::span(cost.routes).first(static_cast<size_t>(cost.n_routes)))
         if (r.sweeps)
@@ -95,7 +94,7 @@ core::Plan entry_plan(std::initializer_list<const MatrixBase*> reads, core::Cost
             };
     cost.operands = ops.data();
     cost.n_operands = had + added;
-    return core::Plan(cost);
+    return core::Plan(cost, part);
 }
 
 }  // namespace pycauset

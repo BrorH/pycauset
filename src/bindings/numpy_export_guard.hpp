@@ -68,7 +68,7 @@ inline void ensure_numpy_export_bytes_allowed(std::optional<uint64_t> bytes) {
     // PyCauset's half of the reserve (with all of it, a 32-byte export was refused on a machine
     // with less free RAM than the reserve), never the machine's half. The refusal is the plan's.
     try {
-        pycauset::core::Plan::require_export("Export to NumPy", *bytes, hint);
+        pycauset::core::Plan::require_export(*bytes, hint);
     } catch (const pycauset::storage_error& e) {
         refuse_export(e.what());
     }

@@ -421,7 +421,7 @@ void bind_persistence(py::module_& m) {
         // first writes fault page by page); one it sends to a file goes here, under that plan.
         const pycauset::MatrixBase* const in[] = {&mat};
         const uint64_t payload = section->shared_mapper()->get_data_size();
-        const pycauset::core::Plan plan = pycauset::entry_plan("save", in, payload, /*result_file=*/false);
+        const pycauset::core::Plan plan = pycauset::entry_plan(in, payload, /*result_file=*/false);
         if (pycauset::core::Plan::place(payload)) return py::none();
         std::shared_ptr<MemoryMapper> produced;
         bool section_taken = false;
@@ -476,7 +476,7 @@ void bind_persistence(py::module_& m) {
         }
         const uint64_t bytes = section->shared_mapper()->get_data_size();
         const pycauset::MatrixBase* const in[] = {&mat};
-        const pycauset::core::Plan plan = pycauset::entry_plan("save_npy", in, bytes, /*result_file=*/false);  // (as _save_pending's)
+        const pycauset::core::Plan plan = pycauset::entry_plan(in, bytes, /*result_file=*/false);  // (as _save_pending's)
         if (pycauset::core::Plan::place(bytes)) return false;
         without_gil([](auto& mat, auto section) {
             std::unique_ptr<pycauset::MatrixBase> out;

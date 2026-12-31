@@ -219,7 +219,7 @@ Plan plan(const Cost&, Destination dest = {});  // the route, its claim, the res
   then the solve) declares them as parts, each with its own cost and the map of its storages to
   the composed cost's (the factor's result is the inverse's temporary F, the solve's operand).
   The composed plan decides every part's route and work and places the shared storages once; each
-  part's own plan, made inside the call, finds its part (by its cost's `op`, in order) and takes
+  part's own plan, made inside the call, is handed its part (`Plan::part(i)`) and takes
   that route and work instead of deciding again, claiming nothing (E4: a call never re-decides
   halfway). For `inv` past one slab at n = 54,000 with room for one of A, F and X: F (read once
   a group of X's blocks) stays and X (written once) goes to its file, written a large group of

@@ -67,7 +67,7 @@ static std::unique_ptr<MatrixBase> convert_body(const MatrixBase& a, DataType dt
         // The values as dense bit words (the reader's bit write-out, RawRows.hpp), under the
         // call's plan (the result's place and disk room, decided before it is made).
         const MatrixBase* in[] = {&a};
-        const core::Plan plan = entry_plan("convert", in, result_bytes_of<bool>(rows, cols, Structure::DENSE));
+        const core::Plan plan = entry_plan(in, result_bytes_of<bool>(rows, cols, Structure::DENSE));
         auto out = std::make_unique<DenseMatrix<bool>>(rows, cols, std::string());  // zeroed
         values::bit_words(a, *out);
         return out;
@@ -201,7 +201,7 @@ std::unique_ptr<MatrixBase> deferred_write_out(const MatrixBase& a) {
 // rows), the bytes of a symmetric or a diagonal matrix unpacked.
 static std::unique_ptr<MatrixBase> pack_bits(const MatrixBase& a, Structure s, bool has_diagonal) {
     const MatrixBase* in[] = {&a};
-    const core::Plan plan = entry_plan("pack_as", in, result_bytes_of<bool>(a.rows(), a.cols(), s));
+    const core::Plan plan = entry_plan(in, result_bytes_of<bool>(a.rows(), a.cols(), s));
     std::unique_ptr<MatrixBase> copy;
     if (!(is_plain(a) && a.get_structure() == Structure::DENSE)) copy = write_out(a);
     const auto& d = cls::expect<DenseMatrix<bool>>(copy ? *copy : a);
@@ -250,7 +250,7 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
     // dtype, NumPy 1-13.) Not a view over bits: another storage behind the same class.
     if (a.get_structure() == s && is_plain(a) && !cls::bit_view(a) && pattern::has_diagonal(a) == has_diagonal) {
         const MatrixBase* in[] = {&a};
-        const core::Plan plan = entry_plan("copy", in, result_bytes_of(n, cols, dt, s));
+        const core::Plan plan = entry_plan(in, result_bytes_of(n, cols, dt, s));
         MatrixOptions opts;
         opts.has_diagonal = has_diagonal;
         auto out = make_matrix(s, dt, n, cols, "", opts);

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "pycauset/core/LazyRecipe.hpp"
+#include "pycauset/core/MemoryPlan.hpp"  // Plan::Handed
 #include "pycauset/math/Gather.hpp"  // StepAxis
 #include "pycauset/core/Types.hpp"
 
@@ -180,7 +181,8 @@ std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> lu_factor(co
 // lu_factor's U (on and above the diagonal) and piv, for det and slogdet: past one slab without
 // putting L's rows in LAPACK's order (a pass over L read and written back), so its L is not
 // lu_factor's and it is not kept as lu_factor's derived value; below, lu_factor's (cached) factor.
-std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> lu_factor_u(const MatrixBase& a);
+// `part`: the part of a composed plan this one is (an inverse's factor).
+std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> lu_factor_u(const MatrixBase& a, core::Plan::Handed part = {});
 // SciPy's lu_solve((lu, piv), b, trans): op(A) X = B, trans 0 A, 1 A^T, 2 A^H.
 std::unique_ptr<MatrixBase> lu_solve(const MatrixBase& lu, const VectorBase& piv, const MatrixBase& b, int trans = 0);
 // SciPy's cho_solve((c, lower), b): A X = B for A = L L^H (lower: c's lower triangle) or U^H U

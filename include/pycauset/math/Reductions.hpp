@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 #include <string>
+#include <string_view>
 #include "pycauset/core/Int128.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 
@@ -40,6 +41,11 @@ struct ReductionValue {
 };
 
 ReductionValue sum(const MatrixBase& m);
+enum class AxisReduction : uint8_t {
+    Sum, WideSum, NanSum, Prod, Max, Min, NanMax, NanMin, Ptp, Any, All, ArgMax, ArgMin, CountNonzero, CountNotNan, SqDev
+};
+std::optional<AxisReduction> axis_reduction_by_name(std::string_view name);
+const char* axis_reduction_name(AxisReduction op);  // (for a message)
 // NumPy's reduction `op` along an axis (0: each column, 1: each row) on the reduce family:
 // "sum", "nansum", "prod" (integers exact, as int64 (bool and signed) or uint64 (unsigned),
 // uint64 for a signed matrix whose results pass int64 but are not negative, else
@@ -48,10 +54,11 @@ ReductionValue sum(const MatrixBase& m);
 // std::overflow_error past the dtype), "any", "all" (bool), "argmax", "argmin", "count_nonzero",
 // "count_notnan" (int64), "sqdev" (the sum of |x - mean|^2 of each line, float64), "wide_sum" (the
 // sums rounded to the compute dtype: half precision's in single, NumPy's mean; else "sum").
+// The names are the Python layer's (axis_reduction_by_name, at the binding).
 // std::invalid_argument for an empty line where the reduction has no identity. nullptr for the
 // sums of a pending product, the column sums of bits (and the views over them) and the sums of
 // bits read with explicit reads: the caller's product route (ones @ A) reads those.
-std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, const std::string& op, int axis);
+std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, AxisReduction op, int axis);
 // NumPy's vector p-norms (norm(x, ord=p, axis=...)): of each line (axis 1: each row, 0: each
 // column), or with axis -1 of every element (one value), in double: p = 2 (None) the root of the
 // sum of |x|^2, 0 the count of non-zeros, inf / -inf the largest / least |x| (nan where one is
