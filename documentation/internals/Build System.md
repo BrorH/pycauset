@@ -218,6 +218,26 @@ the release wheels' compiler: measure it again when that changes. Measured on Li
 (GCC 13, Release, 4 jobs, 31 December 2026): the build 4,626 -> 4,151 CPU-s; units over 2.5 GB 9 -> 0;
 the longest, `ElementwiseMath.cpp`, 308 -> 287 s and 3.7 -> 2.4 GB.
 
+**The element-wise walk compiled once.** Every functor of the map and zip families once compiled the whole
+once-through walk (reading, tiles, mirrored halves, the sink) for each of its types: nine tenths of a zip unit's code. The walk
+now takes the functor's span loops as pointers (`AnyStep`, StreamFamily.hpp) and is compiled in four units of its own
+(`StreamWalks*.cpp`, the only ones that include `StreamWalks.hpp`): no other unit has its definition, so a new functor cannot
+compile it again. Measured on Linux (GCC 13, Release, 4 jobs, 31 December 2026), CPU-seconds:
+
+| unit | before | after |
+|---|---|---|
+| `ElementwiseMath.cpp` | 288 | 30 |
+| `ScalarOps.cpp` | 202 | 32 |
+| `ElementwisePredicates.cpp` | 189 | 14 |
+| `ZipCompare.cpp` | 171 | 24 |
+| `ElementwiseTranscendental.cpp` | 166 | 17 |
+| `ZipArithmetic.cpp` | 133 | 8 |
+| `Select.cpp` | 120 | 19 |
+| `StreamWalksInt.cpp`, `...UInt`, `...Real`, `...Complex` | | 84, 59, 40, 35 |
+| the clean build | 4,176 | 2,680 |
+
+The module went from 123 to 80 MB (not stripped).
+
 **One module, no export tables.** The core was a shared library of its own, and on Windows
 both it and the extension exported every symbol (`WINDOWS_EXPORT_ALL_SYMBOLS`): 28,521 names in
 the core's export table, ~210 characters each (5.7 MB of names), for the 178 the extension

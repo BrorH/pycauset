@@ -67,7 +67,7 @@ KEYLESS = {"bit_at", "set_bit", "put_bit", "pair", "any_precedes", "element", "e
 Key = tuple[str, str, str, str]  # (file, function, kind, door)
 
 FAMILIES = ("math/MapFamily.hpp", "math/ZipFamily.hpp", "math/ZipEntry.hpp", "math/ReduceFamily.hpp",
-            "math/ReduceAccumulators.hpp", "math/StreamFamily.hpp")
+            "math/ReduceAccumulators.hpp", "math/StreamFamily.hpp", "math/StreamWalks.hpp")
 READER = ("math/Values", "math/ViewRead", "math/RawRows.hpp", "math/Access.hpp")
 STORAGE = ("matrix/", "vector/")
 # kind -> (the layer's own files, below src/ or include/pycauset/; what to do instead)

@@ -269,6 +269,10 @@ set(PYCAUSET_SOURCES
     src/math/ElementwisePredicates.cpp
     src/math/ElementwiseTranscendental.cpp
     src/math/BinaryFunctions.cpp
+    src/math/StreamWalksInt.cpp
+    src/math/StreamWalksUInt.cpp
+    src/math/StreamWalksReal.cpp
+    src/math/StreamWalksComplex.cpp
     src/math/ValuesInt.cpp
     src/math/ValuesUInt.cpp
     src/math/ValuesReal.cpp

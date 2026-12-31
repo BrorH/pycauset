@@ -357,6 +357,14 @@ inline void ask_piece(const Layout& L, const Region& g, const Piece& p) {
     core::read_soon_runs(starts, sizes, count);
 }
 
+// Several callables as one, by their arguments (a row, or rows side by side).
+template <typename... F>
+struct Overloaded : F... {
+    using F::operator()...;
+};
+template <typename... F>
+Overloaded(F...) -> Overloaded<F...>;
+
 // Piece p of g: f(i, j0, j1, run, mirrored) for each logical row i with values in it, run[j - j0]
 // the stored value of (i, j) (mirrored: of (j, i)); a triangle's structural zeros as null runs
 // (direct) or In{} in the scratch (mirror: its rows over the piece's stored rows whole). A direct run is the storage itself; a mirror
@@ -366,6 +374,8 @@ inline void ask_piece(const Layout& L, const Region& g, const Piece& p) {
 // tile, 1.2 million in a Cholesky at n = 6000 under a 600 MB limit, twice its time).
 // `held`: the piece's runs read already (piece_runs' runs, held[r - p.r0] stored row r's start; a
 // file on the explicit read route, io::HeldPiece): taken from there, nothing asked for.
+// An f that also takes (i0, i1, j0, j1, run) has a mirror piece's gathered rows in one call, side by side (j1 - j0 apart);
+// a folded layout's are of several lengths, each a call.
 template <typename In, typename F>
 void read(const Layout& L, const Region& g, const Piece& p, In* scratch, F&& f, bool whole = false, bool ask = true,
           const char* const* held = nullptr) {
@@ -425,6 +435,11 @@ void read(const Layout& L, const Region& g, const Piece& p, In* scratch, F&& f, 
                     else if (L.zeros) o[q] = In{};
             }
         }
+        if constexpr (std::is_invocable_v<F&, uint64_t, uint64_t, uint64_t, uint64_t, const In*>)  // (its rows in one call)
+            if (!L.folded()) {
+                f(a0, a1, p.r0, p.r1, t);
+                continue;
+            }
         for (uint64_t i = a0; i < a1; ++i) {
             const uint64_t e = L.folded() ? std::min(p.r1, i) : p.r1;
             if (p.r0 < e) f(i, p.r0, e, t + (i - a0) * w, true);
