@@ -19,15 +19,13 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 JOBS = int(os.environ.get("CMAKE_BUILD_PARALLEL_LEVEL", "4"))
-# Seconds of the slow units (src/math, 30 December 2026), to spread them and start them first. Only the
+# Seconds of the slow units (31 December 2026), to spread them and start them first. Only the
 # balance depends on it: a unit that is not here counts as OTHER, and every run prints the real times.
 OTHER = 15
 SECONDS = {
-    "ElementwiseMath": 253, "ZipCompare": 211, "ScalarOps": 199,
-    "ValuesInt": 198, "ZipExtremum": 191, "ElementwisePredicates": 188, "Select": 153,
-    "ZipArithmetic": 149, "ElementwiseTranscendental": 147, "ElementwiseParams": 135, "ZipBitwise": 135,
-    "CpuMatvecPacked": 135, "ValuesUInt": 131, "Scans": 128, "ZipShiftPower": 103, "ValuesComplex": 101,
-    "ZipDivision": 100, "Reductions": 70,
+    "ValuesInt": 170, "CpuMatvecPacked": 135, "ValuesUInt": 111, "Scans": 128, "ValuesComplex": 85, "StreamWalksInt": 84,
+    "Gather": 83, "ValuesReal": 80, "Reductions": 70, "matrix_indexing": 69, "StreamWalksUInt": 59, "StreamWalksReal": 40,
+    "StreamWalksComplex": 35, "ScalarOps": 32, "ElementwiseMath": 30, "ZipCompare": 24,
     **{f"Reduce{t}{bits}": 75 for t, sizes in (("Int", (8, 16, 32, 64)), ("UInt", (8, 16, 32, 64)), ("Float", (32, 64)),
                                                ("Complex", (64, 128))) for bits in sizes},
 }

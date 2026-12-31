@@ -409,16 +409,29 @@ public:
         if (layout_.folded()) mirror_run(mirror_kind_, &v, 1);
         return v;
     }
-    // (Each run measured as it is handed over, under a MeasuredReads scope.)
+    // (Each run measured as it is handed over, under a MeasuredReads scope.) An f that also takes (i0, i1, j0, j1, run)
+    // has rows that lie side by side in one call.
     template <typename F>
     void piece(const access::Region& g, const access::Piece& p, F&& f, C* tile = nullptr) const {
         auto measured = [&](uint64_t i, uint64_t a, uint64_t b, const C* x) {
             measure(x, b - a);
             f(i, a, b, x);
         };
-        using G = decltype(measured);
-        block_fn_(*this, g, p, {&measured, [](void* c, uint64_t i, uint64_t a, uint64_t b, const C* x) {
-                                    (*static_cast<G*>(c))(i, a, b, x);
+        auto rows = [&](uint64_t i0, uint64_t i1, uint64_t a, uint64_t b, const C* x) {
+            const uint64_t w = b - a;
+            if constexpr (std::is_invocable_v<F&, uint64_t, uint64_t, uint64_t, uint64_t, const C*>) {
+                measure(x, (i1 - i0) * w);
+                f(i0, i1, a, b, x);
+            } else {
+                for (uint64_t i = i0; i < i1; ++i) measured(i, a, b, x + (i - i0) * w);
+            }
+        };
+        std::pair<decltype(measured)*, decltype(rows)*> both{&measured, &rows};
+        using Both = decltype(both);
+        block_fn_(*this, g, p, {&both, [](void* c, uint64_t i, uint64_t a, uint64_t b, const C* x) {
+                                    (*static_cast<Both*>(c)->first)(i, a, b, x);
+                                }, [](void* c, uint64_t i0, uint64_t i1, uint64_t a, uint64_t b, const C* x) {
+                                    (*static_cast<Both*>(c)->second)(i0, i1, a, b, x);
                                 }, tile});
     }
 
@@ -550,6 +563,7 @@ private:
     struct RowSink {
         void* ctx;
         void (*call)(void*, uint64_t, uint64_t, uint64_t, const C*);
+        void (*rows)(void*, uint64_t, uint64_t, uint64_t, uint64_t, const C*);  // (rows [i0, i1), side by side)
         // The caller's block for the region's values ((i, j) at tile[(i - i0) (j1 - j0) + j - j0]),
         // where a piece may put them before the call (block(); a map's in-memory result).
         C* tile = nullptr;
@@ -756,7 +770,7 @@ private:
         const Structure kind = kind_of(m);
         In* const scratch = into ? reinterpret_cast<In*>(sink.tile) : tile.get();
         const io::HeldTiles::Taken held = r.held_tiles_ ? r.held_tiles_->take(r.layout_, g, p) : io::HeldTiles::Taken{};
-        access::read<In>(r.layout_, g, p, scratch, [&](uint64_t i, uint64_t j0, uint64_t j1, const In* run, bool mirrored) {
+        const auto row = [&](uint64_t i, uint64_t j0, uint64_t j1, const In* run, bool mirrored) {
             const uint64_t len = j1 - j0;
             if constexpr (std::is_same_v<Src, TriangularMatrix<In>>) {
                 const C zero = rule_value_as<C>({});
@@ -783,7 +797,16 @@ private:
                 else patch_hermitian<C>(m, r.a_, d, 1, 1);
             }
             sink.call(sink.ctx, i, j0, j1, buf.get());
-        }, into, true, held.held ? held.runs() : nullptr);
+        };
+        const auto rows = [&](uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, const In* run) {
+            if (plain && kind == Structure::DENSE) return sink.rows(sink.ctx, i0, i1, j0, j1, reinterpret_cast<const C*>(run));
+            for (uint64_t i = i0; i < i1; ++i) row(i, j0, j1, run + (i - i0) * (j1 - j0), true);
+        };
+        struct Runs : decltype(row), decltype(rows) {
+            using decltype(row)::operator();
+            using decltype(rows)::operator();
+        };
+        access::read<In>(r.layout_, g, p, scratch, Runs{row, rows}, into, true, held.held ? held.runs() : nullptr);
     }
 
     // Mirror piece p of a transposed dense bit storage (the only piece its plan has): stored row r

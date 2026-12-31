@@ -276,7 +276,7 @@ class picks the style, in one shared place, so a shortcut for a class reaches ev
 | Style | What the step does | Today |
 |---|---|---|
 | No read | the answer comes from the class, a recipe or a kept value | in pieces (`zero_result`, the derived cache, the order layer's charts); not a declared style |
-| Once through | each operand front to back, one time | one general loop (`StreamFamily.hpp`) runs scan, reduce and zip; map still has its own and moves onto it |
+| Once through | each operand front to back, one time | one general loop (`StreamFamily.hpp`; zip's and map's walk in `StreamWalks.hpp`) runs scan, reduce, zip and map |
 | Tiles | blocks of two operands make a block of the result | exists for dense products (`TiledGemm`, `PanelProduct`); bit products read whole operands |
 | Slabs that rewrite | thick chunks that read back and change what was written | the algorithms exist (`SlabLu`) with writers of their own; the sink can read back (`read_back`) but not rewrite |
 | Sweeps | the whole operand many times, small state in memory | exists (the Krylov solvers); the number of sweeps is not known before the call |
@@ -890,7 +890,8 @@ chapter); the chapters name each file again where it plugs in.
 | `Extremum.hpp`, `PowerValues.hpp` | per-element max / min and power, shared by families |
 | `ReduceFamily.hpp`, `ReduceAccumulators.hpp` | the reduce family's accumulators and their entry |
 | `ReduceKernels.hpp`, `ReduceWhole.hpp`, `ReduceLines.hpp`; `ReduceInt8.cpp`, `ReduceInt16.cpp`, `ReduceInt32.cpp`, `ReduceInt64.cpp`, `ReduceUInt8.cpp`, `ReduceUInt16.cpp`, `ReduceUInt32.cpp`, `ReduceUInt64.cpp`, `ReduceFloat32.cpp`, `ReduceFloat64.cpp`, `ReduceComplex64.cpp`, `ReduceComplex128.cpp` | the reduce family's kernels of one compute type, declared for the entries, defined (one value a matrix, one a line) and compiled a unit per type |
-| `StreamFamily.hpp` | the once-through loop (running sums and products, the reduce family's walks, the zip family's; map moves onto it) |
+| `StreamFamily.hpp` | the once-through loop (running sums and products, the reduce family's walks, the zip and map families') |
+| `StreamWalks.hpp`; `StreamWalksInt.cpp`, `StreamWalksUInt.cpp`, `StreamWalksReal.cpp`, `StreamWalksComplex.cpp` | the zip and map families' walk, compiled here alone, once per pair of types; every operation calls it with its functor's span loops |
 | `Scans.hpp` / `Scans.cpp` | cumsum, cumprod and their nan forms |
 | `ExactSum.hpp` | exact sums (the order layer's domains) |
 | `DerivedCache.hpp`, `DerivedAlgebra.hpp` | the derived-value cache and deriving one view's value from another's |
@@ -1061,7 +1062,7 @@ date.
 - `src/math/VectorProducts.cpp`
 - `src/matrix/BlockMatrix.cpp`
 
-**`dtype.dispatch`**: runtime dtype and class to a C++ type (core/DTypeDispatch, core/ClassQuestions); 44 files outside its own.
+**`dtype.dispatch`**: runtime dtype and class to a C++ type (core/DTypeDispatch, core/ClassQuestions); 45 files outside its own.
 
 - `include/pycauset/math/DerivedAlgebra.hpp`
 - `include/pycauset/math/ScalarOps.hpp`
@@ -1102,6 +1103,7 @@ date.
 - `src/math/ScalarOps.cpp`
 - `src/math/Scans.cpp`
 - `src/math/StreamFamily.hpp`
+- `src/math/StreamWalks.hpp`
 - `src/math/StructureChecks.cpp`
 - `src/math/Values.hpp`
 - `src/math/VectorOps.cpp`
@@ -1124,7 +1126,7 @@ date.
 - `src/math/StructureChecks.cpp`
 - `src/math/VectorProducts.cpp`
 
-**`bits.words`**: bits as 64-bit words: packed, unpacked, counted (math/RawRows, compute/cpu/Popcount); 14 files outside its own.
+**`bits.words`**: bits as 64-bit words: packed, unpacked, counted (math/RawRows, compute/cpu/Popcount); 15 files outside its own.
 
 - `include/pycauset/core/BitWords.hpp`
 - `src/bindings/bind_matrix.cpp`
@@ -1133,6 +1135,7 @@ date.
 - `src/math/Conversions.cpp`
 - `src/math/Gather.cpp`
 - `src/math/StreamFamily.hpp`
+- `src/math/StreamWalks.hpp`
 - `src/math/Values.hpp`
 - `src/math/VectorProducts.cpp`
 - `src/math/ZipEntry.hpp`
@@ -1210,7 +1213,7 @@ date.
 - `src/math/StructureChecks.cpp`
 - `src/matrix/BlockMatrix.cpp`
 
-**`read.values`**: the value reader and typed row readers (math/Values, math/ViewRead); 18 files outside its own.
+**`read.values`**: the value reader and typed row readers (math/Values, math/ViewRead); 19 files outside its own.
 
 - `src/compute/cpu/CpuIterative.cpp`
 - `src/compute/cpu/CpuMatvecHalf.cpp`
@@ -1228,10 +1231,11 @@ date.
 - `src/math/MatVec.cpp`
 - `src/math/Reductions.cpp`
 - `src/math/StreamFamily.hpp`
+- `src/math/StreamWalks.hpp`
 - `src/math/StructureChecks.cpp`
 - `src/math/VectorOps.cpp`
 
-**`read.access`**: the access planner: where a logical element is stored (math/Access); 26 files outside its own.
+**`read.access`**: the access planner: where a logical element is stored (math/Access); 27 files outside its own.
 
 - `include/pycauset/core/Stored.hpp`
 - `include/pycauset/core/StoredRows.hpp`
@@ -1256,6 +1260,7 @@ date.
 - `src/math/MatVec.cpp`
 - `src/math/Reductions.cpp`
 - `src/math/StreamFamily.hpp`
+- `src/math/StreamWalks.hpp`
 - `src/math/Values.hpp`
 - `src/math/ViewReadKernels.hpp`
 - `src/order/StoredBits.cpp`
@@ -1312,7 +1317,7 @@ date.
 - `src/order/RelationMatrix.cpp`
 - `src/order/families/Products.cpp`
 
-**`plan.sizes`**: pass, panel or band sizes taken from the plan (working memory, a step's claim); 11 files outside its own.
+**`plan.sizes`**: pass, panel or band sizes taken from the plan (working memory, a step's claim); 12 files outside its own.
 
 - `include/pycauset/core/Stored.hpp`
 - `include/pycauset/math/Access.hpp`
@@ -1323,6 +1328,7 @@ date.
 - `src/math/LinearAlgebra.cpp`
 - `src/math/Reductions.cpp`
 - `src/math/StreamFamily.hpp`
+- `src/math/StreamWalks.hpp`
 - `src/math/StructureChecks.cpp`
 - `src/order/families/Products.cpp`
 
@@ -1340,7 +1346,7 @@ date.
 - `src/math/Values.hpp`
 - `src/order/RelationMatrix.cpp`
 
-**`write.sink`**: results written through the one sink (core/Stored, core/RangeWriter); 26 files outside its own.
+**`write.sink`**: results written through the one sink (core/Stored, core/RangeWriter); 27 files outside its own.
 
 - `src/bindings/bind_diagnostics.cpp`
 - `src/bindings/bind_matrix.cpp`
@@ -1361,6 +1367,7 @@ date.
 - `src/math/Kron.cpp`
 - `src/math/LinearAlgebra.cpp`
 - `src/math/StreamFamily.hpp`
+- `src/math/StreamWalks.hpp`
 - `src/math/VectorOps.cpp`
 - `src/matrix/DenseBitMatrix.cpp`
 - `src/matrix/TriangularBitMatrix.cpp`
@@ -1414,9 +1421,9 @@ date.
 - `src/math/Decompositions.cpp`
 - `src/math/Determinant.cpp`
 - `src/math/Reductions.cpp`
-- `src/math/StreamFamily.hpp`
+- `src/math/StreamWalks.hpp`
 
-**`run.scratch`**: per-tile scratch from the buffer pool (core/BufferPool); 30 files outside its own.
+**`run.scratch`**: per-tile scratch from the buffer pool (core/BufferPool); 31 files outside its own.
 
 - `include/pycauset/core/StoredRows.hpp`
 - `include/pycauset/math/RawRows.hpp`
@@ -1439,6 +1446,7 @@ date.
 - `src/math/LinearAlgebra.cpp`
 - `src/math/MatVec.cpp`
 - `src/math/StreamFamily.hpp`
+- `src/math/StreamWalks.hpp`
 - `src/math/StructureChecks.cpp`
 - `src/math/Values.hpp`
 - `src/math/ViewReadKernels.hpp`
@@ -1449,7 +1457,7 @@ date.
 - `src/order/families/Paths.cpp`
 - `src/order/families/Products.cpp`
 
-**`run.long`**: Ctrl-C and progress inside a routine (core/LongRun); 24 files outside its own.
+**`run.long`**: Ctrl-C and progress inside a routine (core/LongRun); 25 files outside its own.
 
 - `include/pycauset/compute/cpu/WorkEstimate.hpp`
 - `include/pycauset/core/ParallelUtils.hpp`
@@ -1470,13 +1478,14 @@ date.
 - `src/core/ParallelUtils.cpp`
 - `src/core/WriteBehind.cpp`
 - `src/math/StreamFamily.hpp`
+- `src/math/StreamWalks.hpp`
 - `src/order/families/Closure.cpp`
 - `src/order/families/Counts.cpp`
 - `src/order/families/Intervals.cpp`
 - `src/order/families/Paths.cpp`
 - `src/order/families/Sweeps.cpp`
 
-**`run.threads`**: the thread pool and its loop helpers (core/ParallelUtils); 41 files outside its own.
+**`run.threads`**: the thread pool and its loop helpers (core/ParallelUtils); 42 files outside its own.
 
 - `include/pycauset/core/Stored.hpp`
 - `src/bindings/bind_matrix.cpp`
@@ -1505,6 +1514,7 @@ date.
 - `src/math/MatVec.cpp`
 - `src/math/Reductions.cpp`
 - `src/math/StreamFamily.hpp`
+- `src/math/StreamWalks.hpp`
 - `src/math/StructureChecks.cpp`
 - `src/math/VectorProducts.cpp`
 - `src/math/ViewReadKernels.hpp`

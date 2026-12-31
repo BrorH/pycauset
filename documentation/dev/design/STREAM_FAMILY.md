@@ -73,6 +73,18 @@ A step without a running value (`stream::elements`) gives one result for one val
 `stream::Each` makes such a step of a functor, for one operand as for three. A functor's result may be of another type than
 the one it computes in (`|z|`), and a double one is rounded to half precision once (`to_halves`).
 
+The walk itself (`elements_of`) never sees the functor's type. `elements` hands it an `AnyStep`: the step's address and a
+pointer to each of its functions, called once a span (a row, a block, a piece), never once a value; rows of a tile that lie at
+equal distances (a turned operand's) go in one call (`rows`), whichever operation asks. The step lives on the caller's stack
+for the call and the walk returns after its last part, so nothing keeps the address. The walk is `StreamWalks.hpp`, included
+only by `StreamWalks*.cpp`, for the pairs of types listed there: a functor compiles its span loops and nothing else, and a
+pair that is missing does not link (`PYCAUSET_HIDDEN`). A new compute type adds its lines there; a new functor adds none.
+
+The walks of a running value keep the step as a template argument: the scans (`run`) and the reductions (`row_totals`,
+`column_totals`, `total`). Their states are types of their own (a lane, a pair of sums, a place) that the walk holds in arrays, begins and
+merges itself, so a form behind pointers needs another shape than `AnyStep`; it is not built. The reductions are compiled one
+compute type a unit (`Reduce*.cpp`), the scans in `Scans.cpp`.
+
 The step raises its own errors, so the operation's name is a field of the step. The call's plan and the trace
 name are made by the operation's entry (`Scans.cpp`).
 
