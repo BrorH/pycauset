@@ -1,21 +1,21 @@
 #pragma once
 // The storage a call writes its result into (documentation/dev/design/MEMORY_PLAN.md §3.6): the
-// operand of an in-place operator (`A += x`) or an `out=`. One rule for every operation, at the
-// two points where the element-wise families create their result (zip::run, map::made): an
-// operation does not know whether it has a destination.
+// operand of an in-place operator (`A += x`) or an `out=`. One rule for every operation, asked where
+// a call declares its result (core::Stores::result, MemoryPlan.hpp), before its plan: an operation
+// does not know whether it has a destination, and its plan does not count new storage for one.
 //
 // A fresh destination (save's payload section, save_npy's: storage nothing holds values in yet,
 // zeros, that no operand reads) is taken at one more point, the one where every new storage is
 // made (PersistentObject::initialize_storage): the first new storage of exactly its class, dtype,
 // shape and bytes created on the thread outside an Aside is the destination's storage. So a
 // routine computing a result that ends in a file writes it there once, whichever routine it is
-// and whether or not it asks take() (catalog 853: the causal bits of a saved causal set were
+// and whether or not it declares its result to its plan (catalog 853: the causal bits of a saved causal set were
 // built into a temporary file and then copied into the save: 2x the file written). A routine
 // that makes a scratch of the result's exact class and shape before its result takes the
 // destination with the scratch: the save sees another storage come back and writes the result
 // as it writes any storage (correct, the old cost; tests/engine/test_written_once.py finds it).
 //
-// While a Destination lives on a thread, the first result a family creates there of exactly the
+// While a Destination lives on a thread, the first result declared there of exactly the
 // destination's class, dtype, shape (and stored diagonal) is a new object over the destination's
 // storage, so the family writes the values straight into it: no new storage, no copy. The
 // destination must be its storage's only holder (a copy-on-write sharer keeps its values), in its
@@ -31,6 +31,7 @@
 #include <span>
 
 #include "pycauset/core/Doors.hpp"
+#include "pycauset/core/MemoryPlan.hpp"  // Shape, How
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/vector/VectorBase.hpp"
 
@@ -50,11 +51,10 @@ public:
     Destination(const Destination&) = delete;
     Destination& operator=(const Destination&) = delete;
 
-    // A family's result over the destination's storage, or null (no destination on this thread,
-    // already taken, or not this result).
-    PYCAUSET_DOOR(destination) static std::unique_ptr<MatrixBase> take(uint64_t rows, uint64_t cols, DataType dtype, Structure structure,
-                                            bool has_diagonal, bool written_whole,
-                                            std::span<const MatrixBase* const> operands);
+    // Takes the destination for a result of `shape`, written as `how` says while `operands` are read: its storage,
+    // or null (no destination on this thread, taken already, or not this result). result() is then the matrix over it.
+    PYCAUSET_DOOR(destination) static MemoryMapper* claim(const Shape& shape, How how, std::span<const MatrixBase* const> operands);
+    PYCAUSET_DOOR(destination) static std::unique_ptr<MatrixBase> result();
 
     // A new storage of `bytes` for a (structure, dtype, rows x cols) object: the fresh
     // destination's storage when one lives on this thread, untaken and not set aside, of exactly
@@ -63,7 +63,7 @@ public:
                                                           uint64_t cols, uint64_t bytes);
 
     // The thread's destination set aside while this lives: nothing inside takes it (a lazy
-    // result computed inside a call, a product's operand copies), except through take(), for
+    // result computed inside a call, a product's operand copies), except through its take(), for
     // a call whose result reads its operands whole (a product: none may be the destination's
     // storage). Restored on destruction, taken if take() took it.
     class PYCAUSET_DOOR(destination) Aside {

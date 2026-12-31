@@ -17,16 +17,16 @@ using Op = AxisReduction;
 namespace {
 
 template <typename C, bool kNan>
-std::unique_ptr<VectorBase> extreme_lines(const MatrixBase& m, bool by_rows, bool high) {
+std::unique_ptr<VectorBase> extreme_lines(const MatrixBase& m, bool by_rows, bool high, const LinesOut& to) {
     const auto acc = lines_of<C, ExtremesOf<C, kNan>>(m, by_rows);
-    return vector_of<C>(acc.size(), [&](uint64_t q) { return acc[q].line(high); });
+    return vector_in<C>(to, acc.size(), [&](uint64_t q) { return acc[q].line(high); });
 }
 
 template <typename C>
-std::unique_ptr<VectorBase> ptp_lines(const MatrixBase& m, bool by_rows) {
+std::unique_ptr<VectorBase> ptp_lines(const MatrixBase& m, bool by_rows, const LinesOut& to) {
     using R = rules::Rules<C>;
     const auto acc = lines_of<C, ExtremesOf<C>>(m, by_rows);
-    return vector_of<C>(acc.size(), [&](uint64_t q) -> C {
+    return vector_in<C>(to, acc.size(), [&](uint64_t q) -> C {
         if constexpr (R::is_float) {
             return acc[q].line(true) - acc[q].line(false);
         } else {  // exact, within the dtype
@@ -40,32 +40,33 @@ std::unique_ptr<VectorBase> ptp_lines(const MatrixBase& m, bool by_rows) {
 }
 
 template <typename C, bool kMax>
-std::unique_ptr<VectorBase> arg_lines(const MatrixBase& m, bool by_rows) {
+std::unique_ptr<VectorBase> arg_lines(const MatrixBase& m, bool by_rows, const LinesOut& to) {
     const auto acc = lines_of<C, ArgOf<C, kMax>>(m, by_rows);
-    return vector_of<int64_t>(acc.size(), [&](uint64_t q) { return static_cast<int64_t>(acc[q].pos); });
+    return vector_in<int64_t>(to, acc.size(), [&](uint64_t q) { return static_cast<int64_t>(acc[q].pos); });
 }
 
 template <typename C>
-std::unique_ptr<VectorBase> order_lines(const MatrixBase& m, AxisReduction op, bool by_rows) {
-    if (op == Op::Max || op == Op::Min) return extreme_lines<C, false>(m, by_rows, op == Op::Max);
-    if (op == Op::NanMax || op == Op::NanMin) return extreme_lines<C, true>(m, by_rows, op == Op::NanMax);
-    if (op == Op::Ptp) return ptp_lines<C>(m, by_rows);
+std::unique_ptr<VectorBase> order_lines(const MatrixBase& m, const LinesOut& to, bool by_rows) {
+    const Op op = to.op;
+    if (op == Op::Max || op == Op::Min) return extreme_lines<C, false>(m, by_rows, op == Op::Max, to);
+    if (op == Op::NanMax || op == Op::NanMin) return extreme_lines<C, true>(m, by_rows, op == Op::NanMax, to);
+    if (op == Op::Ptp) return ptp_lines<C>(m, by_rows, to);
     if (op == Op::Any || op == Op::All) {
         Seen<C> init;
         init.zero = op == Op::All;
         const auto acc = lines_of<C, Seen<C>>(m, by_rows, Fixed<Seen<C>>{init});
-        return vector_of<bool>(acc.size(), [&](uint64_t q) { return acc[q].hit != init.zero; });
+        return vector_in<bool>(to, acc.size(), [&](uint64_t q) { return acc[q].hit != init.zero; });
     }
-    if (op == Op::ArgMax) return arg_lines<C, true>(m, by_rows);
-    if (op == Op::ArgMin) return arg_lines<C, false>(m, by_rows);
+    if (op == Op::ArgMax) return arg_lines<C, true>(m, by_rows, to);
+    if (op == Op::ArgMin) return arg_lines<C, false>(m, by_rows, to);
     throw std::logic_error(std::string("reduce_axis: not an order reduction: ") + axis_reduction_name(op));
 }
 
 }  // namespace
 
-std::unique_ptr<VectorBase> reduce_axis_order(const MatrixBase& m, AxisReduction op, bool by_rows) {
+std::unique_ptr<VectorBase> reduce_axis_order(const MatrixBase& m, const LinesOut& to, bool by_rows) {
     std::unique_ptr<VectorBase> out;
-    with_reduce_compute(m, value_kind(m), [&](auto c) { out = order_lines<decltype(c)>(m, op, by_rows); });
+    with_reduce_compute(m, value_kind(m), [&](auto c) { out = order_lines<decltype(c)>(m, to, by_rows); });
     return out;
 }
 

@@ -1,9 +1,8 @@
-// The plan every family entry makes (E4 site 31; MEMORY_PLAN.md §3.2), one
-// line at each: the element-wise families (zip::run, map::made), scan, reduce, gather, save. Built from
-// what the entry already has: its operands' storages and the result's class. The operands become
-// the plan's records (core::Plan::of: Resident or Streamed, once a call), the result is claimed
-// beside them while it fits (placed in RAM by the claim; past it the room places it), and nothing
-// below the entry asks the budget again about them.
+// The plan every family entry makes (E4 site 31; MEMORY_PLAN.md §3.2): the element-wise families (zip::run,
+// map::made), scan, reduce, gather, save. Built from what the entry already has: its operands' storages and the
+// storages it makes, each declared once (EntryCost, core::Stores) and made by the plan (core::Plan::make). The
+// operands become the plan's records (core::Plan::of: Resident or Streamed, once a call), the result is claimed
+// beside them while it fits (placed in RAM by the claim), and nothing below the entry asks the budget again about them.
 #pragma once
 
 #include <cstdint>
@@ -36,12 +35,34 @@ enum class Work { needed, wanted };
 // 32nd of it, at most 64 MB each; nothing of one in memory. An entry's `work`.
 uint64_t band_walk_bytes(const MatrixBase& a);
 
-// The plan of a call reading `in` (a pending operand by the storages it is made from) into a new
+// What a call on the once-through loop declares: the matrices it reads (a pending operand by the storages it is made
+// from), the storages it makes (core::Stores: result, temp) and its working memory (as below).
+//
+//     EntryCost cost(in, stream::walk_bytes(a), Work::wanted);
+//     const auto id = cost.result({rows, cols, dtype, structure, has_diagonal}, core::How::Once, in);
+//     core::Plan plan = entry_plan(cost);
+//     auto out = plan.make(id);
+//
+// The trivial plan (no state) when nothing it reads, writes or holds is past budget::kSmallBytes: every answer is
+// RAM / Resident then by the same rule, and a small call reads no figure (an element-wise op of 4 x 4 matrices is a
+// few microseconds).
+struct EntryCost : core::Stores {
+    explicit EntryCost(std::span<const MatrixBase* const> reads, uint64_t held = 0, Work how = Work::needed)
+        : in(reads), work(held), need(how) {}
+    std::span<const MatrixBase* const> in;
+    uint64_t work;
+    Work need;
+};
+core::Plan entry_plan(const EntryCost& cost);
+
+// A call's result that is all zeros, whatever it reads.
+std::unique_ptr<MatrixBase> zeros(const core::Shape& shape);
+
+// The plan of a routine that makes its own storage still (gather, save, the products' and factorizations' entries
+// until they declare it: MEMORY_PLAN.md §10): a call reading `in` into a new
 // result of `result` bytes: past the memory a file in the backing directory, checked against its
 // disk before it is made, unless `result_file` is false (save's payload, written into the saved
-// file). The trivial plan (no state) when nothing it touches is past
-// budget::kSmallBytes: every answer is RAM / Resident then by the same rule, and a small call
-// reads no figure (an element-wise op of 4 x 4 matrices is a few microseconds). `work`: the
+// file). `work`: the
 // working memory the call holds beside its result (an operand copied whole into the heap),
 // claimed for the call (refused past the room, before anything is made), or
 // as far as the room goes (`Work::wanted`: a call that runs whatever is free).

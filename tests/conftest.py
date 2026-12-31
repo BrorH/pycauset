@@ -78,6 +78,9 @@ def _derived_cache_per_suite(request):
 # needs a plan. PYCAUSET_IO_CHECK=0 turns it off (a local run measuring speed).
 IO_CHECK = os.environ.get("PYCAUSET_IO_CHECK", "1") != "0"
 pc._native._io_ledger_set_checking(IO_CHECK)
+# With it, new storage that a call says it writes whole (core::How::Once) comes filled with a pattern instead of
+# whatever the memory held, so a value or a padding byte it left out shows in every suite, the atlas included.
+pc._native._fill_new_storage(IO_CHECK)
 
 
 # Breaches the suites still cause, by kind (tests/atlas/io_column.py, KNOWN): this list may only shrink.

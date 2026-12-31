@@ -1,5 +1,6 @@
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/DtypeRules.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/VectorOps.hpp"
 
 #include <complex>
@@ -104,11 +105,10 @@ std::unique_ptr<VectorBase> linear_of(const VectorBase& seed, uint64_t n, bool d
     using R = rules::Rules<C>;
     const auto ab = vector_values<C>(seed);
     const C a = ab[0], d = difference ? R::sub(ab[1], ab[0]) : ab[1];
-    std::unique_ptr<DenseVector<C>> out;
-    {
-        UninitializedStorage u;  // every element is written below
-        out = std::make_unique<DenseVector<C>>(n, std::string());
-    }
+    EntryCost cost({});
+    const core::StoreId id = cost.result(core::Shape::vector(n, MatrixTraits<C>::data_type), core::How::Once, {});
+    core::Plan plan = entry_plan(cost);
+    auto out = plan.make_vector(id);
     io::write_rows<C>(*out, 1, [&](uint64_t i0, uint64_t i1, C* p) {
         for (uint64_t i = i0; i < i1; ++i) p[i - i0] = R::add(a, R::mul(static_cast<C>(i), d));
     });
@@ -144,8 +144,14 @@ std::unique_ptr<VectorBase> diagonal_of(const MatrixBase& a, int64_t offset) {
         using R = rules::Rules<T>;
         using W = std::conditional_t<R::is_bool, uint8_t, std::conditional_t<rules::float_part_bits(MatrixTraits<T>::data_type) != 16, T,
                                      std::conditional_t<R::is_complex, std::complex<float>, float>>>;
-        auto wide = std::make_unique<DenseMatrix<W>>(1, n, std::string());
-        if (n) read_diagonal(a, offset, wide->data(PYCAUSET_RAW));
+        const MatrixBase* const in[] = {&a};
+        EntryCost cost(in);
+        const core::Shape shape{1, n, MatrixTraits<W>::data_type};
+        const core::StoreId id = std::is_same_v<T, W> ? cost.result(shape, core::How::Once, {})
+                                                      : cost.temp("the diagonal read", shape, core::How::Once);
+        core::Plan plan = entry_plan(cost);
+        auto wide = plan.make(id);
+        if (n) read_diagonal(a, offset, cls::expect<DenseMatrix<W>>(*wide).data(PYCAUSET_RAW));
         if constexpr (std::is_same_v<T, W>) row = std::move(wide);
         else if constexpr (R::is_bool) row = compare(*wide, *one_element<W>(0), CompareOp::Ne);
         else row = convert(*wide, dt);

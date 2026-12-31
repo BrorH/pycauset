@@ -1,8 +1,10 @@
-// The storage a call writes its result into (include/pycauset/core/Destination.hpp).
+// The storage a call writes its result into (include/pycauset/core/Destination.hpp), and the storages a call
+// declares (core::Stores, MemoryPlan.hpp): a result asks the destination first.
 #include "pycauset/core/Destination.hpp"
 
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
+#include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/matrix/BlockMatrix.hpp"
 
 #include <algorithm>
@@ -25,7 +27,7 @@ bool writable_in_place(const MatrixBase& m) {
            cls::bit_view(m) == nullptr &&
            s != Structure::IDENTITY && s != Structure::BLOCK && m.write_policy() != PersistentObject::WritePolicy::ReadOnly;
 }
-// The destination is of the result's class, dtype and shape (take and take_new_storage).
+// The destination is of the result's class, dtype and shape (claim and take_new_storage).
 bool same_tag(const MatrixBase& d, uint64_t rows, uint64_t cols, DataType dtype, Structure structure) {
     return d.rows() == rows && d.cols() == cols && d.get_data_type() == dtype && d.get_structure() == structure;
 }
@@ -61,11 +63,11 @@ bool Destination::open() { return g_open > 0; }
 
 std::shared_ptr<MemoryMapper> Destination::taken() const { return g_taken ? view_->shared_mapper() : nullptr; }
 
-std::unique_ptr<MatrixBase> Destination::take(uint64_t rows, uint64_t cols, DataType dtype, Structure structure,
-                                              bool has_diagonal, bool written_whole,
-                                              std::span<const MatrixBase* const> operands) {
+MemoryMapper* Destination::claim(const Shape& shape, How how, std::span<const MatrixBase* const> operands) {
+    const auto [rows, cols, dtype, structure, has_diagonal] = shape;
     MatrixBase* d = g_dest;
-    if (!d || g_taken || !written_whole || !same_tag(*d, rows, cols, dtype, structure)) return nullptr;
+    // (Values placed among zeros go into a fresh destination, which is zeros, not over the values of another.)
+    if (!d || g_taken || (how != How::Once && !g_fresh) || !same_tag(*d, rows, cols, dtype, structure)) return nullptr;
     if (structure == Structure::TRIANGULAR && cls::stored_diagonal(*d) != has_diagonal) return nullptr;
     const auto storage = d->shared_mapper();
     // A destination over a file shared across a fork: a new storage, never the file the other
@@ -83,10 +85,10 @@ std::unique_ptr<MatrixBase> Destination::take(uint64_t rows, uint64_t cols, Data
     // Word for word: every operand bits in the result's own layout (no broadcast operand, none of
     // another dtype: M ^= True and C != X of a float triangle X took the other routes and gave
     // wrong bits, slot 13).
-    const bool word_for_word = std::all_of(operands.begin(), operands.end(), [&](const MatrixBase* m) {
+    const bool word_for_word = std::all_of(operands.begin(), operands.end(), [&, &shape = shape](const MatrixBase* m) {
         return m->get_data_type() == DataType::BIT && !m->is_transposed() && !m->is_subview() && !cls::bit_view(*m) &&
-               m->get_structure() == structure && m->rows() == rows && m->cols() == cols &&
-               (structure != Structure::TRIANGULAR || cls::stored_diagonal(*m) == has_diagonal);
+               same_tag(*m, shape.rows, shape.cols, shape.dtype, shape.structure) &&
+               (shape.structure != Structure::TRIANGULAR || cls::stored_diagonal(*m) == shape.has_diagonal);
     });
     bool read_here = false;  // an operand reads the storage the result is written over (A += x)
     for (const MatrixBase* m : operands) {
@@ -105,7 +107,12 @@ std::unique_ptr<MatrixBase> Destination::take(uint64_t rows, uint64_t cols, Data
     // symmetric file: 13.9 GB written for 8.5).
     if (read_here) storage->end_fresh();
     g_taken = true;
-    auto out = d->view_clone();  // its storage, holding the plain values once written
+    return storage.get();
+}
+
+std::unique_ptr<MatrixBase> Destination::result() {
+    if (!g_dest || !g_taken) throw std::logic_error("Destination: a result over a destination no result took");
+    auto out = g_dest->view_clone();  // its storage, holding the plain values once written
     out->set_scalar(1.0);
     out->set_conjugated(false);
     return out;
@@ -143,12 +150,64 @@ std::unique_ptr<MatrixBase> Destination::Aside::take(uint64_t rows, uint64_t col
     g_dest = held_;
     g_taken = false;
     g_fresh = held_fresh_;
-    auto out = Destination::take(rows, cols, dtype, structure, has_diagonal, written_whole, {});
+    std::unique_ptr<MatrixBase> out;
+    if (claim({rows, cols, dtype, structure, has_diagonal}, written_whole ? How::Once : How::Placed, {})) out = result();
     held_taken_ = g_taken;
     g_dest = inner;
     g_taken = inner_taken;
     g_fresh = inner_fresh;
     return out;
+}
+
+StoreId Stores::add(const Shape& shape, How how, Store kind, const char* name) {
+    if (n_ == kMost) throw std::logic_error("core::Stores: more storages declared than a cost holds");
+    at_[n_] = {shape, ObjectFactory::storage_bytes(shape), name, kind, how, false, false, false, -1};
+    return {n_++};
+}
+
+StoreId Stores::result(const Shape& shape, How how, std::span<const MatrixBase* const> reads) {
+    const StoreId id = add(shape, how, Store::Result, "result");
+    if (Destination::open())
+        if (const MemoryMapper* into = Destination::claim(shape, how, reads)) {
+            at_[id.at].into = true, at_[id.at].into_ram = into->is_heap();
+            return id;
+        }
+    result_bytes += at_[id.at].bytes;
+    return id;
+}
+
+StoreId Stores::temp(const char* name, const Shape& shape, How how) { return add(shape, how, Store::Temp, name); }
+
+[[noreturn]] static PYCAUSET_NOINLINE void refuse_making(const char* made) {
+    if (!made) throw std::logic_error("Plan::make: a storage its cost did not declare");
+    throw std::logic_error(std::string("Plan::make: the ") + made + " was made already");
+}
+
+inline Stores::Declared& Stores::take(StoreId id) {
+    if (id.at < 0 || id.at >= n_) refuse_making(nullptr);
+    Declared& d = at_[id.at];
+    if (d.made) refuse_making(d.name);
+    d.made = true;
+    return d;
+}
+
+std::unique_ptr<MatrixBase> Stores::build(StoreId id) {
+    const Declared& d = take(id);
+    if (d.into) return Destination::result();
+    if (!Destination::open()) return ObjectFactory::make(d.shape, d.how);
+    const Destination::Aside not_the_destination;  // (what did not take it at its declaration is not it)
+    return ObjectFactory::make(d.shape, d.how);
+}
+
+std::unique_ptr<VectorBase> Stores::build_vector(StoreId id, DataType as) {
+    const Declared& d = take(id);
+    Shape shape = d.shape;
+    if (as != DataType::UNKNOWN && as != shape.dtype) {
+        shape.dtype = as;
+        if (ObjectFactory::storage_bytes(shape) != d.bytes)
+            throw std::logic_error("Plan::make_vector: another dtype than declared, of another size");
+    }
+    return ObjectFactory::make_vector(shape, d.how);
 }
 
 namespace {

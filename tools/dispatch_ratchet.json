@@ -101,7 +101,7 @@
     "src/compute/cpu/CpuProductPanels.cpp": 2,
     "src/compute/cpu/CpuSolverMatvec.cpp": 4,
     "src/compute/ooc/PanelProduct.cpp": 6,
-    "src/core/Destination.cpp": 7,
+    "src/core/Destination.cpp": 6,
     "src/core/Stored.cpp": 1,
     "src/core/StoredRows.cpp": 1,
     "src/core/StructureResolver.cpp": 9,

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "pycauset/math/DtypeRules.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/DebugTrace.hpp"
@@ -482,7 +483,7 @@ std::unique_ptr<MatrixBase> unary_math(const MatrixBase& a, MathFn f) {
             if (!cplx) {
                 if (f == MathFn::Real) return convert(a, d, Keep::Structure);
                 debug_trace::set_last("map.imag");
-                return ObjectFactory::create_matrix(a.rows(), a.cols(), d, Structure::DENSE, std::string());
+                return zeros({a.rows(), a.cols(), d});
             }
             const DataType c = promotion::compute_dtype_for(d, d, promotion::Compute::Math);
             if (f == MathFn::Real) return map::unary(a, algebra_of(f), c, promotion::resolve_real(d), ComplexPart<false>{}, "map.real");

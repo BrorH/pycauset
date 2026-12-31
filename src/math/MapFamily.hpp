@@ -16,8 +16,6 @@
 #include "Values.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/DebugTrace.hpp"
-#include "pycauset/core/Destination.hpp"
-#include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/matrix/BitClosureMatrix.hpp"
 
@@ -38,16 +36,12 @@ template <typename Step>
 std::unique_ptr<MatrixBase> made(const MatrixBase& a, Structure st, bool has_diagonal, DataType out_dt, const Step& step) {
     const uint64_t rows = a.rows(), n = a.cols();
     const std::array<const MatrixBase*, 1> in{&a};
-    const core::Plan plan = entry_plan(in, result_bytes_of(rows, n, out_dt, st), true, band_walk_bytes(a), Work::wanted);
-    MatrixOptions opts;
-    opts.has_diagonal = st == Structure::TRIANGULAR && has_diagonal;
     const bool zeroed = stream::zeros_beside_diagonal(step, a, st);
-    auto out = core::Destination::take(rows, n, out_dt, st, opts.has_diagonal, !zeroed, in);
-    if (!out) {
-        std::optional<UninitializedStorage> u;  // every stored element is written
-        if (!zeroed) u.emplace();
-        out = ObjectFactory::create_matrix(rows, n, out_dt, st, "", opts);
-    }
+    EntryCost cost(in, band_walk_bytes(a), Work::wanted);
+    const core::StoreId id = cost.result({rows, n, out_dt, st, st == Structure::TRIANGULAR && has_diagonal},
+                                         zeroed ? core::How::Placed : core::How::Once, in);
+    core::Plan plan = entry_plan(cost);
+    auto out = plan.make(id);
     pattern::count_loop(*out, work::Route::map);
     stream::elements(step, in, *out, zeroed);
     return out;

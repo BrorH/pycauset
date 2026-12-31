@@ -4,7 +4,7 @@
 // the reductions along an axis (ReductionsAxis.cpp). Compiled into both units: everything here is
 // in an anonymous namespace (CLAUDE.md: a header compiled into several units).
 
-#include "pycauset/core/ObjectFactory.hpp"  // (vector_of)
+#include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/DerivedAlgebra.hpp"
 #include "pycauset/math/DerivedCache.hpp"
@@ -54,6 +54,15 @@
 
 
 namespace pycauset {
+
+// Where a reduction along an axis puts its line results: the vector its entry declared (line_dtype), made once
+// they are known.
+struct LinesOut {
+    core::Plan& plan;
+    core::StoreId id;
+    AxisReduction op;
+    int axis;
+};
 namespace {
 
 PYCAUSET_SCALAR_INLINE int128 checked_add(int128 a, int128 b) {
@@ -377,29 +386,37 @@ int128 int_span_sum(const T* __restrict p, uint64_t len) {
     return total;
 }
 
+// n line results f(0..n), as the vector the reduction's entry declared.
+template <typename T, typename F>
+std::unique_ptr<VectorBase> vector_in(const LinesOut& to, uint64_t n, const F& f) {
+    auto out = to.plan.make_vector(to.id, MatrixTraits<T>::data_type);
+    cls::expect<typename DenseVectorOf<T>::type>(*out).fill(f);
+    return out;
+}
+
 // Exact integer line results (sums, products) as a vector of NumPy's dtype: int64 (signed and
 // bool; uint64 where a non-negative one passes int64) or uint64, else OverflowError.
-inline std::unique_ptr<VectorBase> int_sums_vector(const std::vector<int128>& v, bool is_signed, AxisReduction op, int axis) {
+inline std::unique_ptr<VectorBase> int_sums_vector(const std::vector<int128>& v, bool is_signed, const LinesOut& to) {
     bool fit64 = true, fitu = true;
     for (const int128 x : v) {
         fit64 = fit64 && x >= std::numeric_limits<int64_t>::min() && x <= std::numeric_limits<int64_t>::max();
         fitu = fitu && x >= 0 && x <= static_cast<int128>(std::numeric_limits<uint64_t>::max());
     }
-    if (is_signed && fit64) return vector_of<int64_t>(v.size(), [&](uint64_t q) { return static_cast<int64_t>(v[q]); });
+    if (is_signed && fit64) return vector_in<int64_t>(to, v.size(), [&](uint64_t q) { return static_cast<int64_t>(v[q]); });
     if (!fitu)
-        throw std::overflow_error(std::string(axis_reduction_name(op)) + ": a " + (axis == 1 ? "row" : "column") +
-                                  (op == AxisReduction::Prod ? " product" : " sum") + " does not fit " +
+        throw std::overflow_error(std::string(axis_reduction_name(to.op)) + ": a " + (to.axis == 1 ? "row" : "column") +
+                                  (to.op == AxisReduction::Prod ? " product" : " sum") + " does not fit " +
                                   (is_signed ? "int64 / uint64" : "uint64") + " (PyCauset does not wrap; NumPy would)");
-    return vector_of<uint64_t>(v.size(), [&](uint64_t q) { return v[q]; });
+    return vector_in<uint64_t>(to, v.size(), [&](uint64_t q) { return v[q]; });
 }
 
 template <typename W>
-std::unique_ptr<VectorBase> float_sums_vector(const std::vector<W>& v, DataType dt) {
+std::unique_ptr<VectorBase> float_sums_vector(const std::vector<W>& v, DataType dt, const LinesOut& to) {
     std::unique_ptr<VectorBase> out;
     visit_dtype(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
         if constexpr (rules::Rules<T>::is_float && std::is_same_v<typename rules::Rules<T>::Wide, W>)  // T sums in W
-            out = vector_of<T>(v.size(), [&](uint64_t q) { return v[q]; });  // rounded once
+            out = vector_in<T>(to, v.size(), [&](uint64_t q) { return v[q]; });  // rounded once
     });
     if (!out) throw std::logic_error("reduce_axis: no result dtype");
     return out;
@@ -417,8 +434,8 @@ struct IntSum {
     int128 s = 0;
     Line line() const { return s; }
     void store(ReductionValue& out) const { out.i = s; }
-    static std::unique_ptr<VectorBase> lines(const std::vector<Line>& v, DataType dt, AxisReduction op, int axis) {
-        return int_sums_vector(v, dt == DataType::BIT || !is_unsigned_int_dtype(dt), op, axis);
+    static std::unique_ptr<VectorBase> lines(const std::vector<Line>& v, DataType dt, const LinesOut& to) {
+        return int_sums_vector(v, dt == DataType::BIT || !is_unsigned_int_dtype(dt), to);
     }
     // Column sums: 32-bit values in int64 lanes (exact for the family's 2^16 rows a lane), else int128.
     static constexpr bool kLightLanes = true;
@@ -454,8 +471,8 @@ struct RealSum {
     double s = 0.0;
     Line line() const { return s; }
     void store(ReductionValue& out) const { out.r = s; }
-    static std::unique_ptr<VectorBase> lines(const std::vector<Line>& v, DataType dt, AxisReduction, int) {
-        return float_sums_vector(v, promotion::resolve_reduction(dt, false));
+    static std::unique_ptr<VectorBase> lines(const std::vector<Line>& v, DataType dt, const LinesOut& to) {
+        return float_sums_vector(v, promotion::resolve_reduction(dt, false), to);
     }
     void add(double v, Mirror m) { s += m == Mirror::None ? v : m == Mirror::Same ? 2 * v : v - v; }
     // Column sums: each column's values added in row order (NumPy's order along axis 0).
@@ -530,8 +547,8 @@ struct ComplexSum {
     std::complex<double> s{};
     Line line() const { return s; }
     void store(ReductionValue& out) const { out.c = s; }
-    static std::unique_ptr<VectorBase> lines(const std::vector<Line>& v, DataType dt, AxisReduction, int) {
-        return float_sums_vector(v, promotion::resolve_reduction(dt, true));
+    static std::unique_ptr<VectorBase> lines(const std::vector<Line>& v, DataType dt, const LinesOut& to) {
+        return float_sums_vector(v, promotion::resolve_reduction(dt, true), to);
     }
     void values(const C* x, uint64_t len, Mirror m) {
         std::complex<double> v{};
@@ -1013,8 +1030,8 @@ struct IntProd {
         return p;
     }
     void store(ReductionValue& out) const { out.i = line(); }
-    static std::unique_ptr<VectorBase> lines(const std::vector<Line>& v, DataType dt, AxisReduction op, int axis) {
-        return int_sums_vector(v, dt == DataType::BIT || !is_unsigned_int_dtype(dt), op, axis);
+    static std::unique_ptr<VectorBase> lines(const std::vector<Line>& v, DataType dt, const LinesOut& to) {
+        return int_sums_vector(v, dt == DataType::BIT || !is_unsigned_int_dtype(dt), to);
     }
     void values(const C* x, uint64_t len, Mirror m) {
         IntProd s = *this;  // (a local: its value stays in registers, 1.5x faster than through this)
@@ -1061,8 +1078,8 @@ struct FloatProd {
     void store(ReductionValue& out) const { put(out, line()); }
     static void put(ReductionValue& out, double v) { out.r = v; }
     static void put(ReductionValue& out, std::complex<double> v) { out.c = v; }
-    static std::unique_ptr<VectorBase> lines(const std::vector<Line>& v, DataType dt, AxisReduction, int) {
-        return float_sums_vector(v, promotion::resolve_reduction(dt, R::is_complex));
+    static std::unique_ptr<VectorBase> lines(const std::vector<Line>& v, DataType dt, const LinesOut& to) {
+        return float_sums_vector(v, promotion::resolve_reduction(dt, R::is_complex), to);
     }
     // A part's product t of `count` elements e(0..len) (scanned only when t is not finite: for an
     // element that is not finite, and for a zero, which a running product that overflowed first
@@ -1404,6 +1421,6 @@ std::vector<Acc> lines_of(const MatrixBase& m, bool by_rows, const Init& init = 
 
 // The extremes, ptp, any / all and positions of each line (ReductionsAxisOrder.cpp, its own unit
 // for its compile memory).
-std::unique_ptr<VectorBase> reduce_axis_order(const MatrixBase& m, AxisReduction op, bool by_rows);
+std::unique_ptr<VectorBase> reduce_axis_order(const MatrixBase& m, const LinesOut& to, bool by_rows);
 
 }  // namespace pycauset

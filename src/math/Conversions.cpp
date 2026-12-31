@@ -67,9 +67,11 @@ static std::unique_ptr<MatrixBase> convert_body(const MatrixBase& a, DataType dt
         // The values as dense bit words (the reader's bit write-out, RawRows.hpp), under the
         // call's plan (the result's place and disk room, decided before it is made).
         const MatrixBase* in[] = {&a};
-        const core::Plan plan = entry_plan(in, result_bytes_of<bool>(rows, cols, Structure::DENSE));
-        auto out = std::make_unique<DenseMatrix<bool>>(rows, cols, std::string());  // zeroed
-        values::bit_words(a, *out);
+        EntryCost cost(in);
+        const core::StoreId id = cost.result({rows, cols, dt}, core::How::Placed, in);
+        core::Plan plan = entry_plan(cost);
+        auto out = plan.make(id);
+        values::bit_words(a, cls::expect<DenseMatrix<bool>>(*out));
         return out;
     }
     // Multiplying by one in the target type is an exact conversion (ints, floats, complex).
@@ -157,7 +159,12 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
     if (a.get_structure() == Structure::IDENTITY && !a.is_subview() && !is_complex_dtype(a.get_data_type())) {
         const std::complex<double> f = a.is_conjugated() ? std::conj(a.get_scalar()) : a.get_scalar();
         if (f.imag() == 0.0 && !std::isfinite(f.real()) && (a.rows() != a.cols() || is_complex_dtype(dt))) {
-            auto plain = std::make_unique<DenseMatrix<double>>(a.rows(), a.cols(), std::string());
+            EntryCost cost({});
+            const core::Shape shape{a.rows(), a.cols(), rules::float_dtype(64, false)};
+            const core::StoreId id = shape.dtype == dt ? cost.result(shape, core::How::Placed, {})
+                                                             : cost.temp("the identity written out", shape, core::How::Placed);
+            core::Plan plan = entry_plan(cost);
+            auto plain = plan.make(id);
             const double d = a.rows() > 0 && a.cols() > 0 ? a.get_element_as_double(0, 0) : 0.0;
             for (uint64_t i = 0; i < std::min(a.rows(), a.cols()); ++i) plain->set_element_as_double(i, i, d);
             debug_trace::set_last("convert.identity_nonfinite");
@@ -201,14 +208,14 @@ std::unique_ptr<MatrixBase> deferred_write_out(const MatrixBase& a) {
 // rows), the bytes of a symmetric or a diagonal matrix unpacked.
 static std::unique_ptr<MatrixBase> pack_bits(const MatrixBase& a, Structure s, bool has_diagonal) {
     const MatrixBase* in[] = {&a};
-    const core::Plan plan = entry_plan(in, result_bytes_of<bool>(a.rows(), a.cols(), s));
+    EntryCost cost(in);
+    const core::StoreId id = cost.result({a.rows(), a.cols(), promotion::kTruth, s, has_diagonal}, core::How::Placed, {});
+    core::Plan plan = entry_plan(cost);
     std::unique_ptr<MatrixBase> copy;
     if (!(is_plain(a) && a.get_structure() == Structure::DENSE)) copy = write_out(a);
     const auto& d = cls::expect<DenseMatrix<bool>>(copy ? *copy : a);
     const uint64_t n = a.rows(), stride = d.stride_bytes() / 8, nw = words_of(n);
-    MatrixOptions opts;
-    opts.has_diagonal = has_diagonal;
-    auto out = make_matrix(s, promotion::kTruth, n, n, "", opts);
+    auto out = plan.make(id);
     const uint64_t* w = d.data(PYCAUSET_READ);
     // Through the shared band writer, each stored row once: a triangle's rows of words, the others'
     // bytes (a symmetric matrix's, a diagonal's).
@@ -250,10 +257,10 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
     // dtype, NumPy 1-13.) Not a view over bits: another storage behind the same class.
     if (a.get_structure() == s && is_plain(a) && !cls::bit_view(a) && pattern::has_diagonal(a) == has_diagonal) {
         const MatrixBase* in[] = {&a};
-        const core::Plan plan = entry_plan(in, result_bytes_of(n, cols, dt, s));
-        MatrixOptions opts;
-        opts.has_diagonal = has_diagonal;
-        auto out = make_matrix(s, dt, n, cols, "", opts);
+        EntryCost cost(in);
+        const core::StoreId id = cost.result({n, cols, dt, s, has_diagonal}, core::How::Placed, in);
+        core::Plan plan = entry_plan(cost);
+        auto out = plan.make(id);
         const size_t bytes = out->require_mapper()->get_data_size(), have = a.require_mapper()->get_data_size();
         if (s == Structure::DENSE ? have >= bytes : have == bytes) {
             debug_trace::set_last("pack_as.same_class_copy");
@@ -301,7 +308,10 @@ std::unique_ptr<MatrixBase> diagonal_from_vector(const VectorBase& v) {
     auto row = write_out(*as_row_matrix(v));
     const uint64_t n = row->cols();
     const DataType dt = row->get_data_type();
-    auto out = make_matrix(Structure::DIAGONAL, dt, n, n, "", MatrixOptions{});
+    EntryCost cost({});
+    const core::StoreId id = cost.result({n, n, dt, Structure::DIAGONAL}, core::How::Placed, {});
+    core::Plan plan = entry_plan(cost);
+    auto out = plan.make(id);
     debug_trace::set_last("diagonal_from_vector");
     visit_dtype(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;

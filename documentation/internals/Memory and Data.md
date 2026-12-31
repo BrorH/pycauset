@@ -80,7 +80,8 @@ the writer takes with room for them (`RangeWriter::most_held`: one per worker, a
 written, claimed by the writer itself), for any result that goes to a file.
 
 While a plan lives, every storage created on its thread (`PersistentObject` construction, RAM or
-file) is charged to the outermost plan: drawn from its claim first (then placed in RAM), and, where
+file) is charged to the outermost plan: drawn from its claim first (then placed in RAM; a storage the
+plan makes itself, `Plan::make`, where its decision put it), and, where
 the cost says `bound_storage`, refused past the larger of what it declared (result and
 temporaries) and the room at the plan. Set after a route wrote a causal matrix out as dense int64
 inside `(2 * C) @ x` and a 200,000-element run filled a 32 GB machine's memory and disk. A nested

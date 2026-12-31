@@ -318,7 +318,30 @@ to the RAM route:
 ### 3.6 In place and `out=`
 `A += x` (every augmented operator) and `pc.add(A, B, out=C)` give the plan a destination: the
 operand's own storage when it has one owner (copy-on-write's `use_count`, already there), else a
-new one (526). The map / zip families already write into a given result (`map::into`).
+new one (526).
+
+The declaration is the request. A call declares each storage it makes in its cost, before its plan:
+its shape and how it is written (`core::Stores`: `cost.result(shape, How, reads)`, `cost.temp(name,
+shape, How)`), and asks the plan for it by the id it got (`plan.make(id)`):
+
+- The bytes are the class's own, asked once (`ObjectFactory::storage_bytes`) for the claim, the bound
+  and the placement. A plan places what it makes by its id; nothing is matched by size.
+- `cost.result` asks the destination first. Where it takes the result the call declares no new bytes,
+  so its plan claims none for it, and `make` returns the matrix over the destination's storage.
+- `How` says what the plan does to the memory: `Once` (every stored byte written once by the call: not
+  cleared) or `Placed` (values among zeros: cleared). The tests fill `Once` storage with a pattern
+  (`_fill_new_storage`, on in every suite), so a byte left unwritten shows.
+- An id is made once; a second time, or an id the cost did not declare, is a `logic_error`.
+- A storage only known below the entry (C^T's bits for a closure's lower half) is declared in a plan
+  of its own there, nested in the call's: its own decision places it, its bytes are charged to the call.
+
+The loop families and what stands behind them are on it (`EntryCost`, math/EntryPlan.hpp): zip, map,
+scan, reduce (each line reduction's vector), the conversions, `linear_vector`, `diagonal`. Under
+their plans (`Cost::makes_all`) the call's storage is bounded by what it declared, and storage of 1 MiB or
+more placed any other way is a breach of the I/O check ("undeclared"). Not yet: the products, gathers
+and `kron` (§10.3.1's F2b), the factorizations and matrix functions (F2c), and the makers outside the
+engine's operations (imports, factories, the order layer: F3); their storage is still matched to their
+plan by its bytes (`Plan::place`), and they clear their memory themselves (`UninitializedStorage`).
 
 ### 3.7 The write-behind and the resident part
 MEMORY_SAFETY.md's mechanisms stay. Their inputs come from the budget: the dirty-data budget is a
@@ -827,6 +850,7 @@ buffers only: its caller's plan has the bits). Still written in the routines: th
 themselves (`own_costs`).
 *First piece (built):* a temporary the decision put in a file has its predicted passes declared
 to the ledger, as an operand has (`record()`, MemoryPlan.cpp); it was judged "undeclared" before.
+*Built:* the maker (§3.6): the loop families' plans make every storage of their calls.
 *Report when done:* every routine moved, and any left out with the reason.
 
 ### 10.3.2 Code reads the mapping without the ledger seeing it

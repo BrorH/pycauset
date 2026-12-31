@@ -27,27 +27,63 @@ uint64_t band_walk_bytes(const MatrixBase& a) {
 }
 
 namespace {
-// The storages m is read from: its own, or a pending element-wise result's operands' (its
+// f(operand) for each storage m is read from: its own, or a pending element-wise result's operands' (its
 // made rows: core::Plan never computes a pending result to ask about it).
-void storages_of(const MatrixBase& m, std::vector<core::Operand>& out) {
+template <typename F>
+void storages_of(const MatrixBase& m, const F& f) {
     const auto mp = m.shared_mapper();
     if (!mp) return;
     if (mp->is_pending()) {
         if (const auto rows = elementwise_rows(m))
             for (const MatrixBase* x : {rows->a.get(), rows->b.get()})
-                if (x) storages_of(*x, out);
+                if (x) storages_of(*x, f);
         return;
     }
-    out.push_back({mp.get(), mp->get_data_size()});
+    f(core::Operand{mp.get(), mp->get_data_size()});
 }
-}  // namespace
-
-core::Plan entry_plan(std::span<const MatrixBase* const> in, uint64_t result, bool result_file,
-                      uint64_t work, Work need) {
+std::vector<core::Operand> operands_of(std::span<const MatrixBase* const> in) {
     std::vector<core::Operand> ops;
     ops.reserve(in.size());
     for (const MatrixBase* m : in)
-        if (m) storages_of(*m, ops);
+        if (m) storages_of(*m, [&](const core::Operand& o) { ops.push_back(o); });
+    return ops;
+}
+
+// A family's one route over its operands.
+core::Route rows_route(uint64_t work, Work need, double passes) {
+    core::Route r{"rows"};
+    r.work_want = work;
+    r.work_min = need == Work::wanted ? 0 : work;
+    r.passes = passes;
+    return r;
+}
+}  // namespace
+
+core::Plan entry_plan(const EntryCost& c) {
+    bool tiny = c.largest() < core::budget::kSmallBytes && c.work < core::budget::kSmallBytes;
+    for (const MatrixBase* m : c.in)
+        if (tiny && m) storages_of(*m, [&](const core::Operand& o) { tiny = tiny && o.bytes < core::budget::kSmallBytes; });
+    if (tiny) return core::Plan(static_cast<const core::Stores&>(c));
+    const std::vector<core::Operand> ops = operands_of(c.in);
+    core::Cost cost;
+    static_cast<core::Stores&>(cost) = c;
+    cost.makes_all = true;
+    cost.routes[0] = rows_route(c.work, c.need, 1.0);
+    cost.operands = ops.data();
+    cost.n_operands = static_cast<int>(ops.size());
+    return core::Plan(cost);
+}
+
+std::unique_ptr<MatrixBase> zeros(const core::Shape& shape) {
+    EntryCost cost({});
+    const core::StoreId id = cost.result(shape, core::How::Placed, {});
+    core::Plan plan = entry_plan(cost);
+    return plan.make(id);
+}
+
+core::Plan entry_plan(std::span<const MatrixBase* const> in, uint64_t result, bool result_file,
+                      uint64_t work, Work need) {
+    const std::vector<core::Operand> ops = operands_of(in);
     return entry_plan(std::span<const core::Operand>(ops), result, result_file, work, 1.0, need);
 }
 
@@ -58,13 +94,8 @@ core::Plan entry_plan(std::span<const core::Operand> ops, uint64_t result, bool 
     if (tiny) return core::Plan();
     core::Cost cost;
     cost.result_bytes = result;
-    cost.routes[0] = core::Route{"rows"};
-    cost.routes[0].work_want = work;
-    cost.routes[0].work_min = need == Work::wanted ? 0 : work;
-    cost.routes[0].passes = passes;
-    // (The families' temporaries, an operand's bits or a packed copy of a view over them, are not
-    // declared: the storage they make is not bounded by the plan.)
-    cost.bound_storage = false;
+    cost.routes[0] = rows_route(work, need, passes);
+    cost.bound_storage = false;  // (these callers' temporaries are not declared)
     cost.result_file = result_file;
     cost.operands = ops.data();
     cost.n_operands = static_cast<int>(ops.size());
@@ -75,9 +106,7 @@ core::Plan entry_plan(std::initializer_list<const MatrixBase*> reads, core::Cost
     std::vector<core::Operand> ops;
     for (int i = 0; i < cost.n_operands; ++i) ops.push_back(cost.operand(i));
     if (cost.n_parts == 0) {
-        std::vector<core::Operand> read;
-        for (const MatrixBase* m : reads)
-            if (m) storages_of(*m, read);
+        const std::vector<core::Operand> read = operands_of(reads);
         const auto named = [&](const core::Operand& o) {
             return std::any_of(ops.begin(), ops.end(), [&](const core::Operand& x) { return x.storage == o.storage; });
         };

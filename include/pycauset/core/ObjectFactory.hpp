@@ -6,6 +6,7 @@
 #include "pycauset/vector/VectorBase.hpp"
 #include "pycauset/core/StorageUtils.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
+#include "pycauset/core/MemoryPlan.hpp"  // Shape, How
 
 namespace pycauset {
 
@@ -29,6 +30,8 @@ public:
     // row's 64 bits), for a plan made before the matrix is (math/EntryPlan.hpp).
     static uint64_t storage_bytes(uint64_t rows, uint64_t cols, DataType dtype, Structure mtype,
                                   const MatrixOptions& opts = {});
+    // The same for a declared storage, a vector's too.
+    static uint64_t storage_bytes(const core::Shape& shape);
 
     // Clones a matrix (Lazy Copy / CoW) sharing the same storage
     static std::unique_ptr<MatrixBase> clone_matrix(
@@ -60,6 +63,12 @@ public:
         uint64_t seed = 0,
         std::complex<double> scalar = 1.0
     );
+
+private:
+    // A storage its call declared (core::Plan::make): only the plan asks for one.
+    friend class core::Stores;
+    static std::unique_ptr<MatrixBase> make(const core::Shape& shape, core::How how);
+    static std::unique_ptr<VectorBase> make_vector(const core::Shape& shape, core::How how);
 };
 
 // The rows x cols identity of `dtype` scaled by `factor` (then conjugated). It has no storage, so no
