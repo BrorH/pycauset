@@ -129,7 +129,8 @@ record.
 Built on both platforms (Windows compiled by CI only): 3.1-3.6 and the test (§4) as written
 above, with these details settled by the Linux measurements (LOG.md, session 22):
 - the Linux release was a no-op (glibc ignores `POSIX_MADV_DONTNEED`); now `MADV_DONTNEED` after
-  `msync`, and `MADV_PAGEOUT` while the pressure is rising;
+  `msync`, and `MADV_PAGEOUT` while the pressure is rising (of a mapping written since its last
+  pass only: a clean one paged out under a call that reads it kept the pressure up by itself);
 - the pause ends when the level falls, or 2 s after PyCauset gave back all it can (nothing
   unwritten, no resident part): then the shortage is another program's and PyCauset goes on at
   the minimal budget, pausing again as soon as it grows (a pause that never ends would hang a

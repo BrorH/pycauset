@@ -197,10 +197,9 @@ bool flush_view(const View& v, bool resident, bool drop, bool release_ok, bool e
         // stay in the page cache, clean and free to reclaim. A copy-on-write mapping (an opened
         // file) is never discarded: its written pages exist nowhere else. Its pages are only
         // marked as the first to reclaim (MADV_COLD, Linux 5.4).
-        // While memory is getting short, the written pages leave the page cache too
-        // (MADV_PAGEOUT, Linux 5.4: written already, so they are freed at once): a file larger
-        // than RAM gains nothing from them, and other programs then find free memory instead of
-        // waiting for the kernel to reclaim it.
+        // `drop` (the caller's choice: pass_locked): they leave the page cache too (MADV_PAGEOUT, Linux 5.4: written
+        // already, so they are freed at once), and other programs find free memory instead of waiting for the kernel
+        // to reclaim it. Only pages still mapped here go: before the unmapping below.
 #ifdef MADV_PAGEOUT
         if (release && v.writable && drop) madvise(base + off, len, MADV_PAGEOUT);
 #endif
@@ -290,7 +289,10 @@ void pass_locked(State& s, bool drop = false, bool release = true, bool evict = 
     const auto t0 = std::chrono::steady_clock::now();
     for (const View& v : s.views) {
         const uint64_t r = v.reported->load();  // reported before this view's flush: written by it
-        if (!flush_view(v, resident, drop, release, evict)) continue;  // still unwritten: counted, and the speed left alone
+        // Under pressure only a view written since its last pass leaves the page cache (drop): a clean one, paged out
+        // under a call that reads it, came back from the disk after every pass, and those stalls held the level up
+        // (Out of Core.md). Given back for a call's room (evict), once and before the call, the clean ones leave too.
+        if (!flush_view(v, resident, evict || (drop && r != 0), release, evict)) continue;  // still unwritten: counted, and the speed left alone
         v.reported->fetch_sub(r);
         take_off_pending(s, r);
         reported += r;
