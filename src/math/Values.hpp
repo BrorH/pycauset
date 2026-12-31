@@ -271,31 +271,9 @@ class PYCAUSET_DOOR(reader) Reader {
 public:
     explicit Reader(const MatrixBase& a) : Reader(a, a.get_scalar(), a.is_conjugated()) {}
     // a's values under another view (factor s, conjugation): (1, false) reads its stored values.
-    Reader(const MatrixBase& a, std::complex<double> s, bool conj)
-        : line_(as_stored_line(a)), a_(line_ ? *line_ : a), s_(s), conj_(conj) {
-        // A pending (lazy) storage is computed here, on the calling thread, with the whole pool:
-        // its first read inside a kernel's tile ran it on one pool worker, where nested parallel
-        // loops run inline (`(C @ C) + 0` at n = 20,000: 38 s against 9.5 s).
-        if (const auto mp = a.shared_mapper()) mp->ensure();
-        if (a.get_structure() == Structure::BLOCK) {  // a grid: each leaf through its own reader
-            auto grid = std::make_shared<Grid>();
-            grid->g = cls::expect<BlockMatrix>(a).resolved();
-            for (uint64_t r = 0; r < grid->g->block_rows(); ++r)
-                for (uint64_t c = 0; c < grid->g->block_cols(); ++c)
-                    grid->leaves.push_back(std::make_unique<Reader>(*grid->g->leaf(r, c)));
-            grid_ = std::move(grid);
-            fn_ = &Reader::read_grid;
-            return;
-        }
-        if (!typed_readable(a_)) {
-            fn_ = &Reader::read_virtual;
-            return;
-        }
-        visit_matrix(a_, [&](const auto& typed) { bind(typed); });
-        // Measured (MeasuredReads, math/Reductions.hpp): every value through segment, rows, block
-        // or read, none from storage behind the reader's back.
-        if (probe_) flat_ = nullptr, raw_fn_ = nullptr;
-    }
+    // Defined after the class, so not inline: the units take it from Values*.cpp (`extern template`
+    // below) and none compiles it, or the class binds it alone uses, again.
+    Reader(const MatrixBase& a, std::complex<double> s, bool conj);
 
     // (i, j) for j in [j0, j1): a pointer into storage when the segment is stored in C as it is,
     // else into buf (j1 - j0 values, whatever the class: a part of a row reads that part alone).
@@ -557,6 +535,16 @@ private:
     };
     using BlockFn = void (*)(const Reader&, const access::Region&, const access::Piece&, RowSink);
 
+    // A grid: each leaf through its own reader.
+    void bind_grid(const MatrixBase& a) {
+        auto grid = std::make_shared<Grid>();
+        grid->g = cls::expect<BlockMatrix>(a).resolved();
+        for (uint64_t r = 0; r < grid->g->block_rows(); ++r)
+            for (uint64_t c = 0; c < grid->g->block_cols(); ++c)
+                grid->leaves.push_back(std::make_unique<Reader>(*grid->g->leaf(r, c)));
+        grid_ = std::move(grid);
+        fn_ = &Reader::read_grid;
+    }
     template <typename Src>
     void bind(const Src& typed) {
         typed_ = &typed;
@@ -980,6 +968,27 @@ private:
     bool has_diagonal_ = false;
     C zero_{};
 };
+
+template <typename C>
+Reader<C>::Reader(const MatrixBase& a, std::complex<double> s, bool conj)
+    : line_(as_stored_line(a)), a_(line_ ? *line_ : a), s_(s), conj_(conj) {
+    // A pending (lazy) storage is computed here, on the calling thread, with the whole pool:
+    // its first read inside a kernel's tile ran it on one pool worker, where nested parallel
+    // loops run inline (`(C @ C) + 0` at n = 20,000: 38 s against 9.5 s).
+    if (const auto mp = a.shared_mapper()) mp->ensure();
+    if (a.get_structure() == Structure::BLOCK) {
+        bind_grid(a);
+        return;
+    }
+    if (!typed_readable(a_)) {
+        fn_ = &Reader::read_virtual;
+        return;
+    }
+    visit_matrix(a_, [&](const auto& typed) { bind(typed); });
+    // Measured (MeasuredReads, math/Reductions.hpp): every value through segment, rows, block
+    // or read, none from storage behind the reader's back.
+    if (probe_) flat_ = nullptr, raw_fn_ = nullptr;
+}
 
 // A closure's lower half for a reader whose kernel reads it in full rows: C^T written out as
 // dense bits (bit_words: 64 x 64 bit block transposes; read a bit per element down a column it
