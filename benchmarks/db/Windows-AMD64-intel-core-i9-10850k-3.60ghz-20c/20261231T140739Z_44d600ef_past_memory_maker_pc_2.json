@@ -1,0 +1,107 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "44d600ef7d66bc3cd7d1fb91fa0e9a9d94634be4",
+  "time": "2026-12-31T13:33:40Z",
+  "author_time": "2026-12-31T14:33:40+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-j3vg45",
+  "subject": "Compile the value reader's constructor once (#1163)"
+ },
+ "benchmarks": [
+  {
+   "group": "past_memory_maker_pc_2",
+   "name": "as_add[op=as_add]",
+   "fullname": "past_memory_maker_pc_2::past_memory_maker_pc_2::as_add[op=as_add]",
+   "params": {
+    "op": "as_add"
+   },
+   "param": "as_add",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_before": 8821014528,
+    "kernel_peak_after": 9473175552,
+    "private_before": 8821014528,
+    "peak_wset": 20067577856,
+    "device_read": 46674852352,
+    "device_written": 23510126592,
+    "ledger_read": 35784368128,
+    "ledger_written": 23327993856,
+    "ledger_mapped_read": 11408506880,
+    "ledger_mapped_written": 6144,
+    "outside_peak_private": 9473167360,
+    "lowest_available": 4706328576,
+    "numpy": true
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 35.175256999998965,
+    "max": 45.02186960000108,
+    "mean": 37.69291045000015,
+    "stddev": 3.7224800038471657,
+    "rounds": 6,
+    "median": 36.37905525000042,
+    "iqr": 2.0064891749998424,
+    "q1": 35.54235382500019,
+    "q3": 37.54884300000003,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 35.175256999998965,
+    "hd15iqr": 37.71152059999986,
+    "ops": 0.02653018798658452,
+    "total": 226.1574627000009,
+    "iterations": 1,
+    "data": [
+     45.02186960000108,
+     35.175256999998965,
+     35.49070500000016,
+     37.06081020000056,
+     37.71152059999986,
+     35.69730030000028
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-31T14:07:39.784834+00:00",
+ "version": "5.1.0",
+ "suite": "past_memory_maker_pc_2",
+ "argv": [
+  "d31c"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "r2-96b5f12e, MSVC 19.51",
+  "pycauset": "C:\\scratch\\r2_96b5f12e",
+  "script": "p11_big.py",
+  "sample": "median of one process",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.16
+}

@@ -51,6 +51,8 @@ few more shared places, which a new structure must also teach (a dtype mostly ne
 1. Make the class template work for the element type `T` (compile errors show what is
    missing). Typical work: accessors must use `view_value` (`math/ViewValue.hpp`) instead of
    `static_cast<double>`; complex `T` throws from `element_as_double` like `DenseMatrix`.
+   A new compute type, or a new type stored from one, adds its lines to `math/StreamWalks*.cpp`
+   (the element-wise walk; without them the engine does not link).
 2. Flip `offered<S, T>()`.
 3. Run the atlas (`python -m tests.atlas.report`): the new cells change from "unavailable"
    to live; fix every ✗ at its root (§5).

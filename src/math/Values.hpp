@@ -271,31 +271,9 @@ class PYCAUSET_DOOR(reader) Reader {
 public:
     explicit Reader(const MatrixBase& a) : Reader(a, a.get_scalar(), a.is_conjugated()) {}
     // a's values under another view (factor s, conjugation): (1, false) reads its stored values.
-    Reader(const MatrixBase& a, std::complex<double> s, bool conj)
-        : line_(as_stored_line(a)), a_(line_ ? *line_ : a), s_(s), conj_(conj) {
-        // A pending (lazy) storage is computed here, on the calling thread, with the whole pool:
-        // its first read inside a kernel's tile ran it on one pool worker, where nested parallel
-        // loops run inline (`(C @ C) + 0` at n = 20,000: 38 s against 9.5 s).
-        if (const auto mp = a.shared_mapper()) mp->ensure();
-        if (a.get_structure() == Structure::BLOCK) {  // a grid: each leaf through its own reader
-            auto grid = std::make_shared<Grid>();
-            grid->g = cls::expect<BlockMatrix>(a).resolved();
-            for (uint64_t r = 0; r < grid->g->block_rows(); ++r)
-                for (uint64_t c = 0; c < grid->g->block_cols(); ++c)
-                    grid->leaves.push_back(std::make_unique<Reader>(*grid->g->leaf(r, c)));
-            grid_ = std::move(grid);
-            fn_ = &Reader::read_grid;
-            return;
-        }
-        if (!typed_readable(a_)) {
-            fn_ = &Reader::read_virtual;
-            return;
-        }
-        visit_matrix(a_, [&](const auto& typed) { bind(typed); });
-        // Measured (MeasuredReads, math/Reductions.hpp): every value through segment, rows, block
-        // or read, none from storage behind the reader's back.
-        if (probe_) flat_ = nullptr, raw_fn_ = nullptr;
-    }
+    // Defined after the class, so not inline: the units take it from Values*.cpp (`extern template`
+    // below) and none compiles it, or the class binds it alone uses, again.
+    Reader(const MatrixBase& a, std::complex<double> s, bool conj);
 
     // (i, j) for j in [j0, j1): a pointer into storage when the segment is stored in C as it is,
     // else into buf (j1 - j0 values, whatever the class: a part of a row reads that part alone).
@@ -410,16 +388,29 @@ public:
         if (layout_.folded()) mirror_run(mirror_kind_, &v, 1);
         return v;
     }
-    // (Each run measured as it is handed over, under a MeasuredReads scope.)
+    // (Each run measured as it is handed over, under a MeasuredReads scope.) An f that also takes (i0, i1, j0, j1, run)
+    // has rows that lie side by side in one call.
     template <typename F>
     void piece(const access::Region& g, const access::Piece& p, F&& f, C* tile = nullptr) const {
         auto measured = [&](uint64_t i, uint64_t a, uint64_t b, const C* x) {
             measure(x, b - a);
             f(i, a, b, x);
         };
-        using G = decltype(measured);
-        block_fn_(*this, g, p, {&measured, [](void* c, uint64_t i, uint64_t a, uint64_t b, const C* x) {
-                                    (*static_cast<G*>(c))(i, a, b, x);
+        auto rows = [&](uint64_t i0, uint64_t i1, uint64_t a, uint64_t b, const C* x) {
+            const uint64_t w = b - a;
+            if constexpr (std::is_invocable_v<F&, uint64_t, uint64_t, uint64_t, uint64_t, const C*>) {
+                measure(x, (i1 - i0) * w);
+                f(i0, i1, a, b, x);
+            } else {
+                for (uint64_t i = i0; i < i1; ++i) measured(i, a, b, x + (i - i0) * w);
+            }
+        };
+        std::pair<decltype(measured)*, decltype(rows)*> both{&measured, &rows};
+        using Both = decltype(both);
+        block_fn_(*this, g, p, {&both, [](void* c, uint64_t i, uint64_t a, uint64_t b, const C* x) {
+                                    (*static_cast<Both*>(c)->first)(i, a, b, x);
+                                }, [](void* c, uint64_t i0, uint64_t i1, uint64_t a, uint64_t b, const C* x) {
+                                    (*static_cast<Both*>(c)->second)(i0, i1, a, b, x);
                                 }, tile});
     }
 
@@ -551,12 +542,23 @@ private:
     struct RowSink {
         void* ctx;
         void (*call)(void*, uint64_t, uint64_t, uint64_t, const C*);
+        void (*rows)(void*, uint64_t, uint64_t, uint64_t, uint64_t, const C*);  // (rows [i0, i1), side by side)
         // The caller's block for the region's values ((i, j) at tile[(i - i0) (j1 - j0) + j - j0]),
         // where a piece may put them before the call (block(); a map's in-memory result).
         C* tile = nullptr;
     };
     using BlockFn = void (*)(const Reader&, const access::Region&, const access::Piece&, RowSink);
 
+    // A grid: each leaf through its own reader.
+    void bind_grid(const MatrixBase& a) {
+        auto grid = std::make_shared<Grid>();
+        grid->g = cls::expect<BlockMatrix>(a).resolved();
+        for (uint64_t r = 0; r < grid->g->block_rows(); ++r)
+            for (uint64_t c = 0; c < grid->g->block_cols(); ++c)
+                grid->leaves.push_back(std::make_unique<Reader>(*grid->g->leaf(r, c)));
+        grid_ = std::move(grid);
+        fn_ = &Reader::read_grid;
+    }
     template <typename Src>
     void bind(const Src& typed) {
         typed_ = &typed;
@@ -757,7 +759,7 @@ private:
         const Structure kind = kind_of(m);
         In* const scratch = into ? reinterpret_cast<In*>(sink.tile) : tile.get();
         const io::HeldTiles::Taken held = r.held_tiles_ ? r.held_tiles_->take(r.layout_, g, p) : io::HeldTiles::Taken{};
-        access::read<In>(r.layout_, g, p, scratch, [&](uint64_t i, uint64_t j0, uint64_t j1, const In* run, bool mirrored) {
+        const auto row = [&](uint64_t i, uint64_t j0, uint64_t j1, const In* run, bool mirrored) {
             const uint64_t len = j1 - j0;
             if constexpr (std::is_same_v<Src, TriangularMatrix<In>>) {
                 const C zero = rule_value_as<C>({});
@@ -784,7 +786,12 @@ private:
                 else patch_hermitian<C>(m, r.a_, d, 1, 1);
             }
             sink.call(sink.ctx, i, j0, j1, buf.get());
-        }, into, true, held.held ? held.runs() : nullptr);
+        };
+        const auto rows = [&](uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, const In* run) {
+            if (plain && kind == Structure::DENSE) return sink.rows(sink.ctx, i0, i1, j0, j1, reinterpret_cast<const C*>(run));
+            for (uint64_t i = i0; i < i1; ++i) row(i, j0, j1, run + (i - i0) * (j1 - j0), true);
+        };
+        access::read<In>(r.layout_, g, p, scratch, access::Overloaded{row, rows}, into, true, held.held ? held.runs() : nullptr);
     }
 
     // Mirror piece p of a transposed dense bit storage (the only piece its plan has): stored row r
@@ -980,6 +987,27 @@ private:
     bool has_diagonal_ = false;
     C zero_{};
 };
+
+template <typename C>
+Reader<C>::Reader(const MatrixBase& a, std::complex<double> s, bool conj)
+    : line_(as_stored_line(a)), a_(line_ ? *line_ : a), s_(s), conj_(conj) {
+    // A pending (lazy) storage is computed here, on the calling thread, with the whole pool:
+    // its first read inside a kernel's tile ran it on one pool worker, where nested parallel
+    // loops run inline (`(C @ C) + 0` at n = 20,000: 38 s against 9.5 s).
+    if (const auto mp = a.shared_mapper()) mp->ensure();
+    if (a.get_structure() == Structure::BLOCK) {
+        bind_grid(a);
+        return;
+    }
+    if (!typed_readable(a_)) {
+        fn_ = &Reader::read_virtual;
+        return;
+    }
+    visit_matrix(a_, [&](const auto& typed) { bind(typed); });
+    // Measured (MeasuredReads, math/Reductions.hpp): every value through segment, rows, block
+    // or read, none from storage behind the reader's back.
+    if (probe_) flat_ = nullptr, raw_fn_ = nullptr;
+}
 
 // A closure's lower half for a reader whose kernel reads it in full rows: C^T written out as
 // dense bits (bit_words: 64 x 64 bit block transposes; read a bit per element down a column it
