@@ -53,12 +53,15 @@ pushed to 40 PRs and runs queued for an hour). The label is for one push: add it
 meant to merge, on a PR that changes what those gates measure (the read path, lazy evaluation, the
 core's C++ units); `full-ci-once.yml` removes it as that push's run starts (on 2026-12-23 it sat on
 25 of 62 open PRs and brought the old load back). The
-engine jobs do not run for a draft (they run when it is marked ready), for a PR stacked on
-another branch (they run when its base becomes r2 or `main`), or for a PR changing only
+engine jobs do not run for a draft (they run when it is marked ready), or for a PR changing only
 `documentation/`, Markdown, `mkdocs.yml`, `requirements-docs.txt`, `overrides/` or
-`benchmarks/db/`. The commit status **`tests`** gives the test jobs' result under one
+`benchmarks/db/`. **A PR stacked on another branch is tested at once**, merged into its parent, and
+judged when its base becomes r2 or `main`. If its code is then, file for file, what those tests ran on (the
+benchmark database aside), with the same tests chosen, that result counts and nothing runs again: a run that passes
+leaves the sum of its code as the commit status `tested-code`, which `scope` looks for. So bring a stacked
+PR up to its parent's last commit before the parent merges. The commit status **`tests`** gives the test jobs' result under one
 fixed name, which r2's ruleset requires: pending while they run, red when `scope` or a test job failed or was
-cancelled, green when they passed or no engine change skipped them. A draft or a stacked PR gets no
+cancelled, green when they passed or no engine change skipped them. A draft or a PR whose base is another branch gets no
 status and stays blocked. An edit of a PR's title or text runs nothing and leaves the status as it is
 (a status belongs to the commit; a check run would be hidden by the edit's newer, empty run). A newer push to a pull request cancels its older runs in every PR
 workflow except the batch benchmark. CI's Linux and Windows test jobs (`ci.yml`) keep a
@@ -69,7 +72,9 @@ PR's cache is visible to that PR only and crowded r2's out of the store: 7-12% h
 2026-12-25); the wheels workflow builds through pip's isolated
 build, as a user would. A pull request's Windows build is compiled on the maintainer's PC while
 that is on and free, and tested on GitHub's runner, which compiles it itself otherwise; the PC runs the
-same tests too, as a check that is shown and not required (`tools/pc_runner/README.md`). On Linux
+same tests too, as a check that is shown and not required (`tools/pc_runner/README.md`). GitHub's Windows
+compile is spread over four machines (`windows-share`, `tools/compile_share.py`) when a change reaches many units,
+and `windows` tests the wheel of `windows-build` in halves, as on Linux. On Linux
 one job compiles the wheel (`linux-build`) and the jobs of `linux` test it side by side, each on a
 machine of its own: the engine suite in two halves (`--shard`), the atlas with the RAM test, the I/O
 column in two halves (`io-verdict` judges them together) and, in the full tier, the read gate and the

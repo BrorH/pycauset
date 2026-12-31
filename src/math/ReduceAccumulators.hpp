@@ -1,8 +1,8 @@
 #pragma once
 // The reduce family's accumulators (ReduceFamily.hpp's contract) and the helpers they use: one
-// templated accumulator per reduction, shared by the whole-matrix reductions (Reductions.cpp) and
-// the reductions along an axis (ReductionsAxis.cpp). Compiled into both units: everything here is
-// in an anonymous namespace (CLAUDE.md: a header compiled into several units).
+// templated accumulator per reduction, shared by the whole-matrix reductions (ReduceWhole.hpp) and
+// the reductions along an axis (ReduceLines.hpp). Compiled into a unit per compute type and the
+// entries': everything here is in an anonymous namespace (CLAUDE.md: a header compiled into several units).
 
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
@@ -437,10 +437,12 @@ struct IntSum {
     static std::unique_ptr<VectorBase> lines(const std::vector<Line>& v, DataType dt, const LinesOut& to) {
         return int_sums_vector(v, dt == DataType::BIT || !is_unsigned_int_dtype(dt), to);
     }
+    // (The lanes() are functions of their own: inlined into the walk, GCC spilled a register in some units, 1.5
+    // instructions a value. ComplexSum's is not: alone, or written over the parts, complex128 took two more.)
     // Column sums: 32-bit values in int64 lanes (exact for the family's 2^16 rows a lane), else int128.
     static constexpr bool kLightLanes = true;
     using Lane = std::conditional_t<sizeof(C) <= 4, int64_t, int128>;
-    static void lanes(Lane* __restrict z, const C* __restrict x, uint64_t len) {
+    PYCAUSET_NOINLINE static void lanes(Lane* __restrict z, const C* __restrict x, uint64_t len) {
         for (uint64_t q = 0; q < len; ++q) z[q] += static_cast<Lane>(x[q]);
     }
     void absorb(const Lane& z) { s = checked_add(s, static_cast<int128>(z)); }
@@ -478,7 +480,7 @@ struct RealSum {
     // Column sums: each column's values added in row order (NumPy's order along axis 0).
     static constexpr bool kLightLanes = true;
     using Lane = double;
-    static void lanes(double* __restrict z, const C* __restrict x, uint64_t len) {
+    PYCAUSET_NOINLINE static void lanes(double* __restrict z, const C* __restrict x, uint64_t len) {
         for (uint64_t q = 0; q < len; ++q) {
             const double v = static_cast<double>(x[q]);
             z[q] += kNan && v != v ? 0.0 : v;
@@ -567,10 +569,17 @@ struct ComplexSum {
     // Column sums: the parts of each column's values added in row order.
     static constexpr bool kLightLanes = true;
     using Lane = std::complex<double>;
+    // (Parts that widen are added in a function of their own: inside the walk GCC converts them
+    // through the stack.)
+    PYCAUSET_NOINLINE static void widened_lanes(double* __restrict z, const typename R::Real* __restrict x,
+                                                uint64_t parts) {
+        for (uint64_t q = 0; q < parts; ++q) z[q] += static_cast<double>(x[q]);
+    }
     static void lanes(std::complex<double>* z, const C* x, uint64_t len) {
         double* __restrict zp = reinterpret_cast<double*>(z);
         const auto* __restrict xp = reinterpret_cast<const typename R::Real*>(x);
         if constexpr (!kNan) {
+            if constexpr (sizeof(typename R::Real) < sizeof(double)) return widened_lanes(zp, xp, 2 * len);
             std::complex<double>* __restrict zc = z;
             for (uint64_t q = 0; q < len; ++q) zc[q] += std::complex<double>(x[q]);
             return;
@@ -675,7 +684,7 @@ struct SquareSum {
     // Column sums of |x|^2, a row at a time (down the columns: the stored order, NumPy's along axis 0).
     static constexpr bool kLightLanes = true;
     using Lane = double;
-    static void lanes(double* __restrict z, const C* __restrict x, uint64_t len) {
+    PYCAUSET_NOINLINE static void lanes(double* __restrict z, const C* __restrict x, uint64_t len) {
         for (uint64_t q = 0; q < len; ++q) z[q] += R::abs2(x[q]);
     }
     void absorb(double z) { s += z; }
@@ -710,7 +719,7 @@ struct AbsPower {
         l.seen = true;
     }
     template <typename L = Lane>
-    static void lanes(L* __restrict z, const C* __restrict x, uint64_t len) {
+    PYCAUSET_NOINLINE static void lanes(L* __restrict z, const C* __restrict x, uint64_t len) {
         if constexpr (kOrd == 1) {
             for (uint64_t q = 0; q < len; ++q) z[q] += R::abs(x[q]);
         } else {
@@ -844,7 +853,7 @@ struct RealExt {
     };
     using Lane = std::conditional_t<(R::is_int || R::is_real) && !R::is_half, ExtLane, void>;
     template <typename L = Lane>
-    static void lanes(L* __restrict z, const C* __restrict x, uint64_t len) {
+    PYCAUSET_NOINLINE static void lanes(L* __restrict z, const C* __restrict x, uint64_t len) {
         if constexpr (!kNan && R::is_real) {
             // (As minmax_body: a sum of v - v is nan iff a nan or an infinity is there; only then
             // the per-element nan test, which does not vectorize.)
@@ -948,7 +957,7 @@ template <typename C, bool kNan = false>
 using SumOf = std::conditional_t<rules::Rules<C>::is_complex, ComplexSum<C, kNan>,
                                  std::conditional_t<rules::Rules<C>::is_real, RealSum<C, kNan>, IntSum<C>>>;
 template <typename C, bool kNan = false>
-using ExtremesOf = std::conditional_t<rules::Rules<C>::is_complex, ComplexExt<C, kNan>, RealExt<C, kNan>>;
+using ExtremesOf = std::conditional_t<rules::Rules<C>::is_complex, ComplexExt<C, kNan>, RealExt<C, kNan && rules::Rules<C>::is_real>>;
 
 // f(C{}) in the compute type of m's reduction of kind k.
 template <typename F>
@@ -986,7 +995,7 @@ struct Seen {
     // Each column's lane: bit 0 a non-zero seen, bit 1 a zero (a byte a column: it vectorizes).
     static constexpr bool kLightLanes = true;
     using Lane = uint8_t;
-    static void lanes(uint8_t* __restrict z, const C* __restrict x, uint64_t len) {
+    PYCAUSET_NOINLINE static void lanes(uint8_t* __restrict z, const C* __restrict x, uint64_t len) {
         for (uint64_t q = 0; q < len; ++q) z[q] |= x[q] == C(0) ? 2 : 1;
     }
     void absorb(uint8_t z) { hit = hit || (z & (zero ? 2 : 1)) != 0; }
@@ -1172,7 +1181,7 @@ struct Count {
     // Each column's lane: its count (absorbed every kLaneRows rows).
     using Lane = uint64_t;
     static constexpr bool kLightLanes = true;
-    static void lanes(uint64_t* __restrict z, const C* __restrict x, uint64_t len) {
+    PYCAUSET_NOINLINE static void lanes(uint64_t* __restrict z, const C* __restrict x, uint64_t len) {
         for (uint64_t q = 0; q < len; ++q) z[q] += hit(x[q]) ? 1 : 0;
     }
     void absorb(uint64_t z) { c += z; }
@@ -1326,8 +1335,8 @@ struct ArgOf {
     uint64_t pos = 0, k = 0, step = 1;
     bool any = false, nan = false;
     void at(uint64_t p, uint64_t d = 1) { k = p, step = d; }
-    static bool better(C v, C b) { return kMax ? R::less_no_nan(b, v) : R::less_no_nan(v, b); }
-    void take(C v, uint64_t p) {
+    PYCAUSET_SCALAR_INLINE static bool better(C v, C b) { return kMax ? R::less_no_nan(b, v) : R::less_no_nan(v, b); }
+    PYCAUSET_SCALAR_INLINE void take(C v, uint64_t p) {  // (asked for every complex value)
         if (R::isnan(v)) {
             if (!nan || p < pos) best = v, pos = p, nan = any = true;
             return;
@@ -1379,7 +1388,7 @@ struct ArgOf {
     };
     using Lane = std::conditional_t<(R::is_int || R::is_real) && !R::is_half, ArgLane, void>;
     template <typename L = Lane>
-    static void lanes(L* __restrict z, const C* __restrict x, uint64_t len, uint64_t row) {
+    PYCAUSET_NOINLINE static void lanes(L* __restrict z, const C* __restrict x, uint64_t len, uint64_t row) {
         for (uint64_t q = 0; q < len; ++q) {
             const C v = x[q], b = z[q].best;
             const bool take = b == b && (z[q].pos == kNone || (kMax ? b < v : v < b) || v != v);
@@ -1399,6 +1408,59 @@ struct ArgOf {
     }
 };
 
+inline void add_magnitude(StoredMagnitudes& acc, double x) {
+    x = std::abs(x);
+    if (!std::isfinite(x)) {
+        acc.nonfinite = true;
+    } else if (x != 0.0) {
+        acc.hi = std::max(acc.hi, x);
+        acc.lo = std::min(acc.lo, x);
+    }
+}
+// The magnitudes of the values read (each part of a complex one), on the reduce family: which
+// values occur, not how often.
+template <typename C>
+struct Magnitudes {
+    // (|re| and |im| of -x, conj(x) and -conj(x) are x's: a packed kind's upper half holds them all.)
+    static constexpr bool kCounts = false, kNegates = true, kConjugates = true;
+    using R = rules::Rules<C>;
+    StoredMagnitudes m;
+    void values(const C* x, uint64_t len, Mirror) {
+        // As minmax_body: min / max as selects and a sum of a - a (nan iff a nan or an infinity
+        // was seen) vectorize; only a span with one takes the per-element rule.
+        const auto* __restrict p = reinterpret_cast<const typename R::Real*>(x);
+        const uint64_t e = R::parts * len;
+        double lo = m.lo, hi = m.hi, bad = 0.0;
+#pragma omp simd reduction(min : lo) reduction(max : hi) reduction(+ : bad)
+        for (uint64_t q = 0; q < e; ++q) {
+            const double a = std::abs(static_cast<double>(p[q])), nz = a == 0.0 ? lo : a;
+            bad += a - a;
+            hi = hi < a ? a : hi;
+            lo = nz < lo ? nz : lo;
+        }
+        if (bad == bad) {
+            m.lo = lo, m.hi = hi;
+            return;
+        }
+        for (uint64_t q = 0; q < e; ++q) add_magnitude(m, static_cast<double>(p[q]));
+    }
+    void scaled(const C* x, uint64_t len, double k, Mirror) {
+        for (uint64_t q = 0; q < len; ++q) add_magnitude(m, static_cast<double>(R::scaled(x[q], k)));
+    }
+    void repeat(C v, uint64_t, Mirror mi) { values(&v, 1, mi); }
+    bool covers(C v) const {
+        const auto* p = reinterpret_cast<const typename R::Real*>(&v);
+        for (uint64_t q = 0; q < R::parts; ++q) {
+            const double a = std::abs(static_cast<double>(p[q]));
+            if (!(a == 0.0 || (std::isfinite(a) ? m.lo <= a && a <= m.hi : m.nonfinite))) return false;
+        }
+        return true;
+    }
+    void merge(const Magnitudes& o) {
+        m = {std::min(m.lo, o.m.lo), std::max(m.hi, o.m.hi), m.nonfinite || o.m.nonfinite};
+    }
+    bool done() const { return false; }
+};
 
 // The mean of a reduction value over n elements, as a complex number.
 inline std::complex<double> mean_of(const ReductionValue& s, uint64_t n) {
@@ -1408,7 +1470,7 @@ inline std::complex<double> mean_of(const ReductionValue& s, uint64_t n) {
     return v / static_cast<double>(n);
 }
 
-// Along an axis (ReductionsAxis*.cpp): one accumulator a line, from init(line).
+// Along an axis (ReduceLines.hpp): one accumulator a line, from init(line).
 template <typename Acc>
 using Fixed = reduce::Start<Acc>;  // every line's accumulator the same
 
@@ -1418,9 +1480,5 @@ std::vector<Acc> lines_of(const MatrixBase& m, bool by_rows, const Init& init = 
 }
 
 }  // namespace
-
-// The extremes, ptp, any / all and positions of each line (ReductionsAxisOrder.cpp, its own unit
-// for its compile memory).
-std::unique_ptr<VectorBase> reduce_axis_order(const MatrixBase& m, const LinesOut& to, bool by_rows);
 
 }  // namespace pycauset

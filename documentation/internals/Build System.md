@@ -182,6 +182,29 @@ predicates are. `ElementwiseMath.cpp` 296 -> 143 CPU-s and 2.76 -> 2.42 GB, the 
 records every unit's time and peak memory, and their ranking); for the templates inside a unit,
 compile it with clang's `-ftime-trace`.
 
+**A unit a compute type for the reductions.** Some thirty reductions (an accumulator each, whole and
+along an axis) times twelve compute types were compiled in three units, two of them the longest of
+the build. The entries (`Reductions.cpp`, `ReductionsAxis.cpp`) now only pick the compute type and
+call its kernels, declared in `ReduceKernels.hpp`, defined in `ReduceWhole.hpp` and
+`ReduceLines.hpp`, and compiled one compute type a unit (`ReduceInt8.cpp` ... `ReduceComplex128.cpp`).
+The kernels' types are in anonymous namespaces, so a unit's instantiations are its own; only the
+kernels of its type (`WholeReductions<C>`, `LineReductions<C>`) are visible outside. A new reduction
+adds a kernel to one of the two headers, never a unit. Measured on Linux (GCC 13, Release, 4 cores,
+31 December 2026):
+
+| unit | before | after |
+|---|---|---|
+| `ReductionsAxis.cpp` | 482 s, 4.3 GB | 8 s, 0.6 GB |
+| `Reductions.cpp` | 340 s, 4.0 GB | 79 s, 1.9 GB |
+| `ReductionsAxisOrder.cpp` | 172 s, 2.9 GB | gone |
+| the twelve units of a compute type | | 67-79 s, 1.3 GB each |
+| together | 993 CPU-s | 954 CPU-s |
+
+What `Reductions.cpp` still takes is mostly the value reader's constructor, which every unit that
+makes a `values::Reader<C>` compiles again. Compiled apart, GCC inlines and spills differently: a
+kernel's row function is `PYCAUSET_NOINLINE` and its per-element step `PYCAUSET_SCALAR_INLINE`
+where that was measured (`ReduceAccumulators.hpp`), and such a split is counted old against new.
+
 **One module, no export tables.** The core was a shared library of its own, and on Windows
 both it and the extension exported every symbol (`WINDOWS_EXPORT_ALL_SYMBOLS`): 28,521 names in
 the core's export table, ~210 characters each (5.7 MB of names), for the 178 the extension

@@ -53,7 +53,7 @@
 #include "ReduceFamily.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 
-#include "ReduceAccumulators.hpp"
+#include "ReduceKernels.hpp"
 
 namespace pycauset {
 namespace {
@@ -344,23 +344,13 @@ ReductionValue sum(const VectorBase& v) {
 //               if any element is nan; Complex: lexicographic, the first nan in row-major order.
 namespace {
 
-// An extremes loop's `bounded` flag, where it has one. A function template, not an `if constexpr`
-// in the caller's generic lambda: VS 18 (14.51) loses that lambda's captures inside it (C2065).
-template <class E>
-void set_bounded(E& e, bool bounded) {
-    if constexpr (requires { e.bounded; }) e.bounded = bounded;
-}
-
 Extremes reduce_extremes(const MatrixBase& m) {
     const ReductionValue::Kind k = value_kind(m);
     ReductionValue lo, hi;
     lo.kind = hi.kind = k;
     const bool bits = m.get_data_type() == DataType::BIT;
     reduce_entry(m, k, "reduce.extremes", [&](const MatrixBase& a, auto c) {
-        using C = decltype(c);
-        ExtremesOf<C> init;
-        set_bounded(init, bits);
-        reduce::run<C>(a, init).store(lo, hi);
+        WholeReductions<decltype(c)>::extremes(a, bits, lo, hi);
     }, k == ReductionValue::Kind::Complex ? Read::as_is : Read::stored);  // (complex: a nan result is the first in row-major order)
     return {lo, hi};
 }
@@ -378,7 +368,7 @@ static ReductionValue sum_compute(const MatrixBase& m) {
         return out;
     }
     reduce_entry(m, out.kind, "reduce.sum", [&](const MatrixBase& a, auto c) {
-        reduce::run<decltype(c)>(a, SumOf<decltype(c)>{}).store(out);
+        WholeReductions<decltype(c)>::sum(a, out);
     });
     return out;
 }
@@ -393,7 +383,7 @@ double frobenius_norm(const MatrixBase& m) {
     if (m.rows() == 0 || m.cols() == 0) return 0.0;
     double s = 0.0;
     reduce_entry(m, value_kind(m), "reduce.norm", [&](const MatrixBase& a, auto c) {
-        s = reduce::run<decltype(c)>(a, SquareSum<decltype(c)>{}).s;
+        s = WholeReductions<decltype(c)>::squares(a);
     });
     return std::sqrt(s);
 }
@@ -599,59 +589,6 @@ bool measures_extremes(const MatrixBase& m, bool packed) {
 }
 
 namespace {
-inline void add_magnitude(StoredMagnitudes& acc, double x) {
-    x = std::abs(x);
-    if (!std::isfinite(x)) {
-        acc.nonfinite = true;
-    } else if (x != 0.0) {
-        acc.hi = std::max(acc.hi, x);
-        acc.lo = std::min(acc.lo, x);
-    }
-}
-// The magnitudes of the values read (each part of a complex one), on the reduce family: which
-// values occur, not how often.
-template <typename C>
-struct Magnitudes {
-    // (|re| and |im| of -x, conj(x) and -conj(x) are x's: a packed kind's upper half holds them all.)
-    static constexpr bool kCounts = false, kNegates = true, kConjugates = true;
-    using R = rules::Rules<C>;
-    StoredMagnitudes m;
-    void values(const C* x, uint64_t len, Mirror) {
-        // As minmax_body: min / max as selects and a sum of a - a (nan iff a nan or an infinity
-        // was seen) vectorize; only a span with one takes the per-element rule.
-        const auto* __restrict p = reinterpret_cast<const typename R::Real*>(x);
-        const uint64_t e = R::parts * len;
-        double lo = m.lo, hi = m.hi, bad = 0.0;
-#pragma omp simd reduction(min : lo) reduction(max : hi) reduction(+ : bad)
-        for (uint64_t q = 0; q < e; ++q) {
-            const double a = std::abs(static_cast<double>(p[q])), nz = a == 0.0 ? lo : a;
-            bad += a - a;
-            hi = hi < a ? a : hi;
-            lo = nz < lo ? nz : lo;
-        }
-        if (bad == bad) {
-            m.lo = lo, m.hi = hi;
-            return;
-        }
-        for (uint64_t q = 0; q < e; ++q) add_magnitude(m, static_cast<double>(p[q]));
-    }
-    void scaled(const C* x, uint64_t len, double k, Mirror) {
-        for (uint64_t q = 0; q < len; ++q) add_magnitude(m, static_cast<double>(R::scaled(x[q], k)));
-    }
-    void repeat(C v, uint64_t, Mirror mi) { values(&v, 1, mi); }
-    bool covers(C v) const {
-        const auto* p = reinterpret_cast<const typename R::Real*>(&v);
-        for (uint64_t q = 0; q < R::parts; ++q) {
-            const double a = std::abs(static_cast<double>(p[q]));
-            if (!(a == 0.0 || (std::isfinite(a) ? m.lo <= a && a <= m.hi : m.nonfinite))) return false;
-        }
-        return true;
-    }
-    void merge(const Magnitudes& o) {
-        m = {std::min(m.lo, o.m.lo), std::max(m.hi, o.m.hi), m.nonfinite || o.m.nonfinite};
-    }
-    bool done() const { return false; }
-};
 template <typename V>
 inline void add_magnitude(StoredMagnitudes& acc, const V& v) {
     Magnitudes<V> a{acc};
@@ -668,7 +605,7 @@ StoredMagnitudes scan_magnitudes(const MatrixBase& m) {
     const auto k = is_complex_dtype(m.get_data_type()) ? ReductionValue::Kind::Complex : ReductionValue::Kind::Real;
     StoredMagnitudes out;
     reduce_entry(*plain, k, nullptr, [&](const MatrixBase& a, auto c) {
-        out = reduce::run<decltype(c)>(a, Magnitudes<decltype(c)>{}).m;
+        out = WholeReductions<decltype(c)>::magnitudes(a);
     });
     return out;
 }
@@ -792,7 +729,7 @@ bool contains(const MatrixBase& m, bool zero) {
     if (m.rows() == 0 || m.cols() == 0) return false;
     bool hit = false;
     reduce_entry(m, value_kind(m), "reduce.contains", [&](const MatrixBase& a, auto c) {
-        hit = reduce::run<decltype(c)>(a, Seen<decltype(c)>{.zero = zero}).hit;
+        hit = WholeReductions<decltype(c)>::contains(a, zero);
     });
     return hit;
 }
@@ -817,7 +754,7 @@ ReductionValue prod(const MatrixBase& m) {
     out.i = 1, out.r = 1.0, out.c = 1.0;
     if (m.rows() == 0 || m.cols() == 0) return out;
     reduce_entry(m, out.kind, "reduce.prod", [&](const MatrixBase& a, auto c) {
-        reduce::run<decltype(c)>(a, ProdOf<decltype(c)>{}).store(out);
+        WholeReductions<decltype(c)>::prod(a, out);
     });
     if (out.kind == ReductionValue::Kind::Int) {
         const bool is_signed = m.get_data_type() == DataType::BIT || !is_unsigned_int_dtype(m.get_data_type());
@@ -842,8 +779,7 @@ uint64_t count(const MatrixBase& m, bool not_nan) {
     }
     uint64_t c = 0;
     reduce_entry(m, value_kind(m), "reduce.count", [&](const MatrixBase& a, auto ct) {
-        using C = decltype(ct);
-        c = not_nan ? reduce::run<C>(a, Count<C, true>{}).c : reduce::run<C>(a, Count<C>{}).c;
+        c = WholeReductions<decltype(ct)>::count(a, not_nan);
     });
     return c;
 }
@@ -855,7 +791,7 @@ ReductionValue nansum(const MatrixBase& m) {
     out.kind = k;
     if (m.rows() == 0 || m.cols() == 0) return out;
     reduce_entry(m, k, "reduce.nansum", [&](const MatrixBase& a, auto c) {
-        reduce::run<decltype(c)>(a, SumOf<decltype(c), true>{}).store(out);
+        WholeReductions<decltype(c)>::nansum(a, out);
     });
     return out;
 }
@@ -869,10 +805,7 @@ NanSumCount nansum_count(const MatrixBase& m) {
     out.sum.kind = k;
     if (m.rows() == 0 || m.cols() == 0) return out;
     reduce_entry(m, k, "reduce.nanmean", [&](const MatrixBase& a, auto c) {
-        using C = decltype(c);
-        const auto r = reduce::run<C>(a, Both<SumOf<C, true>, Count<C, true>>{});
-        r.a.store(out.sum);
-        out.count = r.b.c;
+        WholeReductions<decltype(c)>::nansum_count(a, out);
     });
     return out;
 }
@@ -885,7 +818,7 @@ Extremes nanextremes(const MatrixBase& m) {
     ReductionValue lo, hi;
     lo.kind = hi.kind = k;
     reduce_entry(m, k, "reduce.nanextremes", [&](const MatrixBase& a, auto c) {
-        reduce::run<decltype(c)>(a, ExtremesOf<decltype(c), true>{}).store(lo, hi);
+        WholeReductions<decltype(c)>::nanextremes(a, lo, hi);
     });
     return {lo, hi};
 }
@@ -896,7 +829,7 @@ double sq_deviations(const MatrixBase& m) {
     if (n == 0) return 0.0;
     double s = 0.0;
     reduce_entry(m, value_kind(m), "reduce.var", [&](const MatrixBase& a, auto c) {
-        s = reduce::run<decltype(c)>(a, SqDev<decltype(c)>{}).s;
+        s = WholeReductions<decltype(c)>::sq_deviations(a);
     });
     return s;
 }
@@ -906,8 +839,7 @@ uint64_t arg_extreme(const MatrixBase& m, bool max) {
         throw std::invalid_argument(std::string("attempt to get ") + (max ? "argmax" : "argmin") + " of an empty sequence");
     uint64_t pos = 0;
     reduce_entry(m, value_kind(m), "reduce.arg", [&](const MatrixBase& a, auto c) {  // (the first position: as it is)
-        using C = decltype(c);
-        pos = max ? reduce::run<C>(a, ArgOf<C, true>{}).pos : reduce::run<C>(a, ArgOf<C, false>{}).pos;
+        pos = WholeReductions<decltype(c)>::arg_extreme(a, max);
     }, Read::as_is);
     return pos;
 }

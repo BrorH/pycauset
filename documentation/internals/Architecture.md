@@ -889,6 +889,7 @@ chapter); the chapters name each file again where it plugs in.
 | `ZipArithmetic.hpp` / `ZipArithmetic.cpp`, `ZipBitwise.cpp`, `ZipCompare.cpp`, `ZipDivision.cpp`, `ZipExtremum.cpp`, `ZipFloatFunctions.cpp`, `ZipShiftPower.cpp` | the zip family's operators by group |
 | `Extremum.hpp`, `PowerValues.hpp` | per-element max / min and power, shared by families |
 | `ReduceFamily.hpp`, `ReduceAccumulators.hpp` | the reduce family's accumulators and their entry |
+| `ReduceKernels.hpp`, `ReduceWhole.hpp`, `ReduceLines.hpp`; `ReduceInt8.cpp`, `ReduceInt16.cpp`, `ReduceInt32.cpp`, `ReduceInt64.cpp`, `ReduceUInt8.cpp`, `ReduceUInt16.cpp`, `ReduceUInt32.cpp`, `ReduceUInt64.cpp`, `ReduceFloat32.cpp`, `ReduceFloat64.cpp`, `ReduceComplex64.cpp`, `ReduceComplex128.cpp` | the reduce family's kernels of one compute type, declared for the entries, defined (one value a matrix, one a line) and compiled a unit per type |
 | `StreamFamily.hpp` | the once-through loop (running sums and products, the reduce family's walks, the zip family's; map moves onto it) |
 | `Scans.hpp` / `Scans.cpp` | cumsum, cumprod and their nan forms |
 | `ExactSum.hpp` | exact sums (the order layer's domains) |
@@ -902,7 +903,7 @@ chapter); the chapters name each file again where it plugs in.
 | `Select.cpp` | `where`, `clip` with matrix bounds (zip `nary`) |
 | `ScalarOps.hpp` / `ScalarOps.cpp`, `ScalarOpsDetail.hpp` | `A op s` and negation |
 | `Conversions.cpp` | `convert`, `astype`, `write_out`, `pack_as`, `diagonal_from_vector` |
-| `Reductions.hpp` / `Reductions.cpp`, `ReductionsAxis.cpp`, `ReductionsAxisOrder.cpp` | whole and axis reductions; the `measured` read probe of value bounds |
+| `Reductions.hpp` / `Reductions.cpp`, `ReductionsAxis.cpp` | the entries of the whole and axis reductions; the `measured` read probe of value bounds |
 | `Gather.hpp` / `Gather.cpp` | indexing gathers and scatters, reshape, ravel, triu, tril, flip |
 | `MatVec.cpp` | matrix-vector, vector-matrix and block products; the closure block product |
 | `VectorProducts.cpp` | dot, cross, norms |
@@ -1061,7 +1062,7 @@ date.
 - `src/math/VectorProducts.cpp`
 - `src/matrix/BlockMatrix.cpp`
 
-**`dtype.dispatch`**: runtime dtype and class to a C++ type (core/DTypeDispatch, core/ClassQuestions); 45 files outside its own.
+**`dtype.dispatch`**: runtime dtype and class to a C++ type (core/DTypeDispatch, core/ClassQuestions); 44 files outside its own.
 
 - `include/pycauset/math/DerivedAlgebra.hpp`
 - `include/pycauset/math/ScalarOps.hpp`
@@ -1099,7 +1100,6 @@ date.
 - `src/math/ReduceAccumulators.hpp`
 - `src/math/Reductions.cpp`
 - `src/math/ReductionsAxis.cpp`
-- `src/math/ReductionsAxisOrder.cpp`
 - `src/math/ScalarOps.cpp`
 - `src/math/Scans.cpp`
 - `src/math/StreamFamily.hpp`
@@ -1182,8 +1182,8 @@ date.
 
 **`op.reduce`**: the reduce family (math/ReduceFamily); 2 files outside its own.
 
-- `src/math/Reductions.cpp`
-- `src/math/ReductionsAxis.cpp`
+- `src/math/ReduceLines.hpp`
+- `src/math/ReduceWhole.hpp`
 
 **`op.scan`**: the once-through loop (math/StreamFamily); 1 files outside its own.
 
