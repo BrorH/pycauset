@@ -827,15 +827,25 @@ void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uin
     }
 }
 
-// Rows [0, rows) x columns [j0, c1) of U (upper) or unit lower L into out (the result's rows) from the factor's columns from j0 (column-major s, leading dimension m): each row
-// written across, in parallel blocks of rows (64 x 64 tiles were 20% slower at n = 1000). `packed`: a square U, a
-// packed triangle's rows, each from its diagonal on.
+// Columns [j0, c1) of U (upper) or unit lower L, rows [0, rows), into out (the result's rows) from the factor's columns
+// from j0 (column-major s, leading dimension m): each stored row written across, in parallel blocks of them (64 x 64
+// tiles were 20% slower at n = 1000). `packed`: the square one, a packed triangle: U's rows, each from its diagonal on;
+// L^T's, each a column of L from its diagonal down.
 template <typename T, bool upper>
-void unpack_rows(const T* s, uint64_t m, uint64_t j0, uint64_t c1, io::Rows<T>& out, uint64_t rows, bool packed = false) {
+void unpack_rows(const T* s, uint64_t m, uint64_t j0, uint64_t c1, io::Rows<T>& out, uint64_t rows, bool packed) {
     if (c1 <= j0) return;
     constexpr uint64_t B = 16;
-    ParallelFor(0, static_cast<size_t>((rows + B - 1) / B), [=, &out](size_t rb) {
-        for (uint64_t i = rb * B; i < std::min(rows, rb * B + B); ++i) {
+    const bool columns = packed && !upper;
+    const uint64_t r0 = columns ? j0 : 0, r1 = columns ? c1 : rows;
+    ParallelFor(0, static_cast<size_t>((r1 - r0 + B - 1) / B), [=, &out](size_t rb) {
+        for (uint64_t i = r0 + rb * B; i < std::min(r1, r0 + rb * B + B); ++i) {
+            if (columns) {
+                T* o = out.get(i, i, m, i);
+                o[i] = T(1);
+                std::copy(s + (i - j0) * m + i + 1, s + (i - j0) * m + m, o + i + 1);
+                out.put(o, i, i, m, i);
+                continue;
+            }
             const uint64_t c0 = packed ? i : 0, b = std::max(j0, c0);
             if (b >= c1) continue;
             T* o = out.get(i, b, c1, c0);
@@ -879,17 +889,7 @@ void slab_lu_unpack(const T* f, bool f_file, const MatrixBase& fs, uint64_t m, u
         const T* s = reinterpret_cast<const T*>(piece.data);
         // U's rows [0, k) and L's rows [0, m), columns [j0, j1).
         unpack_rows<T, true>(s, m, j0, j1, ur, k, us.layout().packed());
-        const uint64_t c1 = std::min(j1, k);
-        if (!ls.layout().packed()) return unpack_rows<T, false>(s, m, j0, c1, lr, m);
-        // (Column j of a square L from its diagonal down: stored row j of L^T.)
-        if (j0 < c1) ParallelBlocks(static_cast<size_t>(c1 - j0), static_cast<size_t>(m), [&](size_t b, size_t e) {
-            for (uint64_t j = j0 + b; j < j0 + e; ++j) {
-                T* o = lr.get(j, j, m, j);
-                o[j] = T(1);
-                std::copy(s + (j - j0) * m + j + 1, s + (j - j0) * m + m, o + j + 1);
-                lr.put(o, j, j, m, j);
-            }
-        });
+        unpack_rows<T, false>(s, m, j0, std::min(j1, k), lr, m, ls.layout().packed());
     });
     ls.finish();
     us.finish();

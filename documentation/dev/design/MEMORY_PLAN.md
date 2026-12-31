@@ -210,14 +210,19 @@ Plan plan(const Cost&, Destination dest = {});  // the route, its claim, the res
   then the larger work). What stays is one rule: what a route needs in memory first (a result
   factored in place, `result_in_ram`), then by bytes saved per byte kept (the swept most stays,
   the written once goes to disk first), then what saves nothing while room is left (a storage
-  read once keeps its pages). The decision places the call's storage: each declared temporary
+  read once keeps its pages). Where a RAM route's result goes to a file and what is left does not hold
+  its writer's stripes, the storage kept first is given up instead and the rest chosen again: the result
+  may then stay (an inverse just over its need keeps its result, not its identity). A first candidate that
+  keeps everything ends the search. The decision places the call's storage: each declared temporary
   and result goes where the decision put it (kept: drawn from the claim; else a file) when the plan
   makes it (§3.6); the
   operands' records (`Plan::of`) are the decision's. It replaces `Route::temps_in_ram` (PR 775's
   special case: the RAM route only while the factor fit beside the result).
 - **Costs compose** (`Cost::parts`). An entry that runs other entries (the inverse: the factor,
   then the solve) declares them as parts, each with its own cost and the map of its storages to
-  the composed cost's (the factor's result is the inverse's temporary F, the solve's operand).
+  the composed cost's (the factor's result is the inverse's temporary F, the solve's operand):
+  `core::Composed` holds the maps, filled from the storages' names (`cost.add(factor, {0}, {{factor.factor, f}})`);
+  a routine's cost that others compose is a `core::CostOf<Ids>`, the cost with its storages' names.
   The map names declared storages by their index (`Cost::index`); one that a part makes and the
   composed cost declares is made once, by the composed plan, whichever of the two is asked. A storage
   no part names is the call's own (written once; a temporary read once too).
