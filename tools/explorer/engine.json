@@ -1,0 +1,7193 @@
+{
+"_about":"The engine explorer's parts and connections (tools/explorer/build.py reads them): from the surveys of the code behind the engine map (documentation/internals/Architecture.md). A part the map names that is missing here is added by build.py from the map's file index.",
+"components":[
+{
+"id":"bind-module",
+"name":"Module setup (PYBIND11_MODULE)",
+"group":"bindings",
+"files":[
+"src/bindings.cpp"
+],
+"plain":"The doorway between Python and the C++ engine: when pycauset is imported it wires Ctrl-C, the progress bar and warnings into the engine and registers every class and function.",
+"owns":"core hooks (interrupt poll, progress, notices, GIL probe, debug events), lazy runner, exception translator, registration order",
+"entry_points":[
+"PYBIND11_MODULE(_pycauset)",
+"python_progress",
+"gil_probe",
+"_operation_enter",
+"_operation_exit"
+],
+"doc":"documentation/internals/Bindings & Dispatch.md",
+"areas":[
+"bindings"
+]
+},
+{
+"id":"bind-class-hook",
+"name":"Structure class hook",
+"group":"bindings",
+"files":[
+"src/bindings/bindings_common.hpp"
+],
+"plain":"Makes every matrix the engine returns appear in Python as its structure's class (DenseMatrix, TriangularMatrix, ...), whatever its number type.",
+"owns":"Python class of an engine object from its Structure tag",
+"entry_points":[
+"polymorphic_type_hook",
+"structure_class_of"
+],
+"doc":"documentation/internals/Bindings & Dispatch.md",
+"areas":[
+"bindings"
+]
+},
+{
+"id":"gil-adapter",
+"name":"GIL release and watched-call adapter",
+"group":"bindings",
+"files":[
+"src/bindings/bindings_common.hpp"
+],
+"plain":"Lets long engine work run without blocking other Python threads, and makes it interruptible with Ctrl-C and show progress, by size of the work.",
+"owns":"release threshold (2^14 early / 2^18), storage pins, BLAS turn for cubic work, run_watched",
+"entry_points":[
+"without_gil",
+"without_gil_over",
+"watched",
+"GilKept",
+"GilRelease"
+],
+"doc":"documentation/internals/Bindings & Dispatch.md",
+"areas":[
+"bindings"
+]
+},
+{
+"id":"operand-front",
+"name":"Operand front",
+"group":"bindings",
+"files":[
+"src/bindings/operand.hpp"
+],
+"plain":"Decides once what the other side of an operator is (a number, a list, a NumPy array, a PyCauset matrix or vector), the same way for every operator.",
+"owns":"operand kind; comparison and bitwise scalar operands; huge-int comparisons; vector broadcast check",
+"entry_points":[
+"operand_of",
+"compare_operand",
+"bitwise_operand",
+"huge_int_compare",
+"check_vector_broadcast"
+],
+"doc":"documentation/dev/design/VECTORS_AS_MATRICES.md",
+"areas":[
+"bindings"
+]
+},
+{
+"id":"scalar-args",
+"name":"Scalar reader (NEP 50)",
+"group":"bindings",
+"files":[
+"src/bindings/scalar_args.hpp"
+],
+"plain":"Reads a Python or NumPy number as NumPy 2 does: plain Python numbers adapt to the matrix's type, NumPy numbers keep their own.",
+"owns":"weak and strong scalars; arithmetic operator kinds",
+"entry_points":[
+"to_scalar_arg",
+"scalar_arg_from_pyint",
+"scalar_kind"
+],
+"doc":"documentation/internals/Bindings & Dispatch.md",
+"areas":[
+"bindings"
+]
+},
+{
+"id":"size-dtype-args",
+"name":"Size and dtype arguments",
+"group":"bindings",
+"files":[
+"src/bindings/size_arg.hpp",
+"src/bindings/bindings_common.hpp"
+],
+"plain":"Checks the sizes and number types users pass to constructors, with NumPy's errors.",
+"owns":"size argument caster; dtype through Python's normalize_dtype",
+"entry_points":[
+"SizeArg",
+"dim_arg",
+"dtype_arg"
+],
+"doc":"documentation/internals/Bindings & Dispatch.md",
+"areas":[
+"bindings"
+]
+},
+{
+"id":"element-conversion",
+"name":"Element conversion",
+"group":"bindings",
+"files":[
+"src/bindings/element_conversion.hpp"
+],
+"plain":"Turns one Python value into one stored element (and back) with NumPy's assignment rules: ints must fit, floats truncate, complex cannot go into real.",
+"owns":"NumPy element-assignment rules; result values to Python",
+"entry_points":[
+"py_to_element",
+"element_to_py",
+"reduction_to_py",
+"NumpyWire"
+],
+"doc":"documentation/internals/Bindings & Dispatch.md",
+"areas":[
+"bindings"
+]
+},
+{
+"id":"numpy-dtype-table",
+"name":"NumPy dtype table",
+"group":"bindings",
+"files":[
+"src/bindings/numpy_dtypes.hpp"
+],
+"plain":"The one translation table between PyCauset's number types and NumPy's.",
+"owns":"engine dtype <-> NumPy kind and itemsize",
+"entry_points":[
+"dtype_from_numpy",
+"numpy_dtype_of"
+],
+"doc":"documentation/internals/Bindings & Dispatch.md",
+"areas":[
+"bindings"
+]
+},
+{
+"id":"numpy-import",
+"name":"NumPy import",
+"group":"bindings",
+"files":[
+"src/bindings/numpy_import.hpp"
+],
+"plain":"Copies a NumPy array into a new PyCauset matrix or vector so the engine can compute with it; also emits the dtype warnings.",
+"owns":"normalisation, strided copy, bool packing, dtype warnings, vector @ matrix path",
+"entry_points":[
+"matrix_from_numpy",
+"vector_from_numpy",
+"maybe_warn_float_underpromotion",
+"maybe_warn_narrow_division",
+"vecmat"
+],
+"doc":"documentation/internals/Bindings & Dispatch.md",
+"areas":[
+"bindings"
+]
+},
+{
+"id":"numpy-export",
+"name":"NumPy export and its guard",
+"group":"bindings",
+"files":[
+"src/bindings/bind_matrix.cpp",
+"src/bindings/numpy_export_guard.hpp"
+],
+"plain":"Turns a PyCauset matrix into a NumPy array (one copy), refusing exports too big for memory or above the user's ceiling.",
+"owns":"export routes (causal unpack, write-out, buffer hand-off, copy); size guard",
+"entry_points":[
+"export_numpy",
+"_to_numpy_fast",
+"_export_check",
+"ensure_numpy_export_bytes_allowed"
+],
+"doc":"documentation/internals/Python Internals.md",
+"areas":[
+"bindings"
+]
+},
+{
+"id":"element-slots",
+"name":"Element fast path (CPython slots)",
+"group":"bindings",
+"files":[
+"src/bindings/fast_subscript.hpp",
+"src/bindings/bind_matrix.cpp",
+"src/bindings/bind_vector.cpp"
+],
+"plain":"Makes M[i, j] and v[i] as fast as NumPy's by skipping pybind11 for plain integer keys.",
+"owns":"integer-key reads and writes straight to the element functions",
+"entry_points":[
+"install",
+"matrix_subscript",
+"matrix_ass_subscript",
+"vector_item"
+],
+"doc":"documentation/internals/Bindings & Dispatch.md",
+"areas":[
+"bindings"
+]
+},
+{
+"id":"subscript-parser",
+"name":"Subscript parser",
+"group":"bindings",
+"files":[
+"src/bindings/matrix_indexing.cpp",
+"src/bindings/matrix_indexing.hpp"
+],
+"plain":"Understands every NumPy-style index: numbers, slices, ..., lists and arrays of positions, True/False masks.",
+"owns":"ParsedIndex from a key; index arrays read in place",
+"entry_points":[
+"parse_matrix_subscript",
+"slice_from_object",
+"array_slice",
+"int_list_slice"
+],
+"doc":"documentation/internals/Bindings & Dispatch.md",
+"areas":[
+"bindings"
+]
+},
+{
+"id":"getitem-dispatch",
+"name":"Read dispatch (M[key])",
+"group":"bindings",
+"files":[
+"src/bindings/matrix_indexing.cpp",
+"src/bindings/bind_vector.cpp"
+],
+"plain":"Chooses how to answer M[key]: a view, a lazy selection, a fast gather, or a copy, depending on the key and the matrix's structure.",
+"owns":"read route per key; principal-window class; structured gather",
+"entry_points":[
+"matrixbase_getitem_dispatch",
+"dense_getitem",
+"principal_window",
+"gather",
+"vector_getitem",
+"element_get"
+],
+"doc":"documentation/internals/Bindings & Dispatch.md",
+"areas":[
+"bindings"
+]
+},
+{
+"id":"setitem-dispatch",
+"name":"Write dispatch (M[key] = x)",
+"group":"bindings",
+"files":[
+"src/bindings/matrix_indexing.cpp",
+"src/bindings/bind_vector.cpp"
+],
+"plain":"Writes values into a selection with NumPy's casting and broadcasting, all or nothing, respecting each structure's rules.",
+"owns":"value conversion, view fold, scatter or element writes, rollback, causal-set order check",
+"entry_points":[
+"matrixbase_setitem_dispatch",
+"dense_assign",
+"setitem_elementwise",
+"fold_value_view_for_write",
+"element_set_checked",
+"vector_setitem"
+],
+"doc":"documentation/internals/Bindings & Dispatch.md",
+"areas":[
+"bindings"
+]
+},
+{
+"id":"destination-binding",
+"name":"In-place / out= binding",
+"group":"bindings",
+"files":[
+"src/bindings/bind_matrix.cpp"
+],
+"plain":"Lets A += x and out= write results straight into an existing matrix's storage.",
+"owns":"the Python-side scope of core::Destination; assign",
+"entry_points":[
+"_Destination",
+"_assign"
+],
+"doc":"documentation/dev/design/MEMORY_PLAN.md",
+"areas":[
+"bindings"
+]
+},
+{
+"id":"bind-core",
+"name":"bind_core: settings, reductions, shapes",
+"group":"bindings",
+"files":[
+"src/bindings/bind_core.cpp"
+],
+"plain":"Threads, memory settings, sums and extremes, running sums, casts and reshapes exposed to Python.",
+"owns":"settings, reductions, scans, casts, shape helpers, MemoryGovernor class",
+"entry_points":[
+"set_num_threads",
+"sum",
+"_reduce_axis",
+"_scan",
+"_cast",
+"_ravel",
+"_reshape",
+"MemoryGovernor"
+],
+"doc":"documentation/internals/Bindings & Dispatch.md",
+"areas":[
+"bindings"
+]
+},
+{
+"id":"bind-matrix",
+"name":"bind_matrix: matrix classes",
+"group":"bindings",
+"files":[
+"src/bindings/bind_matrix.cpp"
+],
+"plain":"The ten matrix classes and all their operators (+, @, ==, &, ...), plus saving/pickling helpers.",
+"owns":"classes, operators, export, storage open, pickling, materialize",
+"entry_points":[
+"__add__",
+"__matmul__",
+"__eq__",
+"_open_storage",
+"_storage_from",
+"materialize",
+"_pack_as"
+],
+"doc":"documentation/internals/Bindings & Dispatch.md",
+"areas":[
+"bindings"
+]
+},
+{
+"id":"bind-block",
+"name":"bind_block: BlockMatrix",
+"group":"bindings",
+"files":[
+"src/bindings/bind_block.cpp"
+],
+"plain":"A matrix made of blocks, each of any type, never assembled.",
+"owns":"BlockMatrix construction and grid questions",
+"entry_points":[
+"BlockMatrix",
+"get_block",
+"set_block",
+"refine_partitions"
+],
+"doc":"documentation/internals/Bindings & Dispatch.md",
+"areas":[
+"bindings"
+]
+},
+{
+"id":"bind-vector",
+"name":"bind_vector: vectors",
+"group":"bindings",
+"files":[
+"src/bindings/bind_vector.cpp"
+],
+"plain":"The vector class; every vector operation runs as the matrix operation on its row.",
+"owns":"DenseVector, vector operators via the 1 x n row",
+"entry_points":[
+"DenseVector",
+"__add__",
+"dot",
+"fill",
+"materialize"
+],
+"doc":"documentation/dev/design/VECTORS_AS_MATRICES.md",
+"areas":[
+"bindings"
+]
+},
+{
+"id":"bind-math",
+"name":"bind_math: functions and linear algebra",
+"group":"bindings",
+"files":[
+"src/bindings/bind_math.cpp"
+],
+"plain":"Element-wise functions (exp, where, clip...), solvers, decompositions and eigenvalues exposed to Python.",
+"owns":"element-wise functions by name, linear algebra, eigen, causal-matrix questions",
+"entry_points":[
+"_unary_math",
+"_binary_function",
+"_ternary",
+"qr",
+"svd",
+"solve",
+"eig",
+"_eig_topk",
+"_inv",
+"_compute_k_matrix"
+],
+"doc":"documentation/project/protocols/Adding Operations.md",
+"areas":[
+"bindings"
+]
+},
+{
+"id":"bind-order",
+"name":"bind_order: order layer",
+"group":"bindings",
+"files":[
+"src/bindings/bind_causet.cpp",
+"src/bindings/bind_math.cpp",
+"src/bindings/bind_order.cpp"
+],
+"plain":"The bridge from Python to the order layer: private functions the causal-set class calls, and the warning shown before a large bit build.",
+"owns":"build notice text and threshold (64 MiB), notice queue for pool threads, test hooks",
+"entry_points":[
+"_Edges",
+"_EmbeddedPoints",
+"_build_bits",
+"_chain_ranks",
+"_closure",
+"_edges_lists",
+"_interval_counts",
+"_longest_chain",
+"_moved_matrix",
+"_natural_labelling",
+"_order_family",
+"_order_line",
+"_percolation",
+"_points_matrix",
+"_relation_matrix",
+"_restrict_bits",
+"_set_order_route",
+"_sprinkle_points",
+"_transitive_reduction",
+"notice"
+],
+"doc":"documentation/internals/Order Layer.md",
+"areas":[
+"bindings",
+"order"
+]
+},
+{
+"id":"bind-causet",
+"name":"bind_causet: spacetimes",
+"group":"bindings",
+"files":[
+"src/bindings/bind_causet.cpp"
+],
+"plain":"The spacetime regions points are sprinkled into (Minkowski and conformal diamonds, the dominance cube).",
+"owns":"native spaces",
+"entry_points":[
+"_MinkowskiDiamond",
+"_ConformalDiamond",
+"_DominanceCube"
+],
+"doc":"documentation/internals/Order Layer.md",
+"areas":[
+"bindings"
+]
+},
+{
+"id":"bind-persistence",
+"name":"bind_persistence: save and load",
+"group":"bindings",
+"files":[
+"src/bindings/bind_persistence.cpp"
+],
+"plain":"Writes a matrix's data into a .pycauset file with a checksum, and saves cached results (determinants, eigenvalues) alongside.",
+"owns":"payload write and checksum, derived-cache codec, save sections",
+"entry_points":[
+"_write_payload",
+"_payload_checksum",
+"_save_pending",
+"_write_dense_section",
+"_derived_cache_export"
+],
+"doc":"documentation/internals/PyCauset Container Format.md",
+"areas":[
+"bindings"
+]
+},
+{
+"id":"bind-diagnostics",
+"name":"bind_diagnostics: test switches",
+"group":"bindings",
+"files":[
+"src/bindings/bind_diagnostics.cpp"
+],
+"plain":"Knobs and counters the tests use to simulate low memory and to trace what the engine did.",
+"owns":"memory overrides, I/O switches, kernel / IO traces, read gate",
+"entry_points":[
+"_memory_pressure",
+"_set_explicit_reads",
+"_trace_open",
+"_debug_read_gate_start"
+],
+"doc":"documentation/internals/Testing & Benchmarks.md",
+"areas":[
+"bindings"
+]
+},
+{
+"id":"zip-entry",
+"name":"Zip entry steps",
+"group":"operator",
+"files":[
+"src/math/ZipEntry.hpp"
+],
+"plain":"The checklist every two-or-more-operand element-wise operation follows before computing: shapes broadcast, transposed inputs flipped, result class picked, result made.",
+"owns":"broadcast shape, orientation rule, result class (1 x 1 operand as a map), result creation, operand packing",
+"entry_points":[
+"zip::broadcast_shape",
+"zip::runs_transposed",
+"zip::result_class",
+"zip::operand",
+"zip::run"
+],
+"doc":"documentation/dev/design/OPERATOR_LAYER.md",
+"areas":[
+"elementwise"
+]
+},
+{
+"id":"entry-plan",
+"name":"Entry plan",
+"group":"plan",
+"files":[
+"include/pycauset/math/EntryPlan.hpp",
+"src/math/EntryPlan.cpp"
+],
+"plain":"Before an element-wise, reduce, scan or gather call touches data, it books memory for its result and checks it fits (RAM or a file). It reserves no working memory.",
+"owns":"operands as plan records, result bytes from the class's own size; no working memory",
+"entry_points":[
+"entry_plan",
+"result_bytes_of"
+],
+"doc":"documentation/dev/design/MEMORY_PLAN.md",
+"areas":[
+"elementwise",
+"memory-io"
+],
+"read":[
+"documentation/dev/design/MEMORY_PLAN.md",
+"documentation/project/protocols/Adding Operations.md"
+]
+},
+{
+"id":"zip-family",
+"name":"Zip family",
+"group":"operator",
+"files":[
+"src/math/ZipFamily.hpp",
+"src/math/ZipArithmetic.cpp",
+"src/math/ZipCompare.cpp",
+"src/math/ZipBitwise.cpp",
+"src/math/ZipDivision.cpp",
+"src/math/ZipShiftPower.cpp",
+"src/math/ZipExtremum.cpp",
+"src/math/ZipFloatFunctions.cpp",
+"src/math/Extremum.hpp",
+"src/math/PowerValues.hpp"
+],
+"plain":"The one loop that combines matrices element by element (A + B, A < B, where(c, x, y)); the operation itself is a small plug-in.",
+"owns":"routes (identity, diagonal, bit words, flat, square tiles, tiled rows), stored type, integer result extremes kept",
+"entry_points":[
+"zip::binary",
+"zip::nary",
+"zip::dispatch",
+"zip::Side",
+"zip::Bounds"
+],
+"doc":"documentation/dev/design/OPERATOR_LAYER.md",
+"areas":[
+"elementwise"
+],
+"read":[
+"documentation/dev/design/OPERATOR_LAYER.md",
+"documentation/guides/Element-wise Math.md",
+"documentation/project/protocols/Adding Operations.md"
+]
+},
+{
+"id":"map-family",
+"name":"Map family",
+"group":"operator",
+"files":[
+"src/math/MapFamily.hpp"
+],
+"plain":"The one loop that applies a function to each element of one matrix (exp, abs, A * 2, astype).",
+"owns":"flat, diagonal, packed bool and band routes; O(1) two-valued views; zero result",
+"entry_points":[
+"map::unary",
+"map::into",
+"map::dense",
+"map::two_valued",
+"map::flat_walk",
+"map::Identity"
+],
+"doc":"documentation/dev/design/OPERATOR_LAYER.md",
+"areas":[
+"elementwise"
+],
+"read":[
+"documentation/dev/design/OPERATOR_LAYER.md",
+"documentation/guides/Element-wise Math.md",
+"documentation/project/protocols/Adding Operations.md"
+]
+},
+{
+"id":"reduce-family",
+"name":"Reduce family",
+"group":"operator",
+"files":[
+"src/math/ReduceFamily.hpp",
+"src/math/ReduceAccumulators.hpp"
+],
+"plain":"The one loop that boils a matrix, or each row or column, down to a number (sum, max, argmax, count).",
+"owns":"accumulators, mirrored halves, bits by counts, lanes, positions, pending rows",
+"entry_points":[
+"reduce::run",
+"reduce::each_row",
+"reduce::each_column",
+"reduce::run_rows",
+"lines_of"
+],
+"doc":"documentation/dev/design/OPERATOR_LAYER.md",
+"areas":[
+"elementwise"
+],
+"read":[
+"documentation/dev/design/LINES_FAMILY.md",
+"documentation/dev/design/OPERATOR_LAYER.md",
+"documentation/guides/howto/Norms Rank and Reductions.md",
+"documentation/project/protocols/Adding Operations.md"
+]
+},
+{
+"id":"scan-family",
+"name":"Scan family",
+"group":"operator",
+"files":[
+"src/math/ScanFamily.hpp"
+],
+"plain":"The loop for running totals along a line (cumsum, cumprod).",
+"owns":"running value along rows, columns or flat; result class; interrupt checks",
+"entry_points":[
+"scan::run",
+"scan::result"
+],
+"doc":"documentation/dev/design/SCAN_FAMILY.md",
+"areas":[
+"elementwise"
+],
+"read":[
+"documentation/dev/design/SCAN_FAMILY.md",
+"documentation/project/protocols/Adding Operations.md"
+]
+},
+{
+"id":"value-reader",
+"name":"Value reader",
+"group":"reads",
+"files":[
+"src/math/Values.hpp",
+"src/math/ValuesInt.cpp",
+"src/math/ValuesUInt.cpp",
+"src/math/ValuesReal.cpp",
+"src/math/ValuesComplex.cpp",
+"include/pycauset/math/ViewRead.hpp",
+"src/math/ViewReadKernels.hpp"
+],
+"plain":"Hands any matrix's true values (factor, transpose, conjugate applied) to a loop, whatever its storage class.",
+"owns":"per-class read functions bound once; segments, rows, blocks, bit runs, diagonal; read probe for measured bounds",
+"entry_points":[
+"values::Reader",
+"read_rows",
+"read_diagonal",
+"read_pieces",
+"values::two_values_of",
+"values::bit_words"
+],
+"doc":"documentation/dev/design/OPERATOR_LAYER.md",
+"areas":[
+"elementwise"
+],
+"read":[
+"documentation/dev/design/OPERATOR_LAYER.md"
+]
+},
+{
+"id":"view-rule",
+"name":"View rule",
+"group":"reads",
+"files":[
+"include/pycauset/math/ViewValue.hpp"
+],
+"plain":"The single formula for what an element of a view is worth: conjugate of (stored value times factor), with NumPy's rounding and wrapping; structural zeros stay +0.",
+"owns":"factor and conjugation (not transposition), structural zeros, Hermitian diagonal, factor composition",
+"entry_points":[
+"compose_factors",
+"hermitian_diagonal",
+"view_changes_zero",
+"view_value",
+"view_values"
+],
+"doc":"documentation/dev/design/OPERATOR_LAYER.md",
+"areas":[
+"elementwise",
+"objects-eval"
+],
+"read":[
+"documentation/dev/design/LAZY.md",
+"documentation/guides/Lazy Evaluation.md"
+]
+},
+{
+"id":"raw-rows",
+"name":"Raw rows",
+"group":"reads",
+"files":[
+"include/pycauset/math/RawRows.hpp"
+],
+"plain":"Fast bulk copy of stored numbers out of packed (triangular, symmetric, bit) storage.",
+"owns":"bulk stored reads, bit packing and unpacking",
+"entry_points":[
+"raw_rows",
+"planned_rows",
+"pack_bytes",
+"unpack_bits",
+"select_words"
+],
+"doc":"documentation/dev/design/ACCESS_PLANNER.md",
+"areas":[
+"elementwise"
+]
+},
+{
+"id":"access-planner",
+"name":"Access planner",
+"group":"reads",
+"files":[
+"include/pycauset/math/Access.hpp"
+],
+"plain":"Knows where each element physically sits and in which order to read a region so disk pages are read about once.",
+"owns":"Layout, pieces in stored order, band height (from a nested Plan::step past 64 MB)",
+"entry_points":[
+"access::layout_of",
+"access::plan",
+"access::read",
+"access::bands",
+"io::ask_band"
+],
+"doc":"documentation/dev/design/ACCESS_PLANNER.md",
+"areas":[
+"elementwise"
+],
+"read":[
+"documentation/dev/design/ACCESS_PLANNER.md"
+]
+},
+{
+"id":"flat-walk",
+"name":"Flat walk",
+"group":"reads",
+"files":[
+"src/math/MapFamily.hpp"
+],
+"plain":"For plain dense operands, streams their bytes in big pieces, by explicit file reads when the file is past memory.",
+"owns":"flat pieces of min(64 MB, total/32); explicit or mapped route per operand; operand given twice read once",
+"entry_points":[
+"map::flat_walk",
+"map::flat_pieces"
+],
+"doc":"documentation/dev/design/EXPLICIT_READS.md",
+"areas":[
+"elementwise"
+]
+},
+{
+"id":"structure-algebra",
+"name":"Structure algebra",
+"group":"operator",
+"files":[
+"include/pycauset/core/StructureResolver.hpp",
+"src/core/StructureResolver.cpp"
+],
+"plain":"Decides the result's matrix class (triangular, symmetric, diagonal...) from simple declared facts about the operation (keeps zeros, odd, commutes).",
+"owns":"result class of f(a, b) and f(a, b, c); which (class, dtype) is writable",
+"entry_points":[
+"structure::resolve_result_structure",
+"structure::writable",
+"structure::BinaryAlgebra"
+],
+"doc":"documentation/dev/design/OPERATOR_LAYER.md",
+"areas":[
+"elementwise"
+],
+"read":[
+"documentation/dev/design/OPERATOR_LAYER.md",
+"documentation/guides/Matrix Guide.md",
+"documentation/internals/Square-only Assumptions.md",
+"documentation/project/protocols/Adding Types.md"
+]
+},
+{
+"id":"pattern",
+"name":"Pattern",
+"group":"operator",
+"files":[
+"src/math/Pattern.hpp"
+],
+"plain":"The same class rule for one-operand functions, plus where a class stores values and the zero-block shortcut.",
+"owns":"unary result class, stored columns, structural-zero rule, zero_result",
+"entry_points":[
+"pattern::unary_result",
+"pattern::stored_columns",
+"pattern::StructuralRule",
+"pattern::zero_result",
+"pattern::keeps_class"
+],
+"doc":"documentation/dev/design/OPERATOR_LAYER.md",
+"areas":[
+"elementwise"
+],
+"read":[
+"documentation/dev/design/OPERATOR_LAYER.md"
+]
+},
+{
+"id":"promotion",
+"name":"Promotion table",
+"group":"dtype",
+"files":[
+"include/pycauset/core/PromotionResolver.hpp",
+"src/core/PromotionResolver.cpp"
+],
+"plain":"NumPy's rules for which number type a result has and which type a loop computes in.",
+"owns":"result and compute dtypes",
+"entry_points":[
+"promotion::compute_dtype_for",
+"promotion::resolve",
+"promotion::resolve_accumulate",
+"promotion::resolve_compare",
+"promotion::resolve_float",
+"promotion::resolve_power",
+"promotion::resolve_scalar",
+"promotion::scalar_dtype",
+"resolve_accumulate"
+],
+"doc":"documentation/internals/DType System.md",
+"areas":[
+"elementwise",
+"python"
+],
+"read":[
+"documentation/dev/design/BIT_PLANES.md",
+"documentation/dev/design/TIERS.md",
+"documentation/guides/Differences from NumPy.md",
+"documentation/guides/howto/Choose a dtype.md",
+"documentation/internals/DType System.md"
+]
+},
+{
+"id":"value-bounds",
+"name":"Value bounds",
+"group":"dtype",
+"files":[
+"include/pycauset/math/ValueBounds.hpp",
+"src/math/ValueBounds.cpp"
+],
+"plain":"Integers never silently overflow: a result type is widened when the inputs' actual value range needs it.",
+"owns":"integer result dtype by exact range",
+"entry_points":[
+"int_range",
+"bounded_int_dtype",
+"pending_int_bound",
+"widen"
+],
+"doc":"documentation/dev/design/VALUE_BOUNDS.md",
+"areas":[
+"elementwise"
+],
+"read":[
+"documentation/dev/design/VALUE_BOUNDS.md",
+"documentation/guides/Differences from NumPy.md",
+"documentation/guides/Value Bounds.md",
+"documentation/internals/DType System.md"
+]
+},
+{
+"id":"measured-bounds",
+"name":"Measured bounds (read probe)",
+"group":"dtype",
+"files":[
+"include/pycauset/math/Reductions.hpp",
+"src/math/Reductions.cpp"
+],
+"plain":"Learns an integer matrix's range while the operation reads it, so no separate scan is needed first.",
+"owns":"MeasuredReads scope; readers add the values they hand out; extremes kept when the whole storage was read",
+"entry_points":[
+"measured",
+"MeasuredReads",
+"ReadProbe",
+"measures_extremes"
+],
+"doc":"documentation/dev/design/VALUE_BOUNDS.md",
+"areas":[
+"elementwise"
+]
+},
+{
+"id":"dtype-rules",
+"name":"Dtype rulebook",
+"group":"dtype",
+"files":[
+"include/pycauset/math/DtypeRules.hpp"
+],
+"plain":"Per-number-type arithmetic used inside loops (wrapping, complex order, NaN tests).",
+"owns":"Rules<T>",
+"entry_points":[
+"rules::Rules",
+"rules::float_dtype",
+"rules::float_part_bits",
+"rules::compute_dtype"
+],
+"doc":"documentation/dev/design/OPERATOR_LAYER.md",
+"areas":[
+"elementwise"
+],
+"read":[
+"documentation/dev/Dtype Exceptions.md",
+"documentation/dev/design/OPERATOR_LAYER.md",
+"documentation/dev/design/TIERS.md",
+"documentation/internals/DType System.md"
+]
+},
+{
+"id":"dtype-dispatch",
+"name":"Dtype dispatch",
+"group":"dtype",
+"files":[
+"include/pycauset/core/DTypeDispatch.hpp"
+],
+"plain":"The one table of which matrix kinds exist for which number types (83 combinations), and the switch that turns a runtime tag into the right C++ class.",
+"owns":"offered(), ClassOf, building, opening and adopting storage per (structure, dtype); BLOCK is not in it",
+"entry_points":[
+"adopt_matrix",
+"is_offered",
+"make_matrix",
+"offered",
+"open_matrix",
+"visit_dtype",
+"visit_dtype_in",
+"visit_matrix",
+"with_blas_data"
+],
+"doc":"documentation/project/protocols/Adding Types.md",
+"areas":[
+"elementwise",
+"objects-eval"
+],
+"read":[
+"documentation/internals/DType System.md",
+"documentation/project/protocols/Adding Types.md"
+]
+},
+{
+"id":"class-questions",
+"name":"Class questions",
+"group":"dtype",
+"files":[
+"include/pycauset/core/ClassQuestions.hpp"
+],
+"plain":"Asks 'which kind of matrix is this?' by its label instead of C++ type inspection, so every packed matrix can share one implementation.",
+"owns":"tag-based class identity, checked against RTTI in debug and tests",
+"entry_points":[
+"cls::as",
+"cls::bit_view",
+"cls::closure",
+"cls::expect",
+"cls::holds_structure",
+"cls::stored_diagonal",
+"cls::typed_window"
+],
+"doc":"documentation/project/protocols/Adding Types.md",
+"areas":[
+"elementwise",
+"objects-eval"
+],
+"read":[
+"documentation/project/protocols/Adding Types.md"
+]
+},
+{
+"id":"block-ops",
+"name":"Grid lowering",
+"group":"operator",
+"files":[
+"include/pycauset/math/BlockOps.hpp",
+"src/bindings/bind_block.cpp",
+"src/math/BlockOps.cpp"
+],
+"plain":"The one place that runs an operation block by block on a grid: element-wise operations per tile, products as sums of block products.",
+"owns":"refinement of partitions, cuts, per-tile lowering, block products, mirrored tiles",
+"entry_points":[
+"block::cut",
+"block::grid_of",
+"block::matmul",
+"block::mirrored_tiles",
+"block::tilewise",
+"refine_partitions"
+],
+"doc":"documentation/dev/design/BLOCK_MATRICES.md",
+"areas":[
+"elementwise",
+"objects-eval"
+],
+"read":[
+"documentation/dev/design/BLOCK_MATRICES.md",
+"documentation/internals/Block Matrices.md"
+]
+},
+{
+"id":"elementwise-entries",
+"name":"Element-wise entries (two or more operands)",
+"group":"entry",
+"files":[
+"src/math/Elementwise.cpp",
+"src/math/Compare.cpp",
+"src/math/Bitwise.cpp",
+"src/math/BinaryFunctions.cpp",
+"src/math/Select.cpp"
+],
+"plain":"The front doors for A + B, A < B, A & B, maximum, where, clip: they pick the dtype and the shortcuts, then hand off to the zip family.",
+"owns":"dtype, O(1) rules, exact 64-bit path, lazy sums",
+"entry_points":[
+"add",
+"subtract",
+"elementwise_multiply",
+"elementwise_divide",
+"compare",
+"bitwise",
+"bitwise_not",
+"binary_function",
+"where",
+"clip"
+],
+"doc":"documentation/project/protocols/Adding Operations.md",
+"areas":[
+"elementwise"
+]
+},
+{
+"id":"map-entries",
+"name":"Map entries (one operand)",
+"group":"entry",
+"files":[
+"src/math/ElementwiseMath.cpp",
+"src/math/ElementwiseTranscendental.cpp",
+"src/math/ElementwisePredicates.cpp",
+"src/math/ElementwiseParams.cpp",
+"src/math/ScalarOps.cpp",
+"src/math/ScalarOpsDetail.hpp",
+"src/math/Conversions.cpp"
+],
+"plain":"Front doors for exp, abs, round, A * 2, -A, A ** 2, astype: pick dtype and class, use an O(1) view where possible, else the map family.",
+"owns":"function tables, integer routes, powers, scalar rules, factor views, casts, packing",
+"entry_points":[
+"unary_math",
+"scalar_power",
+"round_decimals",
+"nan_to_num",
+"angle",
+"scalar_op",
+"negate",
+"run_exact",
+"convert",
+"pack_as",
+"write_out"
+],
+"doc":"documentation/dev/design/OPERATOR_LAYER.md",
+"areas":[
+"elementwise"
+]
+},
+{
+"id":"reduction-entries",
+"name":"Reduction entries",
+"group":"entry",
+"files":[
+"src/math/Reductions.cpp",
+"src/math/ReductionsAxis.cpp",
+"src/math/ReductionsAxisOrder.cpp"
+],
+"plain":"Front doors for sum, max, argmax, count, trace and their per-row/column forms; some answers are remembered.",
+"owns":"compute kind, cached scalars, product shortcuts, order-layer counts",
+"entry_points":[
+"sum",
+"trace",
+"prod",
+"extremes",
+"nanextremes",
+"count",
+"contains",
+"nansum",
+"sq_deviations",
+"arg_extreme",
+"frobenius_norm",
+"reduce_axis",
+"vector_norms"
+],
+"doc":"documentation/dev/design/DERIVED_CACHE.md",
+"areas":[
+"elementwise"
+]
+},
+{
+"id":"scan-entry",
+"name":"Scan entry",
+"group":"entry",
+"files":[
+"src/math/Scans.cpp"
+],
+"plain":"Front door for cumsum and cumprod and their nan forms.",
+"owns":"result dtype by resolve_accumulate",
+"entry_points":[
+"accumulate"
+],
+"doc":"documentation/dev/design/SCAN_FAMILY.md",
+"areas":[
+"elementwise"
+]
+},
+{
+"id":"gather",
+"name":"Gathers, scatters and shapes",
+"group":"entry",
+"files":[
+"src/math/Gather.cpp",
+"include/pycauset/math/Gather.hpp"
+],
+"plain":"Indexing (A[rows, cols], masks, nonzero), assignment into dense matrices, and reshape / band / flip / ravel copies.",
+"owns":"own row loops and bit loops; plan for gathers, none for scatters",
+"entry_points":[
+"gather_dense",
+"gather_rows",
+"gather_reshaped",
+"gather_band",
+"gather_flipped",
+"gather_flat",
+"scatter_dense",
+"index_positions",
+"window_copy"
+],
+"doc":"documentation/dev/design/ACCESS_PLANNER.md",
+"areas":[
+"elementwise"
+]
+},
+{
+"id":"structure-checks",
+"name":"Structure checks",
+"group":"entry",
+"files":[
+"src/math/StructureChecks.cpp"
+],
+"plain":"Answers 'is this matrix symmetric / antisymmetric / Hermitian?' by reading it.",
+"owns":"tolerance and exact mirror tests; causal input checks",
+"entry_points":[
+"has_structure",
+"has_exact_structure",
+"causal_input_check"
+],
+"doc":"documentation/dev/design/OPERATOR_LAYER.md",
+"areas":[
+"elementwise"
+]
+},
+{
+"id":"kron",
+"name":"Kron and outer",
+"group":"entry",
+"files":[
+"src/math/Kron.cpp"
+],
+"plain":"Kronecker and outer products: every pair of elements multiplied into a big result.",
+"owns":"dtype by value bounds, tiled loop, raw writes",
+"entry_points":[
+"kron",
+"outer_product"
+],
+"doc":"",
+"areas":[
+"elementwise"
+]
+},
+{
+"id":"vector-ops",
+"name":"Vector ops and products",
+"group":"entry",
+"files":[
+"src/math/VectorOps.cpp",
+"src/math/VectorProducts.cpp"
+],
+"plain":"Vectors are treated as 1 x n matrices for element-wise work; plus diagonal, dot, cross and norm.",
+"owns":"vector to row and back; diagonal; dot, cross, norm",
+"entry_points":[
+"as_row_matrix",
+"as_vector",
+"binary_op",
+"diagonal_of",
+"dot",
+"cross_product",
+"norm"
+],
+"doc":"documentation/dev/design/VECTORS_AS_MATRICES.md",
+"areas":[
+"elementwise"
+]
+},
+{
+"id":"lazy-elementwise",
+"name":"Lazy element-wise results",
+"group":"eval",
+"files":[
+"src/math/Elementwise.cpp",
+"src/math/ElementwiseMath.cpp",
+"src/math/Conversions.cpp"
+],
+"plain":"A + B, abs(A) or A.astype(...) can return at once and compute later, so a following product or sum reads the inputs directly.",
+"owns":"pending results and rows made on demand",
+"entry_points":[
+"lazy_zip",
+"lazy_abs",
+"lazy_cast",
+"elementwise_rows",
+"make_rows",
+"made_rows"
+],
+"doc":"documentation/dev/design/LAZY.md",
+"areas":[
+"elementwise"
+]
+},
+{
+"id":"core-plan",
+"name":"core::Plan",
+"group":"plan",
+"files":[
+"include/pycauset/core/MemoryPlan.hpp",
+"src/core/MemoryPlan.cpp"
+],
+"plain":"Before a calculation allocates anything, it states what it will need; the plan picks the cheapest way to do it that fits, or refuses with a clear message.",
+"owns":"route, working-memory claim, storage bound, disk check (E6d), per-storage residency, per-range keep, new file write route",
+"entry_points":[
+"Plan",
+"Plan(Cost)",
+"Plan::OnWorker",
+"Plan::Outside",
+"Plan::derived_fits",
+"Plan::governing_state",
+"Plan::keep",
+"Plan::of",
+"Plan::place",
+"Plan::require_export",
+"Plan::serve_only",
+"Plan::step",
+"Plan::writes",
+"claimed",
+"entry_plan",
+"route",
+"working"
+],
+"doc":"documentation/dev/design/MEMORY_PLAN.md",
+"areas":[
+"elementwise",
+"memory-io",
+"python",
+"runtime-verify"
+],
+"read":[
+"documentation/dev/design/EIGEN_PAST_RAM.md",
+"documentation/dev/design/MEMORY_PLAN.md",
+"documentation/internals/Memory and Data.md",
+"documentation/internals/Out of Core.md",
+"documentation/project/protocols/Adding Operations.md"
+]
+},
+{
+"id":"destination",
+"name":"Destination (out=, +=)",
+"group":"writes",
+"files":[
+"include/pycauset/core/Destination.hpp",
+"python/pycauset/_internal/api/inplace.py",
+"src/core/Destination.cpp"
+],
+"plain":"Makes A += B write straight into A's own memory when it safely can, instead of making a new matrix and copying.",
+"owns":"which result may be written over the destination's storage, state transfer otherwise",
+"entry_points":[
+"Destination",
+"Destination::Aside",
+"Destination::open",
+"Destination::take",
+"_Destination",
+"assign"
+],
+"doc":"documentation/internals/Architecture.md",
+"areas":[
+"elementwise",
+"memory-io",
+"objects-eval",
+"python"
+],
+"read":[
+"documentation/project/protocols/Adding Operations.md"
+]
+},
+{
+"id":"object-factory",
+"name":"ObjectFactory",
+"group":"objects",
+"files":[
+"include/pycauset/core/ObjectFactory.hpp",
+"src/core/ObjectFactory.cpp"
+],
+"plain":"Makes new matrices and vectors of a requested kind and type, and says how many bytes one would need before it is made.",
+"owns":"new storage, zero blocks (identity times 0), storage sizes for plans",
+"entry_points":[
+"clone_matrix",
+"clone_vector",
+"create_matrix",
+"create_vector",
+"create_zero",
+"storage_bytes"
+],
+"doc":"documentation/project/protocols/Adding Types.md",
+"areas":[
+"elementwise",
+"memory-io",
+"objects-eval"
+],
+"read":[
+"documentation/dev/design/VECTORS_AS_MATRICES.md",
+"documentation/guides/Matrix Guide.md",
+"documentation/guides/NxM Support.md",
+"documentation/guides/Vector Guide.md",
+"documentation/guides/howto/Build a Structured Matrix.md",
+"documentation/internals/Memory and Data.md",
+"documentation/internals/Square-only Assumptions.md",
+"documentation/project/protocols/Adding Types.md"
+]
+},
+{
+"id":"sink",
+"name":"io::Stored sink",
+"group":"writes",
+"files":[
+"include/pycauset/core/Stored.hpp",
+"src/core/Stored.cpp"
+],
+"plain":"The one object through which a calculation writes its result, so big results go to disk efficiently and correctly.",
+"owns":"pieces, packed-row padding, structural diagonal, rectangles, held rows; write_rows and write_whole helpers",
+"entry_points":[
+"bits",
+"done",
+"fill_whole",
+"finish",
+"held_rows",
+"io::Stored",
+"rows<T>",
+"write",
+"write_rows",
+"write_whole"
+],
+"doc":"documentation/dev/design/EXPLICIT_IO.md",
+"areas":[
+"elementwise",
+"memory-io",
+"python"
+],
+"read":[
+"documentation/dev/design/EXPLICIT_IO.md",
+"documentation/internals/Out of Core.md",
+"documentation/project/protocols/Adding Operations.md"
+]
+},
+{
+"id":"stored-rows",
+"name":"io::StoredRows",
+"group":"reads",
+"files":[
+"include/pycauset/core/StoredRows.hpp",
+"src/core/StoredRows.cpp"
+],
+"plain":"The one way a calculation walks through a large stored matrix piece by piece, with the next piece already loading.",
+"owns":"pieces, read-ahead, let-go, kept part, explicit buffers' claim, made rows of pending results",
+"entry_points":[
+"StoredRows",
+"ask_band",
+"explicit_route",
+"for_each",
+"pieces_by_bytes",
+"reached",
+"together",
+"walk_of"
+],
+"doc":"documentation/dev/design/EXPLICIT_READS.md",
+"areas":[
+"elementwise",
+"memory-io",
+"python"
+],
+"read":[
+"documentation/dev/design/EXPLICIT_IO.md",
+"documentation/dev/design/EXPLICIT_READS.md",
+"documentation/guides/howto/Bigger than RAM.md",
+"documentation/internals/Out of Core.md",
+"documentation/project/protocols/Adding Operations.md"
+]
+},
+{
+"id":"read-route",
+"name":"ReadRoute",
+"group":"reads",
+"files":[
+"include/pycauset/core/ReadRoute.hpp",
+"src/core/ReadRoute.cpp"
+],
+"plain":"Decides, once per call, whether a file is read through memory mapping or by direct disk reads, which are faster for files bigger than RAM.",
+"owns":"explicit (pread/ReadFile) or mapped per operand per call, with its reason; the Cursor's reads and prefetch threads",
+"entry_points":[
+"StoredRows::Cursor::get",
+"StoredRows::Cursor::prefetch",
+"choose_read_route",
+"explicit_read_min_bytes",
+"set_explicit_reads"
+],
+"doc":"documentation/dev/design/EXPLICIT_READS.md",
+"areas":[
+"elementwise",
+"memory-io"
+],
+"read":[
+"documentation/dev/design/EXPLICIT_IO.md",
+"documentation/dev/design/EXPLICIT_READS.md",
+"documentation/internals/Out of Core.md"
+]
+},
+{
+"id":"memory-mapper",
+"name":"MemoryMapper (the mapping)",
+"group":"persistence",
+"files":[
+"include/pycauset/core/MemoryMapper.hpp",
+"src/core/MemoryMapper.cpp"
+],
+"plain":"Where a matrix's bytes live: RAM or a memory-mapped file. It also carries the version number that moves on every write and the slots of remembered results.",
+"owns":"heap vs mapped file vs section, sizing and disk reserve, write route at map time, read/write handles, freshness, pending storage, version, derived-cache slots, temporaries, fork safety",
+"entry_points":[
+"MemoryMapper",
+"admit_private_write",
+"bump_version",
+"cache_get",
+"cache_put",
+"cache_snapshot",
+"ensure",
+"flush_for_reads",
+"fulfil",
+"get_data",
+"get_data_size",
+"pending",
+"produce",
+"read_handle",
+"require_storage_room",
+"set_storage_root",
+"take_write_handle",
+"version"
+],
+"doc":"documentation/internals/Memory and Data.md",
+"areas":[
+"elementwise",
+"memory-io",
+"objects-eval",
+"python"
+],
+"read":[
+"documentation/internals/Memory and Data.md",
+"documentation/internals/Storage Semantics.md"
+]
+},
+{
+"id":"derived-cache",
+"name":"Derived-value cache",
+"group":"eval",
+"files":[
+"include/pycauset/math/DerivedCache.hpp",
+"src/core/ProcessState.cpp"
+],
+"plain":"Remembers expensive whole-matrix answers (determinant, eigenvalues, factorizations, links) on the matrix's storage and forgets them the moment it is written.",
+"owns":"exact-view keys, keep rules for matrix results, counters",
+"entry_points":[
+"cache_put",
+"cached",
+"cached_matrix",
+"cached_pair",
+"cached_tuple",
+"cached_vector",
+"cached_when",
+"view_key"
+],
+"doc":"documentation/dev/design/DERIVED_CACHE.md",
+"areas":[
+"elementwise",
+"objects-eval",
+"python"
+],
+"read":[
+"documentation/dev/design/DERIVED_CACHE.md",
+"documentation/dev/design/LAZY.md",
+"documentation/guides/Lazy Evaluation.md",
+"documentation/guides/The PyCauset File Format.md",
+"documentation/guides/howto/Invert or Factor a Matrix.md",
+"documentation/internals/Memory and Data.md",
+"documentation/internals/PyCauset Container Format.md"
+]
+},
+{
+"id":"lazy-recipes",
+"name":"Lazy recipes (pending_result)",
+"group":"eval",
+"files":[
+"include/pycauset/math/LinearAlgebra.hpp",
+"src/math/Conversions.cpp",
+"src/math/Elementwise.cpp",
+"src/math/ElementwiseMath.cpp",
+"src/math/LinearAlgebra.cpp",
+"src/math/LinearAlgebraShared.hpp"
+],
+"plain":"Decides when a result is returned unevaluated (large products, sums, abs, casts, stepped slices, saved windows) and records what it would be.",
+"owns":"five recipe kinds, eligibility (size floor, depth 8, dtypes, no open destination for element-wise), the planned class",
+"entry_points":[
+"deferred_write_out",
+"keep_operand",
+"lazy_abs",
+"lazy_cast",
+"lazy_product",
+"lazy_selection",
+"lazy_zip",
+"pending_result",
+"plan_lazy_product",
+"recipe_depth"
+],
+"doc":"documentation/dev/design/LAZY.md",
+"areas":[
+"elementwise",
+"objects-eval"
+],
+"read":[
+"documentation/dev/design/LAZY.md",
+"documentation/guides/Lazy Evaluation.md",
+"documentation/guides/Pauli-Jordan.md",
+"documentation/guides/howto/Time an Operation.md",
+"documentation/project/protocols/Adding Operations.md"
+]
+},
+{
+"id":"thread-pool",
+"name":"Thread pool (ParallelFor)",
+"group":"threads",
+"files":[
+"include/pycauset/core/ParallelUtils.hpp",
+"src/compute/cpu/BlasGuard.cpp",
+"src/core/ParallelUtils.cpp"
+],
+"plain":"The engine's own team of worker threads, made once per process, that split big loops across the CPU cores.",
+"owns":"one pool per process (rebuilt after fork), hardware_concurrency workers, the budget count, 200 us idle spin",
+"entry_points":[
+"ThreadPool::instance",
+"ThreadPool::set_num_threads",
+"get_num_threads",
+"on_worker_thread",
+"set_num_threads"
+],
+"doc":"documentation/internals/Compute Architecture.md",
+"areas":[
+"elementwise",
+"python",
+"runtime-verify"
+],
+"read":[
+"documentation/guides/Advanced Usage.md",
+"documentation/guides/Performance Guide.md",
+"documentation/guides/howto/Threads and Memory.md",
+"documentation/internals/Compute Architecture.md"
+]
+},
+{
+"id":"long-run",
+"name":"LongRun (Ctrl-C, progress)",
+"group":"threads",
+"files":[
+"include/pycauset/core/LongRun.hpp",
+"src/core/LongRun.cpp"
+],
+"plain":"Lets you press Ctrl-C during a long computation and shows the progress bar with time left after 5 seconds.",
+"owns":"100 ms Ctrl-C poll, stop flag, progress line, blocking steps on their own thread, phases and names",
+"entry_points":[
+"OperationName",
+"OperationPhase",
+"OwnProgress",
+"begin_blocking_step",
+"long_run_check_interrupt",
+"long_run_tick",
+"report_progress",
+"run_step_watched",
+"run_watched",
+"stop_flag",
+"throw_if_stopped"
+],
+"doc":"documentation/dev/design/INTERRUPT_RESUME.md",
+"areas":[
+"elementwise",
+"python",
+"runtime-verify"
+],
+"read":[
+"documentation/dev/design/INTERRUPT_RESUME.md",
+"documentation/guides/howto/Progress and Ctrl-C.md",
+"documentation/internals/Bindings & Dispatch.md",
+"documentation/internals/Compute Architecture.md",
+"documentation/internals/Out of Core.md"
+]
+},
+{
+"id":"buffer-pool",
+"name":"BufferPool / PoolScratch",
+"group":"threads",
+"files":[
+"include/pycauset/core/BufferPool.hpp",
+"src/core/BufferPool.cpp"
+],
+"plain":"Keeps recently freed memory blocks to reuse them, which is much faster than asking the OS for fresh memory every time.",
+"owns":"freed RAM blocks kept within the limit and the room; RAM storage blocks; aligned I/O buffers; kernels' scratch",
+"entry_points":[
+"PoolScratch",
+"PoolScratch<T>",
+"pool_acquire",
+"pool_acquire_aligned",
+"pool_in_use",
+"pool_release",
+"set_pool_limit"
+],
+"doc":"documentation/internals/Memory and Data.md",
+"areas":[
+"elementwise",
+"memory-io",
+"python",
+"runtime-verify"
+],
+"read":[
+"documentation/internals/Compute Architecture.md",
+"documentation/internals/Memory and Data.md"
+]
+},
+{
+"id":"order-families",
+"name":"Order-layer families",
+"group":"order",
+"files":[
+"src/order/families/"
+],
+"plain":"One exact algorithm per causal-set question (links, intervals, ranks, closure, restriction).",
+"owns":"the computation per question",
+"entry_points":[
+"chain_ranks",
+"closure",
+"intervals",
+"percolation",
+"restriction"
+],
+"doc":"documentation/internals/Order Layer.md",
+"areas":[
+"elementwise",
+"python"
+],
+"read":[
+"documentation/dev/design/FIELDS_ON_RELATIONS.md",
+"documentation/dev/design/ORDER_LAYER.md",
+"documentation/guides/Analyzing a Causal Set.md",
+"documentation/guides/Causal Sets from a Poset.md",
+"documentation/guides/howto/Intervals Chains and Layers.md",
+"documentation/internals/Algorithms.md",
+"documentation/internals/Compute Architecture.md",
+"documentation/internals/Order Layer.md"
+]
+},
+{
+"id":"blas",
+"name":"OpenBLAS",
+"group":"libs",
+"files":[
+"include/pycauset/compute/cpu/Blas.hpp",
+"include/pycauset/compute/cpu/BlasFunctions.def",
+"src/compute/cpu/Blas.hpp"
+],
+"plain":"The engine's door to OpenBLAS, the fast linear-algebra library NumPy also uses (a private 64-bit-index copy).",
+"owns":"118 ILP64 functions, typed overloads, workspace queries, a busy flag per call",
+"entry_points":[
+"BlasCall",
+"blas::gemm",
+"blas::getrf",
+"gesdd_workspace"
+],
+"doc":"documentation/internals/Compute Architecture.md",
+"areas":[
+"elementwise",
+"linalg",
+"python",
+"runtime-verify"
+],
+"read":[
+"documentation/dev/design/ONE_OPENBLAS.md",
+"documentation/internals/Compute Architecture.md"
+]
+},
+{
+"id":"product-dispatch",
+"name":"Product dispatch",
+"group":"entry",
+"files":[
+"src/math/LinearAlgebra.cpp",
+"include/pycauset/math/LinearAlgebra.hpp"
+],
+"plain":"Decides how A @ B is computed: tries cheap special cases (zeros, identities, diagonals, bits, triangles) before a general dense multiply.",
+"owns":"matmul rule chain, product structure and dtype, lazy product recipes",
+"entry_points":[
+"dispatch_matmul",
+"matmul_now",
+"product_now",
+"dense_product_sum",
+"nonnegative_int_power"
+],
+"doc":"documentation/internals/Compute Architecture.md",
+"areas":[
+"linalg"
+]
+},
+{
+"id":"product-shared",
+"name":"Product shared helpers",
+"group":"entry",
+"files":[
+"src/math/LinearAlgebraShared.hpp"
+],
+"plain":"Small helpers shared by seven math files: widening operands, spotting non-finite entries, making a deferred result.",
+"owns":"pending_result, single_operand, uint64_with_signed, int_plan",
+"entry_points":[
+"pending_result",
+"single_operand",
+"identity_scaled_operand"
+],
+"doc":"documentation/internals/Architecture.md",
+"areas":[
+"linalg"
+]
+},
+{
+"id":"matvec-dispatch",
+"name":"Matvec dispatch",
+"group":"entry",
+"files":[
+"src/math/MatVec.cpp"
+],
+"plain":"Decides how a matrix times a vector (or a few vectors) is computed.",
+"owns":"matvec and vecmat rule chain, block multiply width",
+"entry_points":[
+"matrix_vector_multiply",
+"vector_matrix_multiply",
+"matrix_block_multiply",
+"closure_block_product"
+],
+"doc":"documentation/internals/Compute Architecture.md",
+"areas":[
+"linalg"
+]
+},
+{
+"id":"vector-products",
+"name":"Vector products",
+"group":"entry",
+"files":[
+"src/math/VectorProducts.cpp",
+"src/compute/cpu/CpuSolver.cpp"
+],
+"plain":"Dot, cross products and vector norms.",
+"owns":"dot, vdot, cross, compute_k",
+"entry_points":[
+"dot",
+"cross_product",
+"cpu::dot",
+"compute_k_matrix"
+],
+"doc":"documentation/internals/Algorithms.md",
+"areas":[
+"linalg"
+]
+},
+{
+"id":"decompositions",
+"name":"Decompositions and solvers",
+"group":"entry",
+"files":[
+"src/math/Decompositions.cpp"
+],
+"plain":"Solving linear systems, inverses, LU/QR/SVD/Cholesky, eigenvalues, norms and rank; picks between the in-memory LAPACK route and the on-disk slab route.",
+"owns":"solver rules, slab vs LAPACK route, derived caching",
+"entry_points":[
+"solve",
+"lstsq",
+"inverse",
+"lu",
+"lu_factor",
+"cholesky",
+"qr",
+"svd",
+"eig",
+"eigh",
+"eig_topk",
+"pinv",
+"matrix_norm",
+"matrix_rank"
+],
+"doc":"documentation/internals/Algorithms.md",
+"areas":[
+"linalg"
+]
+},
+{
+"id":"determinant",
+"name":"Determinant",
+"group":"entry",
+"files":[
+"src/math/Determinant.cpp",
+"include/pycauset/math/Determinant.hpp"
+],
+"plain":"Determinant and log-determinant from LU pivots, with shortcuts for triangular and diagonal matrices.",
+"owns":"pivots by structure",
+"entry_points":[
+"determinant",
+"slogdet"
+],
+"doc":"documentation/internals/Algorithms.md",
+"areas":[
+"linalg"
+]
+},
+{
+"id":"matrix-functions",
+"name":"Matrix functions",
+"group":"entry",
+"files":[
+"src/math/MatrixFunctions.cpp",
+"include/pycauset/math/MatrixFunctions.hpp",
+"src/compute/cpu/CpuMatrixFunctions.cpp"
+],
+"plain":"Matrix exponential, square root and logarithm, by eigen-decomposition for symmetric input or Schur form otherwise.",
+"owns":"expm, sqrtm, logm routes",
+"entry_points":[
+"expm",
+"sqrtm",
+"logm"
+],
+"doc":"documentation/internals/Algorithms.md",
+"areas":[
+"linalg"
+]
+},
+{
+"id":"gemm-kernels",
+"name":"GEMM kernels",
+"group":"kernels",
+"files":[
+"src/compute/cpu/CpuMatmul.cpp"
+],
+"plain":"The engine room of matrix multiply: chooses the actual BLAS call or hand loop.",
+"owns":"kernel choice, split dgemm for integers",
+"entry_points":[
+"cpu::matmul",
+"gemm_watched",
+"int_matmul_via_split_dgemm",
+"triangular_gemm"
+],
+"doc":"documentation/internals/Compute Architecture.md",
+"areas":[
+"linalg"
+]
+},
+{
+"id":"product-panels",
+"name":"Product panels",
+"group":"kernels",
+"files":[
+"src/compute/cpu/CpuProductPanels.cpp"
+],
+"plain":"Multiplies integer matrices exactly using float panels, a band of rows at a time.",
+"owns":"exact float panels, panel route",
+"entry_points":[
+"int_product_panels",
+"product_panels",
+"panel_route"
+],
+"doc":null,
+"areas":[
+"linalg"
+]
+},
+{
+"id":"matvec-kernels",
+"name":"Matvec kernels",
+"group":"kernels",
+"files":[
+"src/compute/cpu/CpuSolverMatvec.cpp",
+"src/compute/cpu/CpuMatvecPacked.cpp",
+"src/compute/cpu/CpuMatvecHalf.cpp",
+"src/compute/cpu/Popcount.hpp",
+"src/compute/cpu/Popcount.cpp"
+],
+"plain":"Matrix-vector loops for dense, packed (symmetric/triangular), half precision and bit matrices.",
+"owns":"gemv over stored rows",
+"entry_points":[
+"cpu::matrix_vector_multiply",
+"packed_matvec",
+"half_matvec",
+"solve_triangular_packed"
+],
+"doc":"documentation/internals/Compute Architecture.md",
+"areas":[
+"linalg"
+]
+},
+{
+"id":"lapack-wrappers",
+"name":"LAPACK wrappers",
+"group":"kernels",
+"files":[
+"src/compute/cpu/CpuLinalg.cpp",
+"src/compute/cpu/Blas.hpp",
+"src/compute/cpu/BlasFunctions.def",
+"src/compute/cpu/CpuKernelsCommon.hpp"
+],
+"plain":"Thin layer over LAPACK: estimates memory, calls the factorization, writes results back.",
+"owns":"lapack_cost, dense factor and solve",
+"entry_points":[
+"lapack_cost",
+"cpu::eigh",
+"cpu::qr",
+"cpu::lu_solve",
+"trsm_right",
+"triangular_inverse"
+],
+"doc":"documentation/internals/Compute Architecture.md",
+"areas":[
+"linalg"
+]
+},
+{
+"id":"recursive-lu",
+"name":"Recursive LU",
+"group":"kernels",
+"files":[
+"src/compute/cpu/LuFactor.hpp"
+],
+"plain":"LU factorization by recursive halving, calling LAPACK only on small pieces.",
+"owns":"getrf2 recursion",
+"entry_points":[
+"cpu::lu_factor"
+],
+"doc":null,
+"areas":[
+"linalg"
+]
+},
+{
+"id":"blas-guard",
+"name":"BLAS guard and work estimate",
+"group":"threads",
+"files":[
+"src/compute/cpu/BlasGuard.cpp",
+"src/compute/cpu/BlasSpin.cpp",
+"src/compute/cpu/WorkEstimate.hpp",
+"src/compute/cpu/WorkEstimate.cpp"
+],
+"plain":"Takes turns on the BLAS library and moves long LAPACK steps to a watched thread so they can be interrupted and report progress.",
+"owns":"BlasTurn, cpu::blocking",
+"entry_points":[
+"BlasTurn",
+"cpu::blocking"
+],
+"doc":"documentation/internals/Compute Architecture.md",
+"areas":[
+"linalg"
+]
+},
+{
+"id":"iterative-eigen",
+"name":"Iterative eigen solvers",
+"group":"kernels",
+"files":[
+"src/compute/cpu/CpuIterative.cpp",
+"src/compute/cpu/CpuBlockKrylov.cpp"
+],
+"plain":"Finds a few largest eigenvalues of a huge matrix by repeated multiplication instead of a full decomposition.",
+"owns":"top-k route: dense, block Krylov-Schur, Arnoldi",
+"entry_points":[
+"cpu::eig_topk",
+"block_krylov_schur",
+"krylov_cost"
+],
+"doc":"documentation/internals/Algorithms.md",
+"areas":[
+"linalg"
+]
+},
+{
+"id":"ooc-tiled-gemm",
+"name":"Out of core tiled GEMM",
+"group":"ooc",
+"files":[
+"src/compute/ooc/TiledGemm.hpp",
+"src/compute/ooc/TiledGemm.cpp"
+],
+"plain":"Multiplies matrices too big for memory tile by tile from disk.",
+"owns":"tiles, grid, strips",
+"entry_points":[
+"tiled_gemm",
+"gemm_grid",
+"tiled_strips",
+"GemmOut"
+],
+"doc":"documentation/internals/Out of Core.md",
+"areas":[
+"linalg"
+],
+"read":[
+"documentation/dev/design/MEMORY_PLAN.md",
+"documentation/internals/Out of Core.md"
+]
+},
+{
+"id":"ooc-panels",
+"name":"Out of core panels",
+"group":"ooc",
+"files":[
+"src/compute/ooc/Panels.hpp",
+"src/compute/ooc/PanelProduct.cpp"
+],
+"plain":"Streams 64 MB row panels of a disk matrix for thin products and matrix-vector products.",
+"owns":"panel sizes, thin products, gemv routes",
+"entry_points":[
+"panel_gemm",
+"dense_gemv",
+"selection_gemv",
+"rows_gemv",
+"block_product"
+],
+"doc":"documentation/internals/Out of Core.md",
+"areas":[
+"linalg"
+]
+},
+{
+"id":"ooc-slab-lu",
+"name":"Out of core slab LU and Cholesky",
+"group":"ooc",
+"files":[
+"src/compute/ooc/SlabLu.hpp",
+"src/compute/ooc/SlabLu.cpp"
+],
+"plain":"Factorizes and solves matrices too big for memory, a slab of columns at a time.",
+"owns":"slab sizes, groups, LU, Cholesky, chunked solve",
+"entry_points":[
+"slab_lu_factor",
+"slab_cholesky",
+"solve_by_chunks",
+"slab_lu_cost",
+"slab_cholesky_cost",
+"slab_solve_cost"
+],
+"doc":"documentation/internals/Out of Core.md",
+"areas":[
+"linalg"
+],
+"read":[
+"documentation/dev/design/MEMORY_PLAN.md",
+"documentation/guides/Linear Algebra Operations.md",
+"documentation/guides/howto/Invert or Factor a Matrix.md",
+"documentation/guides/howto/Solve a Linear System.md",
+"documentation/internals/Out of Core.md"
+]
+},
+{
+"id":"memory-governor",
+"name":"Memory governor",
+"group":"plan",
+"files":[
+"include/pycauset/core/MemoryGovernor.hpp",
+"src/core/MemoryGovernor.cpp"
+],
+"plain":"Asks the operating system how much memory is free and how stressed the machine is, so PyCauset never pushes it into swapping.",
+"owns":"OS readings (available, commit room, cgroup, PSI, dirty bytes, process pages), the reserve, the pressure level",
+"entry_points":[
+"MemoryGovernor::instance",
+"get_available_system_ram",
+"get_commit_room",
+"read_pressure",
+"set_safety_margin"
+],
+"doc":"documentation/internals/Storage Semantics.md",
+"areas":[
+"memory-io",
+"python"
+],
+"read":[
+"documentation/dev/design/MEMORY_SAFETY.md",
+"documentation/dev/design/RESIDENCY_AUDIT.md",
+"documentation/guides/Storage and Memory.md",
+"documentation/internals/Memory and Data.md"
+]
+},
+{
+"id":"memory-budget",
+"name":"Memory budget",
+"group":"plan",
+"files":[
+"include/pycauset/core/MemoryBudget.hpp",
+"src/core/MemoryBudget.cpp"
+],
+"plain":"The single number for how much memory PyCauset may still take, and the bookkeeping of what running calls have reserved.",
+"owns":"room(), claims, held ledger (dirty, resident, closing), memory limit, thread placement request, the refusal text, keep_resident",
+"entry_points":[
+"budget::Claim",
+"budget::fits",
+"budget::give_back",
+"budget::keep_resident",
+"budget::place_in_ram",
+"budget::refuse",
+"budget::room",
+"budget::set_limit",
+"budget::set_thread_request",
+"budget::thread_request",
+"set_thread_request"
+],
+"doc":"documentation/internals/Storage Semantics.md",
+"areas":[
+"memory-io",
+"python",
+"runtime-verify"
+],
+"read":[
+"documentation/dev/design/MEMORY_PLAN.md",
+"documentation/dev/design/RESIDENCY_AUDIT.md",
+"documentation/guides/Advanced Usage.md",
+"documentation/guides/Performance Guide.md",
+"documentation/guides/Storage and Memory.md",
+"documentation/guides/howto/Bigger than RAM.md",
+"documentation/guides/howto/Threads and Memory.md",
+"documentation/internals/Memory and Data.md"
+]
+},
+{
+"id":"persistent-object",
+"name":"Persistent object (base of every matrix)",
+"group":"objects",
+"files":[
+"include/pycauset/core/PersistentObject.hpp",
+"src/core/PersistentObject.cpp"
+],
+"plain":"The base of every matrix and vector: it holds the bytes (shared between copies until one writes), the cheap view settings (factor, conjugate, transpose) and the gate every write must pass.",
+"owns":"copy on write, fork and loaded-file copies, version bump, placement of new storage, write policy, view_origin",
+"entry_points":[
+"adopt_storage",
+"close",
+"copy_storage_now",
+"ensure_unique",
+"ensure_unique_whole",
+"hold_storage_uncounted",
+"initialize_storage",
+"is_file_backed",
+"set_scalar",
+"set_write_policy"
+],
+"doc":"documentation/internals/Memory and Data.md",
+"areas":[
+"memory-io",
+"objects-eval"
+],
+"read":[
+"documentation/guides/Storage and Memory.md",
+"documentation/internals/Memory and Data.md",
+"documentation/internals/Storage Semantics.md"
+]
+},
+{
+"id":"closer",
+"name":"Closer thread",
+"group":"objects",
+"files":[
+"src/core/MemoryMapper.cpp"
+],
+"plain":"Deletes large temporary files in the background so that deleting a big matrix returns at once.",
+"owns":"async unmap of temporaries of 64 MiB or more, at most 4 waiting; Held::closing",
+"entry_points":[
+"closer().offer",
+"drain_closing_temporaries"
+],
+"doc":"documentation/internals/Memory and Data.md",
+"areas":[
+"memory-io"
+]
+},
+{
+"id":"storage-utils",
+"name":"Backing directory and temp names",
+"group":"persistence",
+"files":[
+"include/pycauset/core/StorageUtils.hpp",
+"src/core/StorageUtils.cpp"
+],
+"plain":"Where temporary files go on disk and how they are named, so different runs never overwrite each other.",
+"owns":"backing directory (default ./.pycauset), UTF-8 paths, <prefix>_<pid>_<n>.pycauset-tmp names",
+"entry_points":[
+"get_storage_root",
+"set_storage_root",
+"make_unique_storage_file"
+],
+"doc":"documentation/guides/Storage and Memory.md",
+"areas":[
+"memory-io"
+]
+},
+{
+"id":"page-range",
+"name":"Page ranges",
+"group":"ooc",
+"files":[
+"include/pycauset/core/PageRange.hpp"
+],
+"plain":"Rounds memory ranges to whole pages for the operating system's hints.",
+"owns":"page-aligned covering and inside ranges",
+"entry_points":[
+"pages_covering",
+"pages_inside"
+],
+"doc":"",
+"areas":[
+"memory-io"
+]
+},
+{
+"id":"io-accelerator",
+"name":"Read hints (IOAccelerator)",
+"group":"reads",
+"files":[
+"include/pycauset/core/IOAccelerator.hpp",
+"src/core/IOAccelerator.cpp"
+],
+"plain":"Tells the operating system which parts of a file will be read soon or are done with, so the disk works ahead of the calculation.",
+"owns":"read_soon/read_soon_runs/runs_ahead/AskedScope/read_done/resident_bytes; the IOAccelerator class itself only backs _io_prefetch/_io_discard and a Windows prefetch",
+"entry_points":[
+"read_soon",
+"read_soon_runs",
+"runs_ahead",
+"AskedScope",
+"read_done",
+"resident_bytes",
+"any_resident"
+],
+"doc":"documentation/internals/Out of Core.md",
+"areas":[
+"memory-io"
+],
+"read":[
+"documentation/internals/Memory and Data.md",
+"documentation/internals/Out of Core.md"
+]
+},
+{
+"id":"read-gate",
+"name":"Read gate (tests)",
+"group":"verify",
+"files":[
+"include/pycauset/core/ReadGate.hpp",
+"src/core/ReadGate.cpp"
+],
+"plain":"A test instrument that pretends memory is tiny and counts how many times an operation re-reads its data, catching routines that would be slow on disk.",
+"owns":"page protection, FIFO window, fault counts; makes covered storage Streamed for the plan",
+"entry_points":[
+"read_gate::covers",
+"read_gate::start",
+"read_gate::stop"
+],
+"doc":"documentation/dev/design/ACCESS_PLANNER.md",
+"areas":[
+"memory-io",
+"runtime-verify"
+],
+"read":[
+"documentation/dev/design/ACCESS_PLANNER.md",
+"documentation/internals/Testing & Benchmarks.md"
+]
+},
+{
+"id":"access-counter",
+"name":"Access counter",
+"group":"verify",
+"files":[
+"include/pycauset/core/AccessCounter.hpp",
+"src/core/ProcessState.cpp"
+],
+"plain":"Counts slow one-element-at-a-time reads, so the atlas can flag an operation that took the slow path.",
+"owns":"a global count of virtual per-element accessor calls",
+"entry_points":[
+"access_counter::hit"
+],
+"doc":"documentation/internals/Testing & Benchmarks.md",
+"areas":[
+"memory-io",
+"runtime-verify"
+]
+},
+{
+"id":"range-writer",
+"name":"Range writer (the sink's engine)",
+"group":"writes",
+"files":[
+"include/pycauset/core/RangeWriter.hpp",
+"src/core/RangeWriter.cpp"
+],
+"plain":"Collects written pieces into 8 MB stripes and writes them to disk with its own threads, in any order, with bounded memory.",
+"owns":"write route per call, stripes, bound and spill, read-back, 4 writer threads; whole copies (copy_into)",
+"entry_points":[
+"choose_write_route",
+"RangeWriter::get",
+"RangeWriter::put",
+"RangeWriter::finish",
+"least_held",
+"copy_into"
+],
+"doc":"documentation/internals/Out of Core.md",
+"areas":[
+"memory-io"
+],
+"read":[
+"documentation/dev/design/EXPLICIT_IO.md",
+"documentation/internals/Out of Core.md"
+]
+},
+{
+"id":"write-behind",
+"name":"Write-behind service",
+"group":"writes",
+"files":[
+"include/pycauset/core/WriteBehind.hpp",
+"src/core/WriteBehind.cpp"
+],
+"plain":"A background thread that writes changed file pages to disk and releases them, so writing a huge result does not freeze the machine.",
+"owns":"dirty-page budget, passes, writer throttling, resident parts, flush for direct reads, read-ahead and random-access hints",
+"entry_points":[
+"flush_view_for_reads",
+"read_ahead",
+"write_behind_account",
+"write_behind_give_back",
+"write_behind_register",
+"write_behind_throttled",
+"write_behind_tracks",
+"write_behind_wait"
+],
+"doc":"documentation/dev/design/EXPLICIT_IO.md",
+"areas":[
+"memory-io",
+"runtime-verify"
+],
+"read":[
+"documentation/dev/design/MEMORY_SAFETY.md",
+"documentation/internals/Out of Core.md"
+]
+},
+{
+"id":"process-state",
+"name":"Process-wide switches",
+"group":"threads",
+"files":[
+"src/core/ProcessState.cpp"
+],
+"plain":"One shared copy of a few global switches and counters, so every part of the program sees the same values on Windows too.",
+"owns":"lazy on/off, derived-cache counters and switches, access counter",
+"entry_points":[
+"lazy_enabled",
+"derived_cache::hits"
+],
+"doc":"documentation/internals/Build System.md",
+"areas":[
+"memory-io"
+]
+},
+{
+"id":"types-enums",
+"name":"Structure and dtype enums",
+"group":"objects",
+"files":[
+"include/pycauset/core/Types.hpp",
+"include/pycauset/core/MatrixTraits.hpp"
+],
+"plain":"The list of shapes of matrix (dense, triangular, symmetric, ...) and number types (bool, int8 ... complex128) every part of the engine agrees on.",
+"owns":"Structure, DataType, dtype names, kind predicates, the storage tier",
+"entry_points":[
+"dtype_name",
+"is_complex_dtype",
+"is_storage_tier",
+"MatrixTraits<T>"
+],
+"doc":"documentation/internals/DType System.md",
+"areas":[
+"objects-eval"
+]
+},
+{
+"id":"matrix-base",
+"name":"Matrix base and clone helpers",
+"group":"objects",
+"files":[
+"include/pycauset/matrix/MatrixBase.hpp",
+"src/matrix/MatrixBase.cpp"
+],
+"plain":"What every matrix has: its logical shape, an optional window into a larger storage, and the helpers that make O(1) views (scaled, transposed, windowed).",
+"owns":"logical shape, window offsets, view clones, counted element access",
+"entry_points":[
+"view_clone",
+"scaled_clone",
+"transposed_clone",
+"windowed_clone",
+"get_element_as_double",
+"get_element_as_complex",
+"as_bit_view"
+],
+"doc":"documentation/internals/Architecture.md",
+"areas":[
+"objects-eval"
+]
+},
+{
+"id":"storage-classes",
+"name":"Storage classes (one per structure)",
+"group":"objects",
+"files":[
+"include/pycauset/matrix/DenseMatrix.hpp",
+"include/pycauset/matrix/DenseBitMatrix.hpp",
+"src/matrix/DenseBitMatrix.cpp",
+"include/pycauset/matrix/TriangularMatrix.hpp",
+"src/matrix/TriangularMatrix.cpp",
+"include/pycauset/matrix/SymmetricMatrix.hpp",
+"include/pycauset/matrix/DiagonalMatrix.hpp",
+"include/pycauset/matrix/IdentityMatrix.hpp"
+],
+"plain":"The actual matrix kinds: dense, bit-packed bool, packed triangles, the four symmetric kinds in one packed class, diagonal and identity (which stores nothing).",
+"owns":"layout, stored get/set, logical element through the view rule, transpose and factor as views",
+"entry_points":[
+"DenseMatrix<T>",
+"TriangularMatrix<T>",
+"SymmetricMatrix<T>",
+"DiagonalMatrix<T>",
+"IdentityMatrix<T>",
+"fill",
+"data"
+],
+"doc":"documentation/project/protocols/Adding Types.md",
+"areas":[
+"objects-eval"
+]
+},
+{
+"id":"causal-matrix-class",
+"name":"Causal matrix class (bit triangle)",
+"group":"objects",
+"files":[
+"include/pycauset/matrix/TriangularBitMatrix.hpp",
+"src/matrix/TriangularBitMatrix.cpp"
+],
+"plain":"The causal matrix of a causal set: a strictly upper triangle of bits, 1 when one element precedes the other. Its bits may not exist yet (a set of points); then each element is answered by the pair test.",
+"owns":"bit rows, pending relation answered by the pair test, factor views",
+"entry_points":[
+"TriangularMatrix<bool>::get",
+"row_bits",
+"first_col",
+"fill_random"
+],
+"doc":"documentation/internals/Order Layer.md",
+"areas":[
+"objects-eval"
+]
+},
+{
+"id":"bit-views",
+"name":"Views over a causal matrix's bits",
+"group":"objects",
+"files":[
+"include/pycauset/matrix/BitClosureMatrix.hpp"
+],
+"plain":"C + C.T, C - C.T (the Pauli-Jordan-like matrix), k * C and C + cI computed from C's bits on demand: 32 to 64 times less memory than writing them out; written out only on the first write.",
+"owns":"BitClosure (int8/16/32, float64, complex128), BitScaledMatrix (int8/16/32, float64, diagonal shift), materialization, cell keys",
+"entry_points":[
+"BitClosure<T>",
+"BitScaledMatrix<T>",
+"bit_unit",
+"cells",
+"cell_key",
+"materialized_copy",
+"is_materialized"
+],
+"doc":"documentation/dev/design/LAZY.md",
+"areas":[
+"objects-eval"
+]
+},
+{
+"id":"vectors",
+"name":"Vectors",
+"group":"objects",
+"files":[
+"include/pycauset/vector/VectorBase.hpp",
+"src/vector/VectorBase.cpp",
+"include/pycauset/vector/DenseVector.hpp",
+"src/vector/DenseVector.cpp"
+],
+"plain":"One-dimensional arrays: a factor and conjugation view like matrices, but no orientation and no windows (as NumPy's 1-D arrays).",
+"owns":"1-D storage, no transposition",
+"entry_points":[
+"DenseVector<T>",
+"get",
+"set",
+"data"
+],
+"doc":"documentation/internals/Memory and Data.md",
+"areas":[
+"objects-eval"
+]
+},
+{
+"id":"block-matrix",
+"name":"Block matrix (grid class)",
+"group":"objects",
+"files":[
+"include/pycauset/matrix/BlockMatrix.hpp",
+"src/matrix/BlockMatrix.cpp"
+],
+"plain":"A big matrix kept as a grid of smaller matrices of any kind, never assembled. Each block keeps its own class (a causal block stays bits).",
+"owns":"partitions, leaf clones, grid dtype, view state pushed into leaves, a 0-byte storage per object",
+"entry_points":[
+"BlockMatrix",
+"of_leaves",
+"resolved",
+"window",
+"element",
+"writable_leaf",
+"set_leaf",
+"take_grid",
+"promote_dtypes"
+],
+"doc":"documentation/internals/Block Matrices.md",
+"areas":[
+"objects-eval"
+]
+},
+{
+"id":"pending-storage",
+"name":"Pending storage",
+"group":"eval",
+"files":[
+"include/pycauset/core/MemoryMapper.hpp",
+"src/core/MemoryMapper.cpp",
+"include/pycauset/core/LazyRecipe.hpp"
+],
+"plain":"Storage that is not computed yet: it holds a recipe (for example 'A times B') and computes itself the first time anyone touches its bytes; clever readers answer from the recipe without computing.",
+"owns":"producer run once, recipe readable first, runner releasing the GIL, version kept on realization",
+"entry_points":[
+"MemoryMapper::pending",
+"is_pending",
+"recipe",
+"ensure",
+"produce",
+"fulfil",
+"count_recipe_read",
+"set_runner"
+],
+"doc":"documentation/dev/design/LAZY.md",
+"areas":[
+"objects-eval"
+]
+},
+{
+"id":"recipe-readers",
+"name":"Recipe readers",
+"group":"eval",
+"files":[
+"src/math/LinearAlgebra.cpp",
+"src/math/Elementwise.cpp",
+"src/math/MatVec.cpp",
+"src/math/Reductions.cpp",
+"src/math/ReductionsAxis.cpp",
+"src/math/ReduceFamily.hpp",
+"src/math/ValueBounds.cpp",
+"src/math/EntryPlan.cpp",
+"src/math/VectorOps.cpp"
+],
+"plain":"The operations that answer from a pending result's recipe instead of computing it: (A B) v = A (B v), sum(A B) from two vector products, trace, diagonal, single elements and small windows.",
+"owns":"which consumers skip realization, and how",
+"entry_points":[
+"pending_product_view",
+"pending_sum_view",
+"pending_selection_view",
+"elementwise_rows",
+"make_rows",
+"made_rows",
+"reordered_product",
+"pending_product_window",
+"pending_product_element",
+"pending_product_diagonal",
+"pending_int_bound"
+],
+"doc":"documentation/dev/design/LAZY.md",
+"areas":[
+"objects-eval"
+]
+},
+{
+"id":"lazy-switch",
+"name":"Lazy switch",
+"group":"eval",
+"files":[
+"src/core/ProcessState.cpp",
+"include/pycauset/core/ScalarUtils.hpp"
+],
+"plain":"A process-wide on/off for lazy forms, used by the test suites to compare lazy and eager answers.",
+"owns":"lazy products, sums, abs, casts, bit views, integer factor views; not selections, relations, write-outs",
+"entry_points":[
+"lazy_enabled",
+"_set_lazy",
+"_get_lazy"
+],
+"doc":"documentation/dev/design/LAZY.md",
+"areas":[
+"objects-eval"
+]
+},
+{
+"id":"relation-matrix",
+"name":"Relation-backed causal matrix",
+"group":"order",
+"files":[
+"include/pycauset/order/RelationMatrix.hpp",
+"src/order/RelationMatrix.cpp"
+],
+"plain":"The causal matrix of a set of points or a list of links, whose bits are only built when something really needs them.",
+"owns":"RelationRecipe, build notice, planned builds",
+"entry_points":[
+"relation_matrix",
+"pending_relation",
+"relation_of",
+"build_planned",
+"build_for_passes",
+"build_for_rows_on_demand"
+],
+"doc":"documentation/internals/Order Layer.md",
+"areas":[
+"objects-eval"
+]
+},
+{
+"id":"derived-algebra",
+"name":"Derived-value algebra",
+"group":"eval",
+"files":[
+"include/pycauset/math/DerivedAlgebra.hpp"
+],
+"plain":"Answers a question about 2A or A.T from the remembered answer about A (det(kA) = k^n det(A), eigvals(kA) = k eigvals(A)) instead of recomputing.",
+"owns":"records per storage, relations between views, factor range checks",
+"entry_points":[
+"derived_algebra::scalar",
+"derived_algebra::vector",
+"derived_algebra::inverse",
+"basis_of",
+"factors_in_range"
+],
+"doc":"documentation/dev/design/DERIVED_CACHE.md",
+"areas":[
+"objects-eval"
+]
+},
+{
+"id":"value-range-slots",
+"name":"Value-range slots",
+"group":"eval",
+"files":[
+"src/math/Reductions.cpp",
+"src/math/ZipFamily.hpp"
+],
+"plain":"Remembers an integer matrix's smallest and largest value (so results get the narrowest safe integer type) and a float matrix's magnitudes, often measured while it was written.",
+"owns":"extremes and magnitudes entries on the mapper",
+"entry_points":[
+"extremes",
+"kept_extremes",
+"record_extremes",
+"stored_magnitudes",
+"remember_magnitudes",
+"measures_extremes"
+],
+"doc":"documentation/dev/design/VALUE_BOUNDS.md",
+"areas":[
+"objects-eval"
+]
+},
+{
+"id":"derived-persistence",
+"name":"Derived values in files",
+"group":"persistence",
+"files":[
+"src/bindings/bind_persistence.cpp",
+"python/pycauset/_internal/persistence.py"
+],
+"plain":"Saves remembered answers with a file and trusts them on load only for the same engine build and after the data is checked unchanged.",
+"owns":"scalar kinds in metadata, objects as sections, CacheCheck on first use",
+"entry_points":[
+"_derived_cache_export",
+"_derived_cache_import",
+"_derived_cache_export_objects",
+"_derived_cache_import_objects",
+"_CacheCheck"
+],
+"doc":"documentation/internals/PyCauset Container Format.md",
+"areas":[
+"objects-eval"
+]
+},
+{
+"id":"pending-save",
+"name":"Saving pending results",
+"group":"persistence",
+"files":[
+"src/bindings/bind_persistence.cpp",
+"src/math/Conversions.cpp"
+],
+"plain":"A deferred result (or a window) being saved is computed straight into its place in the file, written once.",
+"owns":"produce into a section under the save's plan, fulfil from the saved file",
+"entry_points":[
+"_save_pending",
+"_take_saved",
+"_materialize_for_save",
+"deferred_write_out"
+],
+"doc":"documentation/internals/PyCauset Container Format.md",
+"areas":[
+"objects-eval"
+]
+},
+{
+"id":"order-relation",
+"name":"Relation (the waist)",
+"group":"order",
+"files":[
+"include/pycauset/order/Relation.hpp",
+"src/order/RelationMatrix.cpp"
+],
+"plain":"The one interface every way of holding a causal order speaks: give me rows of the 'who precedes whom' bits, or one row, or a single pair. Every question is answered through it.",
+"owns":"BitRows tile layout, RowPass/RowSource/RowCursor schedules, capabilities resident/dominance/sparse/probe",
+"entry_points":[
+"Relation::cursor",
+"Relation::dominance",
+"Relation::pair",
+"Relation::pass",
+"Relation::probe",
+"Relation::resident",
+"Relation::sparse",
+"RowPass::rows",
+"RowSource::next",
+"moved_matrix",
+"parallel_size",
+"relation_matrix",
+"relation_of",
+"route"
+],
+"doc":"documentation/internals/Order Layer.md",
+"areas":[
+"order",
+"python"
+],
+"read":[
+"documentation/dev/design/ORDER_LAYER.md",
+"documentation/guides/Causal Sets.md",
+"documentation/internals/Order Layer.md"
+]
+},
+{
+"id":"stored-bits",
+"name":"StoredBits representation",
+"group":"order",
+"files":[
+"include/pycauset/order/StoredBits.hpp",
+"src/order/StoredBits.cpp"
+],
+"plain":"The causal matrix held as packed bits, one bit per pair, in memory or in a file on disk.",
+"owns":"rows of a DenseMatrix bool or TriangularMatrix bool; the read route of a pass (choose_read_route, StoredRows cursor with read-ahead)",
+"entry_points":[
+"StoredBits::of",
+"StoredBits::pass",
+"StoredBits::cursor",
+"StoredBits::resident"
+],
+"doc":"documentation/internals/Order Layer.md",
+"areas":[
+"order"
+]
+},
+{
+"id":"embedded-points",
+"name":"EmbeddedPoints representation",
+"group":"order",
+"files":[
+"include/pycauset/order/EmbeddedPoints.hpp",
+"src/order/EmbeddedPoints.cpp"
+],
+"plain":"A sprinkled set held as its points in spacetime; whether two elements are related is computed from their coordinates when asked, so no n x n bits are stored.",
+"owns":"rows made by the space's row test into PoolScratch (4 MB pieces); dominance chart; probe; always in RAM",
+"entry_points":[
+"EmbeddedPoints::EmbeddedPoints",
+"EmbeddedPoints::pair",
+"EmbeddedPoints::pass",
+"EmbeddedPoints::cursor",
+"EmbeddedPoints::probe"
+],
+"doc":"documentation/internals/Order Layer.md",
+"areas":[
+"order"
+]
+},
+{
+"id":"edges",
+"name":"Edges representation and EdgesBuilder",
+"group":"order",
+"files":[
+"include/pycauset/order/Edges.hpp",
+"src/order/Edges.cpp"
+],
+"plain":"A sparse relation (links, interval layers) held as lists of who each element points to; cheap when there are few pairs.",
+"owns":"CSR lists in RAM, n < 2^32; transposed lists once; rows expanded on demand",
+"entry_points":[
+"Edges::Edges",
+"Edges::sparse",
+"Edges::sparse_transposed",
+"EdgesBuilder::add",
+"EdgesBuilder::finish"
+],
+"doc":"documentation/internals/Order Layer.md",
+"areas":[
+"order"
+]
+},
+{
+"id":"without-chart",
+"name":"WithoutChart (points-rows route)",
+"group":"order",
+"files":[
+"src/order/RelationMatrix.cpp"
+],
+"plain":"A wrapper that hides a relation's shortcuts so tests can force the plain row-by-row route.",
+"owns":"forwards pair/pass/cursor/resident only (hides chart, lists, probe)",
+"entry_points":[
+"relation_of (Route::PointsRows)"
+],
+"doc":"documentation/internals/Order Layer.md",
+"areas":[
+"order"
+]
+},
+{
+"id":"dominance-chart",
+"name":"Dominance chart and sweeps",
+"group":"order",
+"files":[
+"include/pycauset/order/Relation.hpp",
+"src/order/families/Sweeps.hpp",
+"src/order/families/Sweeps.cpp"
+],
+"plain":"For 2D spacetimes (and 2-orders) the light cone becomes 'both coordinates larger', so sums, chains and links can be found by sorting and sweeping in n log n instead of looking at all n^2 pairs.",
+"owns":"the chart's sorted orders and SweepPlan (once_flag); whether the chart pays; near-cone pairs by the pair test",
+"entry_points":[
+"DominanceChart::build",
+"dominance_sums",
+"dominance_ranks",
+"dominance_links",
+"sweep_plan"
+],
+"doc":"documentation/internals/Order Layer.md",
+"areas":[
+"order"
+]
+},
+{
+"id":"exact-sums",
+"name":"Exact sums (fixed and count domains)",
+"group":"order",
+"files":[
+"include/pycauset/math/ExactSum.hpp"
+],
+"plain":"Adds floating-point numbers exactly using integer digits, so a product C x gives the same answer whatever order the pairs are visited in.",
+"owns":"digit grids per column, lift, combine, one correctly rounded lower; kMaxParts / kOneDigit",
+"entry_points":[
+"exact::grid_of",
+"exact::lift",
+"exact::lower",
+"exact::to_integer"
+],
+"doc":"documentation/internals/Order Layer.md",
+"areas":[
+"order"
+]
+},
+{
+"id":"products-family",
+"name":"Products family",
+"group":"order",
+"files":[
+"src/order/families/Products.cpp"
+],
+"plain":"Multiplies the causal matrix (or C - C^T) by vectors, as the eigensolvers and C @ x need.",
+"owns":"route by size and density: sweeps, lists, serial, byte tables, row pass; waves of scatter buffers sized by a core::Plan",
+"entry_points":[
+"product",
+"closure_product",
+"product_int",
+"lanes_product",
+"rows_pass"
+],
+"doc":"documentation/internals/Order Layer.md",
+"areas":[
+"order"
+]
+},
+{
+"id":"counts-family",
+"name":"Counts family",
+"group":"order",
+"files":[
+"src/order/families/Counts.cpp"
+],
+"plain":"Counts relations: the number of related pairs, or how many of a chosen set each element precedes.",
+"owns":"popcount routes, bit-sliced column counters; relation_count by pass, lists or sweep",
+"entry_points":[
+"count_product",
+"relation_count"
+],
+"doc":"documentation/internals/Order Layer.md",
+"areas":[
+"order"
+]
+},
+{
+"id":"ranks-family",
+"name":"Ranks family",
+"group":"order",
+"files":[
+"src/order/families/Ranks.cpp"
+],
+"plain":"For each element, the length of the longest chain ending at it: the layers of the set.",
+"owns":"label-order pushes over one pass; chart or lists shortcuts",
+"entry_points":[
+"chain_ranks"
+],
+"doc":"documentation/internals/Order Layer.md",
+"areas":[
+"order"
+]
+},
+{
+"id":"reduction-family",
+"name":"Reduction family (links)",
+"group":"order",
+"files":[
+"src/order/families/Reduction.cpp"
+],
+"plain":"Finds the links (pairs with nothing in between), the Hasse diagram, and checks the order is transitive on the way.",
+"owns":"chart staircase, probe walk, or cursor walk with the transitivity check; output Edges",
+"entry_points":[
+"links",
+"links_without_rows",
+"links_by_probe",
+"kProbeLinksFrom"
+],
+"doc":"documentation/internals/Order Layer.md",
+"areas":[
+"order"
+]
+},
+{
+"id":"intervals-family",
+"name":"Intervals family",
+"group":"order",
+"files":[
+"src/order/families/Intervals.cpp"
+],
+"plain":"Counts how many elements lie between every related pair (interval abundances) and returns the layer relations used by Benincasa-Dowker operators.",
+"owns":"walk schedule vs rows-and-columns schedule (n^2/16-byte column copy); output abundances and Edges layers",
+"entry_points":[
+"intervals",
+"walk_is_cheaper",
+"columns_of",
+"walk_rows"
+],
+"doc":"documentation/internals/Order Layer.md",
+"areas":[
+"order"
+]
+},
+{
+"id":"materialise-family",
+"name":"Materialise family",
+"group":"order",
+"files":[
+"src/order/families/Materialise.cpp"
+],
+"plain":"Writes any relation out as stored bits, e.g. the first time a points-backed causal matrix must exist as a matrix.",
+"owns":"byte-balanced ranges over pass(), written through io::Stored",
+"entry_points":[
+"materialise"
+],
+"doc":"documentation/internals/Order Layer.md",
+"areas":[
+"order"
+]
+},
+{
+"id":"restriction-family",
+"name":"Restriction family",
+"group":"order",
+"files":[
+"src/order/families/Restriction.cpp"
+],
+"plain":"The sub-order on a chosen subset of elements, as a new causal matrix.",
+"owns":"a cursor row per kept element, rows through io::Stored",
+"entry_points":[
+"restriction"
+],
+"doc":"documentation/internals/Order Layer.md",
+"areas":[
+"order"
+]
+},
+{
+"id":"closure-family",
+"name":"Closure and percolation family",
+"group":"order",
+"files":[
+"src/order/families/Closure.cpp"
+],
+"plain":"Adds every relation implied by transitivity (from a list of direct relations, or from random percolation draws) and stores the result as bits.",
+"owns":"rows back to front claimed by all threads, waiting on rows they OR; io::Stored with read back; SplitMix64 draws",
+"entry_points":[
+"closure",
+"percolation",
+"close_rows"
+],
+"doc":"documentation/internals/Order Layer.md",
+"areas":[
+"order"
+]
+},
+{
+"id":"order-planner",
+"name":"Order planner and relation matrix",
+"group":"order",
+"files":[
+"include/pycauset/order/RelationMatrix.hpp",
+"src/order/RelationMatrix.cpp"
+],
+"plain":"Decides, for each question, whether to answer from the points directly or to build the bit matrix first, and makes c.C look like an ordinary matrix whose bits appear only when something needs them.",
+"owns":"relation_of, Route, build_planned, build_for_passes (kPaysFromPasses = 4), build_for_rows_on_demand (Plan::derived_fits), pending storage, build notice, edit_violation, moved_matrix",
+"entry_points":[
+"relation_matrix",
+"pending_relation",
+"relation_of",
+"set_route",
+"PlannedBuild",
+"build_planned",
+"build_for_passes",
+"build_for_rows_on_demand",
+"edit_violation",
+"moved_matrix",
+"bits_bytes",
+"set_build_notice"
+],
+"doc":"documentation/internals/Order Layer.md",
+"areas":[
+"order"
+],
+"read":[
+"documentation/dev/design/ORDER_LAYER.md",
+"documentation/internals/Order Layer.md"
+]
+},
+{
+"id":"causal-matrix-kernels",
+"name":"Causal-matrix entry kernels",
+"group":"order",
+"files":[
+"include/pycauset/math/CausalMatrix.hpp",
+"src/math/CausalMatrix.cpp"
+],
+"plain":"The engine-side entries for links, intervals, chain ranks, longest chain and relabelling a matrix into time order.",
+"owns":"the links route rule (chart, probe from 2^16, else build); cache keys links and intervals; ranks_dense for non-natural input; natural_labelling",
+"entry_points":[
+"transitive_reduction",
+"interval_counts",
+"chain_ranks",
+"longest_chain",
+"natural_labelling"
+],
+"doc":"documentation/internals/Order Layer.md",
+"areas":[
+"order"
+]
+},
+{
+"id":"spacetimes",
+"name":"Spaces (C++)",
+"group":"order",
+"files":[
+"include/pycauset/causet/Spacetime.hpp",
+"src/causet/Spacetime.cpp"
+],
+"plain":"The spacetimes you can sprinkle into: how to draw a uniform point and how to test whether one point is in another's past.",
+"owns":"pair test, vectorised row test, list test, dominance chart, sampling, volume",
+"entry_points":[
+"CausalSpacetime",
+"MinkowskiDiamond",
+"ConformalDiamond",
+"DominanceCube",
+"uniform01"
+],
+"doc":"documentation/internals/Order Layer.md",
+"areas":[
+"order"
+]
+},
+{
+"id":"sprinkler",
+"name":"Sprinkler",
+"group":"order",
+"files":[
+"include/pycauset/causet/Sprinkler.hpp",
+"src/causet/Sprinkler.cpp"
+],
+"plain":"Draws n random points in a spacetime region from a seed and sorts them by time.",
+"owns":"per-block seeds, time sort, coordinate-major output; serial",
+"entry_points":[
+"Sprinkler::sprinkle_points"
+],
+"doc":"documentation/internals/Order Layer.md",
+"areas":[
+"order"
+],
+"read":[
+"documentation/guides/Causal Sets.md",
+"documentation/guides/howto/Sprinkle a Causal Set.md",
+"documentation/internals/Algorithms.md"
+]
+},
+{
+"id":"causet-py",
+"name":"CausalSet (Python)",
+"group":"python",
+"files":[
+"python/pycauset/causet.py"
+],
+"plain":"The user's causal set: sprinkle, links, layers, intervals, past and future, restrict, coordinates, save and load.",
+"owns":"write policy (ReadOnly or Order), validation, labels, coordinates edits",
+"entry_points":[
+"CausalSet",
+"CausalSet.links",
+"CausalSet.layers",
+"CausalSet.interval_abundances",
+"CausalSet.restrict",
+"CausalSet.coordinates",
+"CausalSet.save"
+],
+"doc":"documentation/guides/Causal Sets.md",
+"areas":[
+"order"
+]
+},
+{
+"id":"spacetime-py",
+"name":"Spacetimes (Python)",
+"group":"python",
+"files":[
+"python/pycauset/spacetime.py"
+],
+"plain":"Python classes for the regions (Minkowski diamond, de Sitter, FLRW, k-orders) with a sprinkle method.",
+"owns":"_SPACES registry by class name; sampler version",
+"entry_points":[
+"MinkowskiDiamond.sprinkle",
+"DeSitter",
+"FLRW",
+"KOrder"
+],
+"doc":"documentation/guides/Causal Sets.md",
+"areas":[
+"order"
+]
+},
+{
+"id":"synthetic-py",
+"name":"Synthetic orders",
+"group":"python",
+"files":[
+"python/pycauset/synthetic.py"
+],
+"plain":"Ready-made posets: chains, antichains, grids, random percolation, your own list of relations.",
+"owns":"direct relations as Edges closed by the engine; percolation seed key",
+"entry_points":[
+"chain",
+"antichain",
+"transitive_percolation",
+"product_order",
+"poset"
+],
+"doc":"documentation/guides/Causal Sets.md",
+"areas":[
+"order"
+]
+},
+{
+"id":"order-bypass-pathcount",
+"name":"Path count and Gram kernels (outside the layer)",
+"group":"kernels",
+"files":[
+"src/compute/cpu/CpuMatmul.cpp"
+],
+"plain":"C @ C (how many elements between pairs) and C @ C.T, computed directly on stored bits instead of through the order layer.",
+"owns":"bit_triangular_kernel, bit_x_bit_kernel; build the bits of a points or edges relation",
+"entry_points":[
+"bit_triangular_kernel",
+"bit_x_bit_kernel"
+],
+"doc":"documentation/internals/Compute Architecture.md",
+"areas":[
+"order"
+]
+},
+{
+"id":"py-facade",
+"name":"Package facade (import pycauset)",
+"group":"python",
+"files":[
+"python/pycauset/__init__.py",
+"python/pycauset/__init__.pyi"
+],
+"plain":"What you get when you type `import pycauset as pc`: the list of public functions and classes, the dtype names, and a few switches set before the engine loads.",
+"owns":"__all__ (241 names), dtype tokens, OPENBLAS_THREAD_TIMEOUT, module class with debug_mode, __getattr__ to native names",
+"entry_points":[
+"import pycauset",
+"__getattr__",
+"__dir__"
+],
+"doc":"documentation/internals/Python Internals.md",
+"areas":[
+"python"
+]
+},
+{
+"id":"py-context",
+"name":"Engine loader",
+"group":"python",
+"files":[
+"python/pycauset/_internal/context.py"
+],
+"plain":"Loads the compiled engine once and shares it with every Python module.",
+"owns":"the native module, MATRIX_CLASSES, the IO observer",
+"entry_points":[
+"native",
+"io_observer"
+],
+"doc":"documentation/internals/Python Internals.md",
+"areas":[
+"python"
+]
+},
+{
+"id":"py-operation-names",
+"name":"Progress names",
+"group":"python",
+"files":[
+"python/pycauset/_internal/operation_names.py"
+],
+"plain":"Labels each public call so the progress bar of a long computation says what is running (for example 'eigenvalues').",
+"owns":"which functions and methods are named and their display names (LABELS)",
+"entry_points":[
+"install",
+"named",
+"label"
+],
+"doc":"include/pycauset/core/LongRun.hpp",
+"areas":[
+"python"
+]
+},
+{
+"id":"py-construct",
+"name":"Construction and import",
+"group":"python",
+"files":[
+"python/pycauset/_internal/api/construct.py",
+"python/pycauset/_internal/matrix_api.py",
+"python/pycauset/_internal/dtypes.py",
+"python/pycauset/_internal/coercion.py"
+],
+"plain":"Turns your Python lists or NumPy arrays into PyCauset matrices and vectors, choosing their number type and whether they live in RAM or in a file.",
+"owns":"dtype of Python data (int32 for Python ints in constructors), dtype tokens, sizes, per-call placement",
+"entry_points":[
+"matrix",
+"vector",
+"array",
+"asarray",
+"zeros",
+"causal_matrix",
+"symmetric",
+"diag",
+"from_array",
+"allocate"
+],
+"doc":"documentation/internals/DType System.md",
+"areas":[
+"python"
+]
+},
+{
+"id":"py-operand-rule",
+"name":"Operand import rule",
+"group":"python",
+"files":[
+"python/pycauset/_internal/ops.py"
+],
+"plain":"Decides what happens when you pass a NumPy array or a list where a PyCauset matrix is expected: it is imported once, then the engine computes.",
+"owns":"_import_operand (27 call sites) and its local copies",
+"entry_points":[
+"_import_operand",
+"_is_scalar",
+"elementwise"
+],
+"doc":"documentation/internals/Python Internals.md",
+"areas":[
+"python"
+]
+},
+{
+"id":"py-linalg-glue",
+"name":"Linear algebra glue",
+"group":"python",
+"files":[
+"python/pycauset/_internal/ops.py",
+"python/pycauset/_internal/api/linalg.py",
+"python/pycauset/_internal/api/eigen.py"
+],
+"plain":"Checks arguments of solve, inverse, eigenvalues and friends and gives NumPy's error messages, then calls the engine.",
+"owns":"argument checks, NumPy errors, eigensolver default tolerances, matrix_power, cond, multi-step compositions",
+"entry_points":[
+"solve",
+"inv",
+"eigh",
+"_top_k",
+"norm",
+"matrix_rank",
+"matrix_power",
+"cond"
+],
+"doc":"documentation/internals/Python Internals.md",
+"areas":[
+"python"
+]
+},
+{
+"id":"py-io-trace",
+"name":"IO traces",
+"group":"python",
+"files":[
+"python/pycauset/_internal/io_observability.py",
+"python/pycauset/_internal/ops.py"
+],
+"plain":"An optional record of what the last call read, wrote and which plan the engine made, for checking memory and disk behaviour.",
+"owns":"the last traced call's operands, kernels and plan (ops.py functions only)",
+"entry_points":[
+"set_io_trace",
+"last_io_trace",
+"clear_io_traces",
+"_traced"
+],
+"doc":"documentation/docs/functions/pycauset.last_io_trace.md",
+"areas":[
+"python"
+]
+},
+{
+"id":"py-elementwise-front",
+"name":"Element-wise front",
+"group":"python",
+"files":[
+"python/pycauset/_internal/api/arithmetic.py",
+"python/pycauset/_internal/api/binary.py",
+"python/pycauset/_internal/api/ufuncs.py",
+"python/pycauset/_internal/api/elementwise.py"
+],
+"plain":"The Python functions for + - * /, sin, exp, maximum, where, clip and the rest, and the bridge that lets NumPy's own functions (np.sin(M)) call PyCauset.",
+"owns":"which binding a name reaches, vectors as rows, NumPy ufunc dispatch",
+"entry_points":[
+"add",
+"apply",
+"array_ufunc",
+"where3",
+"round",
+"clip"
+],
+"doc":"documentation/project/protocols/Adding Operations.md",
+"areas":[
+"python"
+]
+},
+{
+"id":"py-reductions-front",
+"name":"Reductions front",
+"group":"python",
+"files":[
+"python/pycauset/_internal/api/reductions.py"
+],
+"plain":"sum, mean, var, max, cumsum and friends: axis handling in Python, the summing in the engine. Means and variances divide in Python.",
+"owns":"axes, keepdims, composed mean/var/std/ptp, nan warnings, axis sums of a pending product",
+"entry_points":[
+"_along",
+"_sum_post",
+"_variance",
+"_scan",
+"mean"
+],
+"doc":"documentation/internals/Architecture.md",
+"areas":[
+"python"
+]
+},
+{
+"id":"py-shapes-front",
+"name":"Shapes and indexing front",
+"group":"python",
+"files":[
+"python/pycauset/_internal/api/shapes.py",
+"python/pycauset/_internal/api/indexing.py"
+],
+"plain":"reshape, transpose-like flips, triu/tril, joining matrices into a grid, and finding non-zero positions.",
+"owns":"shape arithmetic, grids for joins, zero blocks",
+"entry_points":[
+"reshape",
+"concatenate",
+"block",
+"zero_blocks",
+"nonzero"
+],
+"doc":"documentation/internals/Block Matrices.md",
+"areas":[
+"python"
+]
+},
+{
+"id":"py-inplace",
+"name":"Output arguments (out=, A += x)",
+"group":"python",
+"files":[
+"python/pycauset/_internal/api/inplace.py"
+],
+"plain":"Lets a result be written into an existing matrix instead of a new one, when class, dtype and shape match.",
+"owns":"out= checks, augmented operators, the engine's destination scope",
+"entry_points":[
+"into",
+"maybe_into",
+"METHODS"
+],
+"doc":"include/pycauset/core/Destination.hpp",
+"areas":[
+"python"
+]
+},
+{
+"id":"py-methods",
+"name":"Method installer",
+"group":"python",
+"files":[
+"python/pycauset/_internal/api/methods.py"
+],
+"plain":"Adds the NumPy-style methods (A.sum(), A.astype(), np.asarray(A), pickling) to the engine's classes at import.",
+"owns":"the ndarray-style surface, pickle, export hook, astype/copy class choices",
+"entry_points":[
+"install",
+"_reduce_ex",
+"_method_astype",
+"_method_copy"
+],
+"doc":"documentation/internals/Python Internals.md",
+"areas":[
+"python"
+]
+},
+{
+"id":"py-export-guard",
+"name":"NumPy export guard (Python half)",
+"group":"python",
+"files":[
+"python/pycauset/_internal/export_guard.py"
+],
+"plain":"Stops an accidental conversion of a huge matrix to NumPy from filling memory; estimates the size first.",
+"owns":"byte estimate of an export, the limit check, dtype= after export",
+"entry_points":[
+"export_to_numpy",
+"estimate_materialized_bytes"
+],
+"doc":"src/bindings/numpy_export_guard.hpp",
+"areas":[
+"python"
+]
+},
+{
+"id":"py-formatting",
+"name":"Printing",
+"group":"python",
+"files":[
+"python/pycauset/_internal/formatting.py"
+],
+"plain":"How matrices print: NumPy's layout, with only the shown corner read (a big lazy product is never computed to print it).",
+"owns":"repr/str, bool cell style, which elements are read",
+"entry_points":[
+"MatrixMixin",
+"_shown_values",
+"set_bool_print"
+],
+"doc":"documentation/internals/Python Internals.md",
+"areas":[
+"python"
+]
+},
+{
+"id":"py-persistence",
+"name":"Save and load (.pycauset files)",
+"group":"persistence",
+"files":[
+"python/pycauset/_internal/persistence.py",
+"python/pycauset/_internal/stored.py",
+"python/pycauset/_internal/container.py",
+"python/pycauset/_internal/fs.py",
+"python/pycauset/_internal/provenance.py"
+],
+"plain":"Writes a matrix or causal set to a .pycauset file safely (never a half-written file) and opens it again without reading it all into memory.",
+"owns":"staging and commit protocol, load retry, the stored record, container encoding, provenance, the CausalSet record",
+"entry_points":[
+"save",
+"load",
+"info",
+"staged",
+"stored_form",
+"open_stored",
+"_commit"
+],
+"doc":"documentation/internals/PyCauset Container Format.md",
+"areas":[
+"python"
+]
+},
+{
+"id":"py-npy-io",
+"name":"NumPy file import and export",
+"group":"persistence",
+"files":[
+"python/pycauset/_internal/api/io.py"
+],
+"plain":"Reads and writes NumPy's .npy and .npz files; mapped directly when the file allows, else copied in 64 MiB panels.",
+"owns":"npy headers, mapped or panel import, export routes",
+"entry_points":[
+"load_npy",
+"load_npz",
+"save_npy",
+"save_npz",
+"convert_file"
+],
+"doc":"documentation/internals/Storage Semantics.md",
+"areas":[
+"python"
+]
+},
+{
+"id":"py-settings",
+"name":"Settings",
+"group":"python",
+"files":[
+"python/pycauset/_internal/api/settings.py",
+"python/pycauset/_internal/storage.py",
+"python/pycauset/_internal/debug.py"
+],
+"plain":"The knobs: memory limit, memory reserve, buffer pool, threads, where temporary files go, progress bars, debug lines.",
+"owns":"environment at import, backing dir's Python copy and cleanup, defaults of pool and reserve",
+"entry_points":[
+"init",
+"set_memory_limit",
+"set_backing_dir",
+"set_num_threads",
+"set_progress",
+"debug_mode"
+],
+"doc":"documentation/internals/Storage Semantics.md",
+"areas":[
+"python"
+]
+},
+{
+"id":"py-warnings",
+"name":"Warning categories",
+"group":"python",
+"files":[
+"python/pycauset/_internal/warnings.py"
+],
+"plain":"PyCauset's own warning types, so you can silence one kind; each warning points at your line, not PyCauset's.",
+"owns":"categories and the user's line",
+"entry_points":[
+"warn",
+"PyCausetWarning"
+],
+"doc":"documentation/internals/Warnings & Exceptions.md",
+"areas":[
+"python"
+]
+},
+{
+"id":"py-causalset",
+"name":"CausalSet",
+"group":"order",
+"files":[
+"python/pycauset/causet.py"
+],
+"plain":"The causal set object: its order (causal matrix), optional points in a spacetime, labels and seed, and the physics questions (links, intervals, layers, chains).",
+"owns":"validation (Python), labels, seed and density, Coordinates, poset strings, which order-layer call answers each method",
+"entry_points":[
+"CausalSet",
+"validate_causal_matrix",
+"_order_bits",
+"_sprinkled",
+"links",
+"layers",
+"restrict"
+],
+"doc":"documentation/internals/Order Layer.md",
+"areas":[
+"python"
+]
+},
+{
+"id":"py-spacetime",
+"name":"Spacetime regions",
+"group":"order",
+"files":[
+"python/pycauset/spacetime.py"
+],
+"plain":"The regions you can sprinkle into (Minkowski diamond, de Sitter, FLRW, k-orders), with their volume and sampler version.",
+"owns":"region objects, file arguments, sampler version, a NumPy inside test",
+"entry_points":[
+"MinkowskiDiamond",
+"sprinkle",
+"is_causal",
+"_rebuild"
+],
+"doc":"documentation/internals/Order Layer.md",
+"areas":[
+"python"
+]
+},
+{
+"id":"py-synthetic",
+"name":"Synthetic orders",
+"group":"order",
+"files":[
+"python/pycauset/synthetic.py"
+],
+"plain":"Causal sets not from a spacetime: chains, antichains, transitive percolation, product orders and posets from relation lists.",
+"owns":"stream keys, CSR edge lists built in NumPy, closure",
+"entry_points":[
+"chain",
+"antichain",
+"transitive_percolation",
+"product_order",
+"poset"
+],
+"doc":"documentation/internals/Order Layer.md",
+"areas":[
+"python"
+]
+},
+{
+"id":"py-vis",
+"name":"Plots",
+"group":"python",
+"files":[
+"python/pycauset/vis.py",
+"python/pycauset/_internal/api/plots.py"
+],
+"plain":"Plotly pictures of a causal set: points in spacetime, Hasse diagram, causal matrix heatmap.",
+"owns":"subsets for plotting, figure building",
+"entry_points":[
+"plot_hasse",
+"plot_embedding",
+"plot_causal_matrix",
+"show"
+],
+"doc":"documentation/internals/Order Layer.md",
+"areas":[
+"python"
+]
+},
+{
+"id":"py-builder",
+"name":"Causal set builder page",
+"group":"python",
+"files":[
+"python/pycauset/_internal/api/build.py",
+"python/pycauset/_web/builder.html"
+],
+"plain":"A browser page to draw a small causal set by hand and send it back to Python; the page has its own JavaScript analysis and file writer.",
+"owns":"local HTTP session, at most 500 elements; JS closure, poset parser, sprinkler, container writer",
+"entry_points":[
+"build"
+],
+"doc":"tools/check_builder.js",
+"areas":[
+"python"
+]
+},
+{
+"id":"bindings-module",
+"name":"Native module (_pycauset)",
+"group":"bindings",
+"files":[
+"src/bindings.cpp",
+"src/bindings/bind_core.cpp",
+"src/bindings/bind_matrix.cpp",
+"src/bindings/bind_vector.cpp",
+"src/bindings/bind_math.cpp",
+"src/bindings/bind_order.cpp",
+"src/bindings/bind_causet.cpp",
+"src/bindings/bind_persistence.cpp",
+"src/bindings/bind_diagnostics.cpp",
+"src/bindings/bind_block.cpp"
+],
+"plain":"The bridge between Python and C++: every engine function Python calls has a binding here; the GIL is released around the work.",
+"owns":"argument conversion, operator names, without_gil, NumPy import/export",
+"entry_points":[
+"m.def(...)",
+"operand_of",
+"without_gil"
+],
+"doc":"documentation/internals/Bindings & Dispatch.md",
+"areas":[
+"python"
+],
+"read":[
+"documentation/guides/Numpy Integration.md",
+"documentation/guides/howto/Convert to and from NumPy.md",
+"documentation/internals/Bindings & Dispatch.md"
+]
+},
+{
+"id":"bindings-persistence",
+"name":"Save payload writer (in the bindings)",
+"group":"persistence",
+"files":[
+"src/bindings/bind_persistence.cpp"
+],
+"plain":"The C++ part of saving: streams a matrix's stored bytes into the file section with a checksum, or computes a lazy result straight into the file.",
+"owns":"payload read route, sink, checksum, derived-cache export/import",
+"entry_points":[
+"_write_payload",
+"_save_pending",
+"_take_saved",
+"_payload_checksum",
+"_derived_cache_export"
+],
+"doc":"documentation/internals/Storage Semantics.md",
+"areas":[
+"python"
+]
+},
+{
+"id":"engine-entries",
+"name":"Engine entry functions",
+"group":"entry",
+"files":[
+"src/math/"
+],
+"plain":"The C++ functions that compute each operation (one per operation), reached from the bindings.",
+"owns":"dtype, class, route, result, then the kernel",
+"entry_points":[
+"dispatch_matmul",
+"solve",
+"sum",
+"unary_math",
+"binary_function"
+],
+"doc":"documentation/project/protocols/Adding Operations.md",
+"areas":[
+"python"
+]
+},
+{
+"id":"debug-trace",
+"name":"Debug trace",
+"group":"threads",
+"files":[
+"include/pycauset/core/DebugTrace.hpp",
+"src/core/DebugTrace.cpp"
+],
+"plain":"A notebook each thread keeps of which kernel ran; tests and pc.last_io_trace read it, and debug_mode prints it.",
+"owns":"per-thread last kernel, nested kernel log, last I/O hint, event sink (kinds kernel, storage)",
+"entry_points":[
+"event",
+"log_only",
+"set_event_sink",
+"set_last",
+"set_last_io",
+"start_log",
+"stop_log",
+"use_state"
+],
+"doc":"documentation/internals/Testing & Benchmarks.md",
+"areas":[
+"python",
+"runtime-verify"
+],
+"read":[
+"documentation/guides/Advanced Usage.md",
+"documentation/internals/Compute Architecture.md",
+"documentation/internals/Testing & Benchmarks.md"
+]
+},
+{
+"id":"loop-helpers",
+"name":"Parallel loop helpers",
+"group":"threads",
+"files":[
+"include/pycauset/core/ParallelUtils.hpp"
+],
+"plain":"The handful of ways a kernel says 'do this for every row in parallel'; each decides whether the work is big enough to share out.",
+"owns":"inline vs pooled (32 items, 2^17 steps), block sizes, copy splitting",
+"entry_points":[
+"ParallelFor",
+"ParallelForRange",
+"ParallelForFew",
+"ParallelBlocks",
+"ParallelBlockMap",
+"ParallelCopy"
+],
+"doc":"include/pycauset/core/ParallelUtils.hpp",
+"areas":[
+"runtime-verify"
+]
+},
+{
+"id":"chunk-scheduler",
+"name":"Chunk scheduler",
+"group":"threads",
+"files":[
+"src/core/ParallelUtils.cpp"
+],
+"plain":"Hands out pieces of a loop to the workers and the calling thread, checks for Ctrl-C between pieces and carries the call's memory plan to the workers.",
+"owns":"chunk = n/(16 threads), pieces doubling under 10 ms, error propagation, Plan::OnWorker, write-behind throttle",
+"entry_points":[
+"detail::parallel_for_chunks",
+"one_thread",
+"run_chunks",
+"pool_loops"
+],
+"doc":"documentation/internals/Build System.md",
+"areas":[
+"runtime-verify"
+]
+},
+{
+"id":"binding-adapter",
+"name":"Binding adapter (GIL and watch)",
+"group":"bindings",
+"files":[
+"src/bindings/bindings_common.hpp"
+],
+"plain":"The wrapper every Python-facing call goes through: lets other Python threads run while the engine works, and switches on Ctrl-C and progress for big calls.",
+"owns":"GIL release at 2^14 / 2^18 elements, operand pins, Work::Cubic sizing, the BLAS turn",
+"entry_points":[
+"without_gil",
+"without_gil_over",
+"watched",
+"GilKept"
+],
+"doc":"documentation/internals/Bindings & Dispatch.md",
+"areas":[
+"runtime-verify"
+]
+},
+{
+"id":"python-hooks",
+"name":"Python hooks (signals, stderr, names)",
+"group":"bindings",
+"files":[
+"src/bindings.cpp",
+"python/pycauset/_internal/operation_names.py"
+],
+"plain":"The glue that lets the C++ engine ask Python whether Ctrl-C was pressed, print the progress line, and know which pycauset function is running.",
+"owns":"interrupt poll, progress and notice lines, GIL audit probe, debug event sink, lazy runner, operation names",
+"entry_points":[
+"python_interrupt_pending",
+"python_progress",
+"write_stderr",
+"_operation_enter",
+"_operation_exit",
+"_gil_audit"
+],
+"doc":"documentation/internals/Python Internals.md",
+"areas":[
+"runtime-verify"
+]
+},
+{
+"id":"work-estimate",
+"name":"Work estimate for single LAPACK calls",
+"group":"threads",
+"files":[
+"include/pycauset/compute/cpu/WorkEstimate.hpp",
+"src/compute/cpu/WorkEstimate.cpp"
+],
+"plain":"Guesses how long one big library call (an eigensolve, a factorization) will take, so the progress bar can show a time left; it learns from each call.",
+"owns":"12 kinds of Work, learned factors, a one-time 1024^3 dgemm rate probe, 0.5 s threshold for a watched step",
+"entry_points":[
+"cpu::blocking",
+"blocking_step",
+"estimate_seconds",
+"learn"
+],
+"doc":"documentation/internals/Compute Architecture.md",
+"areas":[
+"runtime-verify"
+]
+},
+{
+"id":"blas-state",
+"name":"BLAS process state (threads, turns, fork, spin)",
+"group":"threads",
+"files":[
+"src/compute/cpu/BlasGuard.cpp",
+"src/compute/cpu/BlasSpin.cpp"
+],
+"plain":"Keeps OpenBLAS's own threads from fighting the engine's: one fixed thread count, big calls from several Python threads take turns, and fork / exit wait for calls in flight.",
+"owns":"openblas thread count = min(budget, physical cores), BlasTurn from 2^24 work, pthread_atfork / atexit guard, spin timeout of every OpenBLAS",
+"entry_points":[
+"set_num_threads",
+"init_thread_budget",
+"BlasTurn",
+"install_blas_guard",
+"limit_blas_spin",
+"blas_spin"
+],
+"doc":"documentation/internals/Compute Architecture.md",
+"areas":[
+"runtime-verify"
+]
+},
+{
+"id":"isa-dispatch",
+"name":"Instruction-set dispatch",
+"group":"kernels",
+"files":[
+"src/compute/cpu/CpuKernelsCommon.hpp",
+"src/compute/cpu/Popcount.hpp",
+"src/compute/cpu/Popcount.cpp"
+],
+"plain":"Picks the fastest CPU instructions this machine has (AVX2, AVX-512) at run time, so one binary runs everywhere.",
+"owns":"CPUID probes, 19 target() copies, popcount function table",
+"entry_points":[
+"cpu_has_avx2",
+"cpu_has_avx512_vpopcntdq",
+"cpu_has_popcnt",
+"cpu_has_avx2_f16c",
+"popcount_words"
+],
+"doc":"documentation/internals/Compute Architecture.md",
+"areas":[
+"runtime-verify"
+]
+},
+{
+"id":"atlas",
+"name":"Operation atlas",
+"group":"verify",
+"files":[
+"tests/atlas/atlas.py",
+"tests/atlas/test_atlas.py",
+"tests/atlas/report.py",
+"tests/atlas/cell.py",
+"tests/atlas/large.py"
+],
+"plain":"Runs every operation on every dtype, structure and view and checks the answer against NumPy, and whether it took a fast path.",
+"owns":"cell enumeration, NumPy oracle in PyCauset's dtype, path class (fast, written-out, generic, numpy), snapshot regression",
+"entry_points":[
+"enumerate_cells",
+"run_cell",
+"classify",
+"test_operation_atlas"
+],
+"doc":"documentation/dev/design/ATLAS.md",
+"areas":[
+"runtime-verify"
+]
+},
+{
+"id":"past-memory-column",
+"name":"Atlas past-memory column",
+"group":"verify",
+"files":[
+"tests/atlas/past_memory.py",
+"tests/atlas/test_past_memory.py"
+],
+"plain":"The same atlas checks again with everything forced onto disk, so the disk routes are proven correct too.",
+"owns":"N = 64, 8 MiB limit, explicit reads and writes forced; CI runs a subset",
+"entry_points":[
+"past_memory",
+"P.check"
+],
+"doc":"documentation/project/protocols/Adding Operations.md",
+"areas":[
+"runtime-verify"
+]
+},
+{
+"id":"read-gate-harness",
+"name":"Read gate harness",
+"group":"verify",
+"files":[
+"tests/atlas/reads.py"
+],
+"plain":"Runs the O(n^2) atlas cells under the read gate and fails any that read their data more than about 1.5 times.",
+"owns":"cell selection, budgets with reasons, snapshot comparison",
+"entry_points":[
+"cells",
+"--against",
+"--merge"
+],
+"doc":"documentation/dev/atlas/READS.md",
+"areas":[
+"runtime-verify"
+]
+},
+{
+"id":"atlas-timing",
+"name":"Atlas timing",
+"group":"verify",
+"files":[
+"tests/atlas/timing.py"
+],
+"plain":"Times every fast atlas cell against NumPy and records the numbers.",
+"owns":"speed = NumPy time / PyCauset time, recorded to the benchmark database",
+"entry_points":[
+"main",
+"pairs"
+],
+"doc":"documentation/dev/atlas/TIMING.md",
+"areas":[
+"runtime-verify"
+]
+},
+{
+"id":"test-fixtures",
+"name":"Test fixtures and switches",
+"group":"verify",
+"files":[
+"tests/conftest.py",
+"tests/engine/conftest.py"
+],
+"plain":"Shared test setup: the lazy-off switch, sharding, the timed marker, isolated storage.",
+"owns":"PYCAUSET_LAZY, timed marker, --shard, derived cache per suite, room pinning",
+"entry_points":[
+"eager",
+"pinned_room",
+"requires_lazy"
+],
+"doc":"documentation/internals/Testing & Benchmarks.md",
+"areas":[
+"runtime-verify"
+]
+},
+{
+"id":"engine-suites",
+"name":"Engine test suites",
+"group":"verify",
+"files":[
+"tests/engine/",
+"tests/blockmatrix/",
+"tests/*.cpp"
+],
+"plain":"The ordinary test files, one per subject, plus 10 C++ unit tests of the core pieces.",
+"owns":"143 Python files (20 regression files by subject), 10 gtest binaries",
+"entry_points":[
+"pytest tests/engine tests/blockmatrix",
+"ctest"
+],
+"doc":"tests/README.md",
+"areas":[
+"runtime-verify"
+]
+},
+{
+"id":"nightly-suites",
+"name":"Fuzz, proof, stress",
+"group":"verify",
+"files":[
+"tests/fuzz/",
+"tests/linalg_proof/",
+"tests/stress/",
+"tests/scale/"
+],
+"plain":"Random and long-running checks: random operations and programs against NumPy, hard matrices for the solvers, long sequences past memory.",
+"owns":"nightly fuzz and proof in CI; stress and scale local",
+"entry_points":[
+"tests.fuzz.fuzz",
+"tests.fuzz.expr",
+"tests.linalg_proof.proof",
+"tests.stress.sequences"
+],
+"doc":"documentation/internals/Testing & Benchmarks.md",
+"areas":[
+"runtime-verify"
+]
+},
+{
+"id":"benchmark-db",
+"name":"Benchmark database",
+"group":"tools",
+"files":[
+"benchmarks/benchdb.py",
+"benchmarks/db/",
+"benchmarks/guard.py"
+],
+"plain":"Every speed measurement ever run, kept forever, with the machine and commit, plus a guard that pauses a run before it can freeze the computer.",
+"owns":"append-only runs (19 machines, 2,246 files), profiles, the machine guard",
+"entry_points":[
+"Run",
+"latest",
+"compare",
+"history"
+],
+"doc":"BENCHMARKS.md",
+"areas":[
+"runtime-verify"
+]
+},
+{
+"id":"gate-dispatch",
+"name":"check_dispatch",
+"group":"tools",
+"files":[
+"tools/check_dispatch.py",
+"tools/dispatch_baseline.json",
+"tools/dispatch_ratchet.json"
+],
+"plain":"Fails a change that adds a hand-written type switch or class check outside the shared layers.",
+"owns":"dtype switches, class questions, type branches, packed offsets by hand, the family list; ratchets only go down",
+"entry_points":[
+"main",
+"--update"
+],
+"doc":"documentation/dev/design/OPERATOR_LAYER.md",
+"areas":[
+"runtime-verify"
+]
+},
+{
+"id":"gate-memory",
+"name":"check_memory",
+"group":"tools",
+"files":[
+"tools/check_memory.py",
+"tools/memory_ratchet.json"
+],
+"plain":"Fails a change that decides about memory or disk on its own instead of asking the shared plan.",
+"owns":"figures, fit questions, placement questions, read loops, write loops, raw I/O, per-file ratchet",
+"entry_points":[
+"main",
+"--update"
+],
+"doc":"documentation/dev/design/MEMORY_PLAN.md",
+"areas":[
+"runtime-verify"
+]
+},
+{
+"id":"gate-engine-map",
+"name":"check_engine_map",
+"group":"tools",
+"files":[
+"tools/check_engine_map.py"
+],
+"plain":"Keeps the engine map honest: every source file must be named, and the list of who uses each shared layer is regenerated from the code.",
+"owns":"file coverage, wiring per LAYERS entry (no thread-pool or trace layer)",
+"entry_points":[
+"main",
+"--update"
+],
+"doc":"documentation/internals/Architecture.md",
+"areas":[
+"runtime-verify"
+]
+},
+{
+"id":"gate-pr-rules",
+"name":"check_pr_rules and catalog check",
+"group":"tools",
+"files":[
+"tools/check_pr_rules.py",
+"tools/catalog.py"
+],
+"plain":"Rules a pull request's diff shows: not too much new engine code without a reason, docs changed with code, benchmark runs kept.",
+"owns":"growth 150 lines, docs at 60 lines, benchmark db append-only and fed; catalog files valid",
+"entry_points":[
+"main",
+"check",
+"render"
+],
+"doc":"BENCHMARKS.md",
+"areas":[
+"runtime-verify"
+]
+},
+{
+"id":"gate-isa",
+"name":"check_isa",
+"group":"tools",
+"files":[
+"tools/check_isa.py"
+],
+"plain":"Reads the compiled machine code to make sure the fast CPU-specific copies really exist and no slow software popcount slipped in.",
+"owns":"3 required copies, 1 forbidden call",
+"entry_points":[
+"main",
+"--calls-only"
+],
+"doc":"documentation/internals/Compute Architecture.md",
+"areas":[
+"runtime-verify"
+]
+},
+{
+"id":"speed-gate",
+"name":"Speed gate",
+"group":"tools",
+"files":[
+"tools/speed_gate.py"
+],
+"plain":"Counts CPU instructions per operation under callgrind and flags anything that got more than a few percent slower.",
+"owns":"instruction counts per case, base vs new, recorded",
+"entry_points":[
+"main",
+"--base-run"
+],
+"doc":"documentation/project/protocols/Adding Operations.md",
+"areas":[
+"runtime-verify"
+]
+},
+{
+"id":"dev-tools",
+"name":"Other developer tools",
+"group":"tools",
+"files":[
+"tools/pytest_shards.py",
+"tools/gen_stub.py",
+"tools/gen_api_docs.py",
+"tools/check_dead_code.py",
+"tools/check_docs_style.py",
+"tools/build_profile.py",
+"tools/win_sampler.py",
+"tools/test_wheel.py",
+"tools/wincheck/",
+"tools/board_status.py",
+"tools/check_builder.js"
+],
+"plain":"Helpers to run tests in parallel, regenerate the type stubs and API pages, profile builds, test wheels and run Windows checks.",
+"owns":"test sharding, generated files, dead code, doc style, build profiling, Windows sampling",
+"entry_points":[
+"pytest_shards.py N",
+"gen_stub.py --check",
+"gen_api_docs.py --check"
+],
+"doc":"tools/README.md",
+"areas":[
+"runtime-verify"
+]
+},
+{
+"id":"ci-workflows",
+"name":"CI workflows",
+"group":"tools",
+"files":[
+".github/workflows/ci.yml",
+".github/workflows/pr-rules.yml",
+".github/workflows/batch-bench.yml",
+".github/workflows/asan.yml",
+".github/workflows/fuzz.yml",
+".github/workflows/wheels.yml",
+".github/workflows/publish.yml",
+".github/workflows/docs.yml",
+".github/workflows/catalog.yml",
+".github/workflows/board-status.yml",
+".github/workflows/full-ci-once.yml",
+".github/workflows/windows-checks.yml"
+],
+"plain":"The automatic checks GitHub runs: on every pull request, on r2 every 5 merged PRs, nightly, and at release.",
+"owns":"per-PR tier vs full tier (batch / full-ci label), nightly fuzz, release builds",
+"entry_points":[
+"scope job",
+"full-ci label"
+],
+"doc":"documentation/internals/Testing & Benchmarks.md",
+"areas":[
+"runtime-verify"
+]
+},
+{
+"id":"build",
+"name":"Build (CMake)",
+"group":"tools",
+"files":[
+"CMakeLists.txt",
+"cmake/module_exports.map",
+"tools/build.sh",
+"tools/build.ps1"
+],
+"plain":"How the C++ engine is compiled into the one Python extension module, with the flags that keep results identical to NumPy's.",
+"owns":"one object library (101 units) in one module (11 binding units), -ffp-contract=off, no -march, -fopenmp-simd, EIGEN_DONT_PARALLELIZE, gtest targets",
+"entry_points":[
+"pycauset_core",
+"_pycauset",
+"BUILD_TESTS",
+"PYCAUSET_WERROR"
+],
+"doc":"documentation/internals/Build System.md",
+"areas":[
+"runtime-verify"
+],
+"read":[
+"documentation/guides/Installation.md",
+"documentation/internals/Build System.md",
+"documentation/project/Contributing.md"
+]
+},
+{
+"id":"order-bindings",
+"name":"Order-layer bindings",
+"group":"bindings",
+"files":[
+"src/bindings/bind_order.cpp"
+],
+"plain":"The C++ side of causal-set methods such as past, future, restriction and moving points.",
+"owns":"several entries release the GIL directly, without the adapter",
+"entry_points":[
+"_order_line",
+"_restrict_bits",
+"_moved_matrix",
+"_order_family"
+],
+"doc":"documentation/internals/Order Layer.md",
+"areas":[
+"runtime-verify"
+]
+}
+],
+"edges":[
+[
+"bind-module",
+"long-run",
+"calls",
+"installs the interrupt poll, progress line and notice printer (bindings.cpp:191-196)"
+],
+[
+"bind-module",
+"lazy-recipes",
+"calls",
+"MemoryMapper::set_runner: a pending product computed on first read without the GIL (bindings.cpp:233-243)"
+],
+[
+"bind-module",
+"debug-trace",
+"calls",
+"_set_debug_events sets the event sink"
+],
+[
+"bind-module",
+"bind-core",
+"calls",
+"registration order 1"
+],
+[
+"bind-module",
+"bind-persistence",
+"calls",
+"registration order 2"
+],
+[
+"bind-module",
+"bind-diagnostics",
+"calls",
+"registration order 3"
+],
+[
+"bind-module",
+"bind-matrix",
+"calls",
+"registration order 4"
+],
+[
+"bind-matrix",
+"bind-block",
+"calls",
+"bind_block_matrix is called from bind_matrix_classes (bind_matrix.cpp:768)"
+],
+[
+"bind-module",
+"bind-vector",
+"calls",
+"registration order 5"
+],
+[
+"bind-module",
+"bind-math",
+"calls",
+"registration order 6"
+],
+[
+"bind-module",
+"bind-causet",
+"calls",
+"registration order 7"
+],
+[
+"bind-module",
+"bind-order",
+"calls",
+"registration order 8; installs order build notice and operation-end hook"
+],
+[
+"bind-order",
+"long-run",
+"calls",
+"core::set_operation_end_hook(flush_notices)"
+],
+[
+"bind-core",
+"gil-adapter",
+"calls",
+"engine work through without_gil / watched"
+],
+[
+"bind-matrix",
+"gil-adapter",
+"calls",
+"engine work through without_gil / watched"
+],
+[
+"bind-vector",
+"gil-adapter",
+"calls",
+"engine work through without_gil / watched"
+],
+[
+"bind-math",
+"gil-adapter",
+"calls",
+"engine work through without_gil / watched"
+],
+[
+"bind-order",
+"gil-adapter",
+"calls",
+"engine work through without_gil / watched"
+],
+[
+"bind-persistence",
+"gil-adapter",
+"calls",
+"engine work through without_gil / watched"
+],
+[
+"numpy-import",
+"gil-adapter",
+"calls",
+"engine work through without_gil / watched"
+],
+[
+"getitem-dispatch",
+"gil-adapter",
+"calls",
+"engine work through without_gil / watched"
+],
+[
+"gil-adapter",
+"long-run",
+"calls",
+"core::run_watched from 2^18 operand elements; BlasTurn for Work::Cubic"
+],
+[
+"gil-adapter",
+"blas",
+"decides",
+"BlasTurn: cubic float calls take a turn on the BLAS budget"
+],
+[
+"bind-class-hook",
+"class-questions",
+"calls",
+"cls::expect on the Structure tag"
+],
+[
+"bind-matrix",
+"operand-front",
+"calls",
+"every operator's other side"
+],
+[
+"bind-vector",
+"operand-front",
+"calls",
+"every operator's other side"
+],
+[
+"bind-math",
+"operand-front",
+"calls",
+"scalar operands of _binary_function and _ternary"
+],
+[
+"operand-front",
+"numpy-import",
+"calls",
+"lists, tuples, ranges and ndarrays imported"
+],
+[
+"operand-front",
+"scalar-args",
+"calls",
+"scalars read by NEP 50"
+],
+[
+"operand-front",
+"promotion",
+"decides",
+"bitwise_operand decides a weak int's dtype itself (operand.hpp:156-171)"
+],
+[
+"numpy-import",
+"object-factory",
+"calls",
+"result object made by the factory (may be file-backed)"
+],
+[
+"numpy-import",
+"numpy-dtype-table",
+"reads",
+"the dtype table"
+],
+[
+"numpy-import",
+"promotion",
+"calls",
+"dtype warnings from promotion::resolve"
+],
+[
+"numpy-import",
+"thread-pool",
+"calls",
+"ParallelCopy, ParallelFor"
+],
+[
+"numpy-export",
+"numpy-dtype-table",
+"reads",
+"the dtype table"
+],
+[
+"numpy-export",
+"core-plan",
+"calls",
+"Plan::require_export refuses an export that does not fit"
+],
+[
+"numpy-export",
+"access-planner",
+"reads",
+"causal matrix unpacked from stored_row (own route, not StoredRows)"
+],
+[
+"element-slots",
+"getitem-dispatch",
+"calls",
+"element_get / pending_product_value for integer keys"
+],
+[
+"element-slots",
+"setitem-dispatch",
+"calls",
+"element_set_checked / vector_element_set"
+],
+[
+"getitem-dispatch",
+"subscript-parser",
+"calls",
+"key parsed once"
+],
+[
+"setitem-dispatch",
+"subscript-parser",
+"calls",
+"key parsed once"
+],
+[
+"getitem-dispatch",
+"view-rule",
+"reads",
+"viewed_element / view_value"
+],
+[
+"setitem-dispatch",
+"view-rule",
+"reads",
+"fold_value_view_for_write applies view_value"
+],
+[
+"setitem-dispatch",
+"structure-algebra",
+"decides",
+"own stored-position table per structure (matrix_indexing.cpp:728-739)"
+],
+[
+"getitem-dispatch",
+"structure-algebra",
+"decides",
+"principal_window decides the result class (matrix_indexing.cpp:1193-1219)"
+],
+[
+"getitem-dispatch",
+"lazy-recipes",
+"defers",
+"lazy_selection, pending_product_window, pending_product_value"
+],
+[
+"setitem-dispatch",
+"element-conversion",
+"calls",
+"py_to_element per value"
+],
+[
+"getitem-dispatch",
+"buffer-pool",
+"calls",
+"PoolScratch for long strided positions (set path)"
+],
+[
+"destination-binding",
+"destination",
+"calls",
+"core::Destination scope and core::assign"
+],
+[
+"bind-persistence",
+"stored-rows",
+"reads",
+"payload read as plain-byte pieces"
+],
+[
+"bind-persistence",
+"read-route",
+"reads",
+"choose_read_route"
+],
+[
+"bind-persistence",
+"sink",
+"writes",
+"_write_payload writes through io::Stored"
+],
+[
+"bind-persistence",
+"entry-plan",
+"plans",
+"entry_plan(save / save_npy)"
+],
+[
+"bind-persistence",
+"destination",
+"calls",
+"sections as Destinations"
+],
+[
+"bind-persistence",
+"derived-cache",
+"caches",
+"export / import of derived values"
+],
+[
+"bind-core",
+"memory-budget",
+"calls",
+"set_limit, set_thread_request (settings only)"
+],
+[
+"bind-core",
+"buffer-pool",
+"calls",
+"pool limit"
+],
+[
+"bind-core",
+"memory-governor",
+"reads",
+"MemoryGovernor class bound for diagnostics"
+],
+[
+"bind-diagnostics",
+"memory-governor",
+"reads",
+"pressure and overrides"
+],
+[
+"bind-diagnostics",
+"read-gate",
+"calls",
+"read gate start / stop"
+],
+[
+"bind-diagnostics",
+"debug-trace",
+"reads",
+"kernel and IO traces"
+],
+[
+"bind-order",
+"order-relation",
+"calls",
+"relation_of, pair, cursor"
+],
+[
+"bind-order",
+"order-families",
+"calls",
+"_order_family, closure, percolation"
+],
+[
+"bind-math",
+"structure-algebra",
+"decides",
+"_ternary picks the scalar dtype via values_dtype (bind_math.cpp:151-166)"
+],
+[
+"elementwise-entries",
+"block-ops",
+"calls",
+"a grid is lowered to its leaves first"
+],
+[
+"elementwise-entries",
+"promotion",
+"decides",
+"result and compute dtype"
+],
+[
+"elementwise-entries",
+"value-bounds",
+"decides",
+"integer results widened by range"
+],
+[
+"map-entries",
+"block-ops",
+"calls",
+"a grid is lowered to its leaves first"
+],
+[
+"map-entries",
+"promotion",
+"decides",
+"result and compute dtype"
+],
+[
+"map-entries",
+"value-bounds",
+"decides",
+"integer results widened by range"
+],
+[
+"elementwise-entries",
+"zip-entry",
+"calls",
+"broadcast, orientation, class, result"
+],
+[
+"elementwise-entries",
+"lazy-elementwise",
+"defers",
+"A + B, A - B, A * B pending"
+],
+[
+"map-entries",
+"lazy-elementwise",
+"defers",
+"abs and astype pending"
+],
+[
+"map-entries",
+"pattern",
+"decides",
+"unary result class, zero_result"
+],
+[
+"map-entries",
+"map-family",
+"calls",
+"map::unary / into / two_valued"
+],
+[
+"map-entries",
+"measured-bounds",
+"calls",
+"int abs, powers, scalar ops bounded on the op's read"
+],
+[
+"elementwise-entries",
+"measured-bounds",
+"calls",
+"bounded_elementwise"
+],
+[
+"value-bounds",
+"reduction-entries",
+"calls",
+"int_range -> extremes(): a reduce pass when not kept"
+],
+[
+"zip-entry",
+"structure-algebra",
+"decides",
+"resolve_result_structure"
+],
+[
+"zip-entry",
+"pattern",
+"decides",
+"1 x 1 operand as a map"
+],
+[
+"zip-entry",
+"entry-plan",
+"plans",
+"zip::run makes the plan"
+],
+[
+"zip-entry",
+"destination",
+"writes",
+"Destination::take for out= / +="
+],
+[
+"zip-entry",
+"object-factory",
+"calls",
+"new result storage"
+],
+[
+"zip-entry",
+"zip-family",
+"calls",
+"zip::binary / zip::nary"
+],
+[
+"map-family",
+"entry-plan",
+"plans",
+"map::run makes the plan ('map')"
+],
+[
+"map-family",
+"destination",
+"writes",
+"Destination::take"
+],
+[
+"map-family",
+"object-factory",
+"calls",
+"new result storage"
+],
+[
+"reduction-entries",
+"reduce-family",
+"calls",
+"reduce::run, each_row, each_column"
+],
+[
+"reduce-family",
+"entry-plan",
+"plans",
+"reduce::run only; axis forms make none"
+],
+[
+"reduction-entries",
+"derived-cache",
+"caches",
+"sum, trace (derived_algebra); extremes, magnitudes (cache_put)"
+],
+[
+"reduction-entries",
+"order-families",
+"calls",
+"causal bits counted by the order layer"
+],
+[
+"scan-entry",
+"scan-family",
+"calls",
+"scan::run"
+],
+[
+"scan-entry",
+"promotion",
+"decides",
+"resolve_accumulate"
+],
+[
+"scan-family",
+"entry-plan",
+"plans",
+"per stored type"
+],
+[
+"scan-family",
+"destination",
+"writes",
+"result via Destination::take"
+],
+[
+"gather",
+"entry-plan",
+"plans",
+"gathered() for gathers; scatters none"
+],
+[
+"gather",
+"stored-rows",
+"reads",
+"16 MB pieces of a file"
+],
+[
+"gather",
+"sink",
+"writes",
+"io::write_rows, io::Stored"
+],
+[
+"gather",
+"access-planner",
+"reads",
+"layouts and bands"
+],
+[
+"zip-family",
+"value-reader",
+"reads",
+"operand values in the compute type"
+],
+[
+"zip-family",
+"dtype-rules",
+"calls",
+"per-type arithmetic in functors"
+],
+[
+"zip-family",
+"dtype-dispatch",
+"dispatches",
+"compute type to compiled loop"
+],
+[
+"zip-family",
+"thread-pool",
+"calls",
+"ParallelFor (ticks LongRun)"
+],
+[
+"zip-family",
+"buffer-pool",
+"calls",
+"PoolScratch per task"
+],
+[
+"map-family",
+"value-reader",
+"reads",
+"operand values in the compute type"
+],
+[
+"map-family",
+"dtype-rules",
+"calls",
+"per-type arithmetic in functors"
+],
+[
+"map-family",
+"dtype-dispatch",
+"dispatches",
+"compute type to compiled loop"
+],
+[
+"map-family",
+"thread-pool",
+"calls",
+"ParallelFor (ticks LongRun)"
+],
+[
+"map-family",
+"buffer-pool",
+"calls",
+"PoolScratch per task"
+],
+[
+"reduce-family",
+"value-reader",
+"reads",
+"operand values in the compute type"
+],
+[
+"reduce-family",
+"dtype-rules",
+"calls",
+"per-type arithmetic in functors"
+],
+[
+"reduce-family",
+"dtype-dispatch",
+"dispatches",
+"compute type to compiled loop"
+],
+[
+"reduce-family",
+"thread-pool",
+"calls",
+"ParallelFor (ticks LongRun)"
+],
+[
+"reduce-family",
+"buffer-pool",
+"calls",
+"PoolScratch per task"
+],
+[
+"scan-family",
+"value-reader",
+"reads",
+"operand values in the compute type"
+],
+[
+"scan-family",
+"dtype-rules",
+"calls",
+"per-type arithmetic in functors"
+],
+[
+"scan-family",
+"dtype-dispatch",
+"dispatches",
+"compute type to compiled loop"
+],
+[
+"scan-family",
+"thread-pool",
+"calls",
+"ParallelFor (ticks LongRun)"
+],
+[
+"scan-family",
+"buffer-pool",
+"calls",
+"PoolScratch per task"
+],
+[
+"zip-family",
+"sink",
+"writes",
+"result rows, bits, flat spans"
+],
+[
+"map-family",
+"sink",
+"writes",
+"result rows, bits, flat spans"
+],
+[
+"scan-family",
+"sink",
+"writes",
+"result rows, bits, flat spans"
+],
+[
+"zip-family",
+"flat-walk",
+"reads",
+"plain dense operands"
+],
+[
+"map-family",
+"flat-walk",
+"reads",
+"plain dense operand"
+],
+[
+"reduce-family",
+"stored-rows",
+"reads",
+"flat route, pending rows"
+],
+[
+"reduce-family",
+"read-route",
+"decides",
+"choose_read_route for bits (explicit_bits)"
+],
+[
+"flat-walk",
+"stored-rows",
+"reads",
+"StoredRows::together"
+],
+[
+"stored-rows",
+"read-route",
+"decides",
+"explicit or mapped"
+],
+[
+"zip-family",
+"access-planner",
+"reads",
+"square route bands, ask_band"
+],
+[
+"zip-family",
+"derived-cache",
+"caches",
+"integer result extremes (Bounds.record)"
+],
+[
+"value-reader",
+"access-planner",
+"reads",
+"layouts, pieces"
+],
+[
+"value-reader",
+"raw-rows",
+"reads",
+"bulk stored values"
+],
+[
+"value-reader",
+"view-rule",
+"calls",
+"logical value of each element"
+],
+[
+"value-reader",
+"measured-bounds",
+"writes",
+"adds values to the read probe"
+],
+[
+"value-reader",
+"memory-mapper",
+"reads",
+"through the mapping"
+],
+[
+"access-planner",
+"core-plan",
+"plans",
+"Plan::step('access.bands') past 64 MB"
+],
+[
+"entry-plan",
+"core-plan",
+"plans",
+"core::Plan(Cost)"
+],
+[
+"lazy-elementwise",
+"lazy-recipes",
+"defers",
+"pending_result, ElementwiseRecipe"
+],
+[
+"lazy-elementwise",
+"read-route",
+"decides",
+"make_rows asks choose_read_route"
+],
+[
+"thread-pool",
+"long-run",
+"calls",
+"progress ticks and Ctrl-C"
+],
+[
+"structure-checks",
+"value-reader",
+"reads",
+"mirror tiles"
+],
+[
+"structure-checks",
+"block-ops",
+"calls",
+"mirrored_tiles of a grid"
+],
+[
+"kron",
+"value-reader",
+"reads",
+"read_rows tiles"
+],
+[
+"kron",
+"object-factory",
+"calls",
+"result, then raw data() writes"
+],
+[
+"kron",
+"value-bounds",
+"decides",
+"kron_dtype"
+],
+[
+"vector-ops",
+"elementwise-entries",
+"calls",
+"vectors as 1 x n rows"
+],
+[
+"vector-ops",
+"blas",
+"calls",
+"zdotc / zdotu for complex dot"
+],
+[
+"block-ops",
+"promotion",
+"decides",
+"promote_dtypes of leaves"
+],
+[
+"product-dispatch",
+"block-ops",
+"dispatches",
+"grid operands first, LinearAlgebra.cpp:818"
+],
+[
+"product-dispatch",
+"pattern",
+"calls",
+"zero result, LinearAlgebra.cpp:823"
+],
+[
+"product-dispatch",
+"promotion",
+"decides",
+"promotion::resolve(Matmul) in product_now"
+],
+[
+"product-dispatch",
+"structure-algebra",
+"decides",
+"resolve_product_structure in matmul_now :1141"
+],
+[
+"product-dispatch",
+"lazy-recipes",
+"defers",
+"lazy_product / pending_result :344"
+],
+[
+"product-dispatch",
+"core-plan",
+"plans",
+"Plan(matmul_cost) :1608, Plan(panel_cost) :1191 :1602"
+],
+[
+"product-dispatch",
+"product-panels",
+"calls",
+"R5i and R5 thin"
+],
+[
+"product-dispatch",
+"gemm-kernels",
+"calls",
+"cpu::matmul with tiled_work :1618"
+],
+[
+"product-dispatch",
+"product-shared",
+"calls",
+"pending_result, single_operand"
+],
+[
+"product-dispatch",
+"object-factory",
+"calls",
+"results"
+],
+[
+"matvec-dispatch",
+"core-plan",
+"plans",
+"Plan(matvec_cost) MatVec.cpp:987, never read"
+],
+[
+"matvec-dispatch",
+"matvec-kernels",
+"calls",
+"cpu::matrix_vector_multiply"
+],
+[
+"matvec-dispatch",
+"ooc-panels",
+"calls",
+"dense_gemv, block_product"
+],
+[
+"matvec-dispatch",
+"order-families",
+"calls",
+"closure products"
+],
+[
+"matvec-dispatch",
+"product-dispatch",
+"calls",
+"fallback dispatch_matmul"
+],
+[
+"gemm-kernels",
+"ooc-tiled-gemm",
+"calls",
+"tiled route and gemm_grid"
+],
+[
+"gemm-kernels",
+"ooc-panels",
+"calls",
+"panel_gemm for thin file operands"
+],
+[
+"gemm-kernels",
+"blas",
+"calls",
+"?gemm, ?syrk, ?gemv"
+],
+[
+"gemm-kernels",
+"write-behind",
+"writes",
+"write_behind_account CpuMatmul.cpp:138"
+],
+[
+"gemm-kernels",
+"long-run",
+"calls",
+"long_run_tick :139"
+],
+[
+"product-panels",
+"stored-rows",
+"reads",
+"io::Stored held rows"
+],
+[
+"product-panels",
+"buffer-pool",
+"calls",
+"PoolScratch"
+],
+[
+"product-panels",
+"value-reader",
+"reads",
+"read_rows / read_block"
+],
+[
+"ooc-tiled-gemm",
+"stored-rows",
+"reads",
+"StoredRows mapped tiles"
+],
+[
+"ooc-tiled-gemm",
+"buffer-pool",
+"calls",
+"PoolScratch hbuf/sbuf"
+],
+[
+"ooc-tiled-gemm",
+"write-behind",
+"writes",
+"GemmOut account"
+],
+[
+"ooc-panels",
+"stored-rows",
+"reads",
+"Passes::again explicit_route"
+],
+[
+"decompositions",
+"core-plan",
+"plans",
+"25 plans; claimed() read at :207 :236"
+],
+[
+"decompositions",
+"ooc-slab-lu",
+"calls",
+"slab_lu_factor, slab_cholesky, solve_by_chunks"
+],
+[
+"decompositions",
+"lapack-wrappers",
+"calls",
+"lapack_input, cpu::qr/svd/eigh/lstsq"
+],
+[
+"decompositions",
+"iterative-eigen",
+"calls",
+"eig_topk wrapper :1074"
+],
+[
+"decompositions",
+"derived-cache",
+"caches",
+"cached_tuple, cached_pair, derived_algebra"
+],
+[
+"decompositions",
+"reduce-family",
+"calls",
+"1/inf norms via vector_norms"
+],
+[
+"determinant",
+"decompositions",
+"calls",
+"lu_factor_u"
+],
+[
+"determinant",
+"derived-cache",
+"caches",
+"derived_algebra::scalar Det/Slogdet"
+],
+[
+"ooc-slab-lu",
+"recursive-lu",
+"calls",
+"slab leaf factorization"
+],
+[
+"ooc-slab-lu",
+"read-route",
+"reads",
+"Loader read_soon_runs / read_done"
+],
+[
+"ooc-slab-lu",
+"write-behind",
+"writes",
+"write_rows account SlabLu.cpp:227-236"
+],
+[
+"ooc-slab-lu",
+"buffer-pool",
+"calls",
+"PoolScratch in read_columns and solve_by_chunks"
+],
+[
+"ooc-slab-lu",
+"blas",
+"calls",
+"?trsm, ?gemm, ?herk, ?potrf"
+],
+[
+"recursive-lu",
+"blas",
+"calls",
+"?getrf leaves, ?trsm, ?gemm, ?laswp"
+],
+[
+"lapack-wrappers",
+"sink",
+"writes",
+"io::write_rows for eigh/eig/qr/svd/lstsq only"
+],
+[
+"lapack-wrappers",
+"blas",
+"calls",
+"LAPACK"
+],
+[
+"lapack-wrappers",
+"blas-guard",
+"calls",
+"cpu::blocking"
+],
+[
+"iterative-eigen",
+"matvec-dispatch",
+"calls",
+"MatVecOperator -> matrix_block_multiply"
+],
+[
+"iterative-eigen",
+"core-plan",
+"plans",
+"Plan(lapack_cost) dense, Plan(krylov_cost), Plan::of route choice"
+],
+[
+"iterative-eigen",
+"lapack-wrappers",
+"calls",
+"dense route"
+],
+[
+"iterative-eigen",
+"long-run",
+"calls",
+"check interrupt, report progress"
+],
+[
+"matrix-functions",
+"map-family",
+"calls",
+"diagonal_fn, non-finite precheck"
+],
+[
+"matrix-functions",
+"decompositions",
+"calls",
+"eigh for symmetric_fn"
+],
+[
+"matrix-functions",
+"product-dispatch",
+"calls",
+"dispatch_matmul in symmetric_fn"
+],
+[
+"matrix-functions",
+"gemm-kernels",
+"calls",
+"gemm_watched panels"
+],
+[
+"matrix-functions",
+"lapack-wrappers",
+"calls",
+"cpu::solve, Schur, trsyl3"
+],
+[
+"vector-products",
+"blas",
+"calls",
+"cpu::dot, dtrtri"
+],
+[
+"vector-products",
+"value-reader",
+"reads",
+"read_rows whole vectors"
+],
+[
+"blas-guard",
+"thread-pool",
+"calls",
+"watched thread"
+],
+[
+"memory-budget",
+"memory-governor",
+"reads",
+"OS figures and pressure"
+],
+[
+"core-plan",
+"memory-budget",
+"calls",
+"room, Claim, give_back, refuse"
+],
+[
+"entry-plan",
+"object-factory",
+"calls",
+"storage_bytes for result size"
+],
+[
+"object-factory",
+"persistent-object",
+"calls",
+"class constructor runs initialize_storage"
+],
+[
+"persistent-object",
+"core-plan",
+"calls",
+"Plan::place at creation; Outside for copy-on-write copy"
+],
+[
+"persistent-object",
+"memory-mapper",
+"calls",
+"creates and owns storage; bump_version; copy_storage_now"
+],
+[
+"persistent-object",
+"storage-utils",
+"calls",
+"temporary file names"
+],
+[
+"memory-mapper",
+"core-plan",
+"calls",
+"Plan::writes once at map time"
+],
+[
+"memory-mapper",
+"buffer-pool",
+"calls",
+"RAM storage blocks"
+],
+[
+"memory-mapper",
+"write-behind",
+"calls",
+"register / unregister file views"
+],
+[
+"memory-mapper",
+"closer",
+"defers",
+"large temporaries unmapped async"
+],
+[
+"memory-mapper",
+"memory-budget",
+"reads",
+"budget::fits for POSIX read handle and private writes"
+],
+[
+"closer",
+"memory-budget",
+"writes",
+"Held::closing"
+],
+[
+"buffer-pool",
+"memory-budget",
+"reads",
+"pool limit under room; pool_in_use feeds claims"
+],
+[
+"read-route",
+"core-plan",
+"reads",
+"Plan::of: Resident or Streamed"
+],
+[
+"read-route",
+"memory-mapper",
+"reads",
+"read handle, flush_for_reads, resident part"
+],
+[
+"read-route",
+"buffer-pool",
+"calls",
+"aligned read buffers"
+],
+[
+"read-route",
+"write-behind",
+"calls",
+"read_ahead on mapped route"
+],
+[
+"stored-rows",
+"core-plan",
+"reads",
+"Plan::keep once a call"
+],
+[
+"stored-rows",
+"memory-budget",
+"calls",
+"Claim 'explicit reads' beside the plan"
+],
+[
+"stored-rows",
+"io-accelerator",
+"calls",
+"read_soon, read_done, AskedScope"
+],
+[
+"read-gate",
+"core-plan",
+"decides",
+"covered storage is Streamed"
+],
+[
+"sink",
+"range-writer",
+"calls",
+"every piece goes through the writer"
+],
+[
+"sink",
+"core-plan",
+"calls",
+"Plan::step for held rows"
+],
+[
+"range-writer",
+"memory-mapper",
+"reads",
+"written_mapped, take_write_handle"
+],
+[
+"range-writer",
+"memory-budget",
+"calls",
+"Claims for stripes and queue"
+],
+[
+"range-writer",
+"write-behind",
+"writes",
+"mapped puts reported"
+],
+[
+"range-writer",
+"buffer-pool",
+"calls",
+"zeroed aligned stripe buffers"
+],
+[
+"write-behind",
+"memory-budget",
+"writes",
+"Held::dirty, Held::resident"
+],
+[
+"write-behind",
+"memory-governor",
+"reads",
+"pressure every 200-500 ms"
+],
+[
+"destination",
+"core-plan",
+"decides",
+"open Destination skips the E6d disk check"
+],
+[
+"destination",
+"memory-mapper",
+"writes",
+"end_fresh when an operand reads it; bump_version on assign"
+],
+[
+"memory-budget",
+"write-behind",
+"calls",
+"give_back releases resident parts and file pages"
+],
+[
+"thread-pool",
+"core-plan",
+"calls",
+"OnWorker carries the governing plan"
+],
+[
+"long-run",
+"core-plan",
+"calls",
+"watched step carries plan and placement request"
+],
+[
+"thread-pool",
+"write-behind",
+"reads",
+"pause between chunks while throttled"
+],
+[
+"lazy-recipes",
+"memory-mapper",
+"defers",
+"pending storage realized under Plan::Outside"
+],
+[
+"derived-cache",
+"memory-mapper",
+"caches",
+"entries keyed by storage version"
+],
+[
+"value-reader",
+"core-plan",
+"reads",
+"Plan::of in the block function"
+],
+[
+"dtype-dispatch",
+"types-enums",
+"reads",
+"tags to C++ types"
+],
+[
+"object-factory",
+"dtype-dispatch",
+"calls",
+"make_matrix, adopt_matrix per catalogue"
+],
+[
+"dtype-dispatch",
+"storage-classes",
+"dispatches",
+"visit_matrix to the concrete class"
+],
+[
+"dtype-dispatch",
+"bit-views",
+"dispatches",
+"bit views by as_bit_view then dtype"
+],
+[
+"dtype-dispatch",
+"class-questions",
+"calls",
+"cls::expect"
+],
+[
+"storage-classes",
+"matrix-base",
+"calls",
+"inherit shape, window, clone helpers"
+],
+[
+"causal-matrix-class",
+"matrix-base",
+"calls",
+"inherits"
+],
+[
+"matrix-base",
+"persistent-object",
+"calls",
+"inherits storage and view state"
+],
+[
+"vectors",
+"persistent-object",
+"calls",
+"inherits"
+],
+[
+"block-matrix",
+"matrix-base",
+"calls",
+"inherits; 0-byte storage per object"
+],
+[
+"bit-views",
+"causal-matrix-class",
+"reads",
+"reads C's bits"
+],
+[
+"storage-classes",
+"view-rule",
+"calls",
+"element_as_* apply the rule"
+],
+[
+"bit-views",
+"view-rule",
+"calls",
+"logical value"
+],
+[
+"vectors",
+"view-rule",
+"calls",
+"element values"
+],
+[
+"memory-mapper",
+"pending-storage",
+"defers",
+"pending mappers"
+],
+[
+"lazy-recipes",
+"pending-storage",
+"defers",
+"pending_result, MemoryMapper::pending"
+],
+[
+"lazy-recipes",
+"dtype-dispatch",
+"calls",
+"adopt_matrix over pending storage"
+],
+[
+"lazy-recipes",
+"promotion",
+"decides",
+"result dtype"
+],
+[
+"lazy-recipes",
+"structure-algebra",
+"decides",
+"result class"
+],
+[
+"lazy-recipes",
+"value-bounds",
+"decides",
+"integer lazy sums' dtype"
+],
+[
+"relation-matrix",
+"pending-storage",
+"defers",
+"MemoryMapper::pending directly"
+],
+[
+"relation-matrix",
+"order-relation",
+"reads",
+"the relation as recipe"
+],
+[
+"lazy-switch",
+"lazy-recipes",
+"decides",
+"on/off for products, sums, abs, casts"
+],
+[
+"lazy-switch",
+"bit-views",
+"decides",
+"closures, shifts, two-valued views"
+],
+[
+"recipe-readers",
+"pending-storage",
+"reads",
+"recipe() without ensure"
+],
+[
+"recipe-readers",
+"stored-rows",
+"reads",
+"made_rows feed io::StoredRows"
+],
+[
+"recipe-readers",
+"entry-plan",
+"plans",
+"a pending sum's operands declared"
+],
+[
+"pending-storage",
+"core-plan",
+"plans",
+"producer under Plan::Outside"
+],
+[
+"pending-storage",
+"destination",
+"calls",
+"realize under Destination::Aside"
+],
+[
+"derived-algebra",
+"derived-cache",
+"caches",
+"exact key first, records second"
+],
+[
+"derived-algebra",
+"value-range-slots",
+"reads",
+"stored magnitudes for factor range"
+],
+[
+"value-range-slots",
+"memory-mapper",
+"caches",
+"extremes and magnitudes entries"
+],
+[
+"zip-family",
+"value-range-slots",
+"writes",
+"extremes measured while writing"
+],
+[
+"derived-persistence",
+"derived-cache",
+"reads",
+"cache_snapshot on save, cache_put on load"
+],
+[
+"pending-save",
+"pending-storage",
+"calls",
+"produce, fulfil"
+],
+[
+"pending-save",
+"destination",
+"writes",
+"section as the destination"
+],
+[
+"pending-save",
+"entry-plan",
+"plans",
+"entry_plan(save)"
+],
+[
+"destination",
+"persistent-object",
+"writes",
+"adopt_storage, version bump"
+],
+[
+"zip-family",
+"destination",
+"calls",
+"Destination::take at result creation"
+],
+[
+"block-ops",
+"block-matrix",
+"calls",
+"resolved, window, of_leaves"
+],
+[
+"block-matrix",
+"block-ops",
+"calls",
+"cut, tilewise for scalar multiply"
+],
+[
+"block-ops",
+"destination",
+"calls",
+"grid sums written into the accumulator"
+],
+[
+"block-ops",
+"lazy-recipes",
+"calls",
+"single-term leaf products may be lazy"
+],
+[
+"value-reader",
+"block-matrix",
+"reads",
+"a grid read leaf by leaf"
+],
+[
+"value-reader",
+"bit-views",
+"reads",
+"two-valued operands from bits"
+],
+[
+"derived-cache",
+"bit-views",
+"reads",
+"cell_key in the view key"
+],
+[
+"stored-bits",
+"order-relation",
+"calls",
+"implements the waist"
+],
+[
+"embedded-points",
+"order-relation",
+"calls",
+"implements the waist"
+],
+[
+"edges",
+"order-relation",
+"calls",
+"implements the waist"
+],
+[
+"without-chart",
+"order-relation",
+"calls",
+"implements the waist"
+],
+[
+"embedded-points",
+"spacetimes",
+"calls",
+"row_test, causality, any_precedes, dominance_chart"
+],
+[
+"embedded-points",
+"dominance-chart",
+"calls",
+"builds the chart where the space has one"
+],
+[
+"embedded-points",
+"buffer-pool",
+"calls",
+"row pieces in PoolScratch"
+],
+[
+"edges",
+"buffer-pool",
+"calls",
+"expanded rows in PoolScratch"
+],
+[
+"stored-bits",
+"read-route",
+"decides",
+"choose_read_route per pass"
+],
+[
+"stored-bits",
+"stored-rows",
+"reads",
+"pass sources through the StoredRows cursor"
+],
+[
+"stored-bits",
+"class-questions",
+"calls",
+"cls::bit_triangle, cls::dense_bits"
+],
+[
+"stored-bits",
+"memory-mapper",
+"reads",
+"cursor and resident point into the mapping"
+],
+[
+"products-family",
+"order-relation",
+"reads",
+"tiles, cursor or capabilities"
+],
+[
+"counts-family",
+"order-relation",
+"reads",
+"tiles, cursor or capabilities"
+],
+[
+"ranks-family",
+"order-relation",
+"reads",
+"tiles, cursor or capabilities"
+],
+[
+"reduction-family",
+"order-relation",
+"reads",
+"tiles, cursor or capabilities"
+],
+[
+"intervals-family",
+"order-relation",
+"reads",
+"tiles, cursor or capabilities"
+],
+[
+"materialise-family",
+"order-relation",
+"reads",
+"tiles, cursor or capabilities"
+],
+[
+"restriction-family",
+"order-relation",
+"reads",
+"tiles, cursor or capabilities"
+],
+[
+"closure-family",
+"order-relation",
+"reads",
+"tiles, cursor or capabilities"
+],
+[
+"products-family",
+"dominance-chart",
+"calls",
+"dominance_sums"
+],
+[
+"counts-family",
+"dominance-chart",
+"calls",
+"dominance_sums with x = 1"
+],
+[
+"ranks-family",
+"dominance-chart",
+"calls",
+"dominance_ranks"
+],
+[
+"reduction-family",
+"dominance-chart",
+"calls",
+"dominance_links"
+],
+[
+"products-family",
+"exact-sums",
+"calls",
+"lift and lower"
+],
+[
+"products-family",
+"core-plan",
+"plans",
+"the scatter pass's wave buffers (order.rows_pass)"
+],
+[
+"products-family",
+"thread-pool",
+"calls",
+"ParallelForFew, ParallelBlocks"
+],
+[
+"products-family",
+"long-run",
+"calls",
+"progress through ParallelFor"
+],
+[
+"counts-family",
+"products-family",
+"calls",
+"rows made on demand go to product_int"
+],
+[
+"reduction-family",
+"edges",
+"writes",
+"links as EdgesBuilder lists"
+],
+[
+"intervals-family",
+"edges",
+"writes",
+"layer relations"
+],
+[
+"intervals-family",
+"buffer-pool",
+"calls",
+"walk planes"
+],
+[
+"materialise-family",
+"sink",
+"writes",
+"io::Stored"
+],
+[
+"restriction-family",
+"sink",
+"writes",
+"io::Stored"
+],
+[
+"closure-family",
+"sink",
+"writes",
+"io::Stored with read back"
+],
+[
+"closure-family",
+"long-run",
+"calls",
+"throw_if_stopped"
+],
+[
+"dominance-chart",
+"long-run",
+"calls",
+"long_run_check_interrupt"
+],
+[
+"order-planner",
+"lazy-recipes",
+"defers",
+"RelationRecipe over MemoryMapper::pending"
+],
+[
+"order-planner",
+"memory-mapper",
+"defers",
+"pending storage realized by ensure()"
+],
+[
+"order-planner",
+"materialise-family",
+"calls",
+"the pending producer and planned builds"
+],
+[
+"order-planner",
+"core-plan",
+"decides",
+"Plan::derived_fits (half the room)"
+],
+[
+"order-planner",
+"debug-trace",
+"calls",
+"order.route / order.plan / order.build"
+],
+[
+"order-planner",
+"without-chart",
+"dispatches",
+"Route::PointsRows"
+],
+[
+"order-planner",
+"stored-bits",
+"dispatches",
+"relation_of after the bits exist"
+],
+[
+"order-planner",
+"sink",
+"writes",
+"moved_matrix rows"
+],
+[
+"order-planner",
+"bind-order",
+"calls",
+"the build notice hook"
+],
+[
+"causal-matrix-kernels",
+"derived-cache",
+"caches",
+"links, intervals|kmax|layers"
+],
+[
+"causal-matrix-kernels",
+"order-planner",
+"calls",
+"relation_of, build_for_rows_on_demand, relation_matrix"
+],
+[
+"causal-matrix-kernels",
+"reduction-family",
+"calls",
+"links routes"
+],
+[
+"causal-matrix-kernels",
+"intervals-family",
+"calls",
+"intervals"
+],
+[
+"causal-matrix-kernels",
+"ranks-family",
+"calls",
+"chain_ranks"
+],
+[
+"causal-matrix-kernels",
+"sink",
+"writes",
+"natural_labelling rows"
+],
+[
+"sprinkler",
+"spacetimes",
+"calls",
+"generate_point"
+],
+[
+"sprinkler",
+"long-run",
+"calls",
+"interrupt poll between blocks"
+],
+[
+"bind-order",
+"sprinkler",
+"calls",
+"_sprinkle_points"
+],
+[
+"bind-order",
+"embedded-points",
+"calls",
+"_EmbeddedPoints"
+],
+[
+"bind-order",
+"order-planner",
+"calls",
+"_relation_matrix, _moved_matrix, _build_bits, _set_order_route"
+],
+[
+"bind-order",
+"causal-matrix-kernels",
+"calls",
+"_transitive_reduction, _interval_counts, _chain_ranks, _longest_chain, _natural_labelling"
+],
+[
+"bind-order",
+"closure-family",
+"calls",
+"_closure, _percolation"
+],
+[
+"bind-order",
+"restriction-family",
+"calls",
+"_restrict_bits"
+],
+[
+"causet-py",
+"bind-order",
+"calls",
+"every causal-set method"
+],
+[
+"spacetime-py",
+"causet-py",
+"calls",
+"sprinkle makes a CausalSet of points"
+],
+[
+"synthetic-py",
+"bind-order",
+"calls",
+"_Edges then _closure; _percolation"
+],
+[
+"causet-py",
+"order-bypass-pathcount",
+"calls",
+"validate_causal_matrix uses M @ M"
+],
+[
+"order-bypass-pathcount",
+"memory-mapper",
+"reads",
+"stored rows directly: builds pending bits"
+],
+[
+"persistent-object",
+"order-planner",
+"calls",
+"write policies; element writes checked by edit_violation"
+],
+[
+"derived-cache",
+"edges",
+"caches",
+"links lists saved with a file as signature E"
+],
+[
+"py-facade",
+"py-construct",
+"calls",
+"re-exports the public functions"
+],
+[
+"py-facade",
+"py-elementwise-front",
+"calls",
+"re-exports the public functions"
+],
+[
+"py-facade",
+"py-reductions-front",
+"calls",
+"re-exports the public functions"
+],
+[
+"py-facade",
+"py-shapes-front",
+"calls",
+"re-exports the public functions"
+],
+[
+"py-facade",
+"py-linalg-glue",
+"calls",
+"re-exports the public functions"
+],
+[
+"py-facade",
+"py-npy-io",
+"calls",
+"re-exports the public functions"
+],
+[
+"py-facade",
+"py-settings",
+"calls",
+"re-exports the public functions"
+],
+[
+"py-facade",
+"py-vis",
+"calls",
+"re-exports the public functions"
+],
+[
+"py-facade",
+"py-builder",
+"calls",
+"re-exports the public functions"
+],
+[
+"py-facade",
+"py-methods",
+"calls",
+"re-exports the public functions"
+],
+[
+"py-facade",
+"py-operation-names",
+"calls",
+"install wraps every public function last"
+],
+[
+"py-operation-names",
+"long-run",
+"calls",
+"_operation_enter / _operation_exit name the progress line"
+],
+[
+"py-elementwise-front",
+"py-operand-rule",
+"calls",
+"array-likes imported before the engine"
+],
+[
+"py-reductions-front",
+"py-operand-rule",
+"calls",
+"_along imports the operand"
+],
+[
+"py-linalg-glue",
+"py-operand-rule",
+"calls",
+"some entries; solve/lstsq use a local copy"
+],
+[
+"py-shapes-front",
+"py-construct",
+"calls",
+"_operand uses asarray (a second rule)"
+],
+[
+"py-operand-rule",
+"py-construct",
+"calls",
+"2-D through matrix_api.Matrix"
+],
+[
+"py-construct",
+"bindings-module",
+"calls",
+"_asarray, class constructors, _pack_as, _has_structure"
+],
+[
+"py-construct",
+"memory-budget",
+"decides",
+"storage= and max_in_ram_bytes become _set_thread_placement"
+],
+[
+"py-construct",
+"promotion",
+"decides",
+"Python data dtype decided in dtypes.py, not the promotion table"
+],
+[
+"py-elementwise-front",
+"bindings-module",
+"calls",
+"operators, _binary_function, _unary_math, _elementwise_params, _ternary"
+],
+[
+"py-reductions-front",
+"bindings-module",
+"calls",
+"sum, _reduce_axis, _extremes, _scan, _sq_deviations"
+],
+[
+"py-reductions-front",
+"py-elementwise-front",
+"calls",
+"divides and sqrt of mean/var/std"
+],
+[
+"py-shapes-front",
+"bindings-module",
+"calls",
+"_reshape, _ravel, _band, _flip, BlockMatrix, _index_positions"
+],
+[
+"py-linalg-glue",
+"bindings-module",
+"calls",
+"solve, inv, eig*, svd, qr, lu, norms"
+],
+[
+"py-linalg-glue",
+"py-io-trace",
+"calls",
+"_traced wraps the ops.py functions"
+],
+[
+"py-io-trace",
+"debug-trace",
+"reads",
+"_trace_open/_trace_close read the kernel log and the plan lines"
+],
+[
+"py-io-trace",
+"core-plan",
+"reads",
+"last_io_trace()['plan'] parses the plan line"
+],
+[
+"py-inplace",
+"destination",
+"calls",
+"_Destination(out) scope and _assign"
+],
+[
+"py-elementwise-front",
+"py-inplace",
+"calls",
+"out= of the element-wise functions"
+],
+[
+"py-reductions-front",
+"py-inplace",
+"calls",
+"out= of the scans"
+],
+[
+"py-methods",
+"py-export-guard",
+"calls",
+"__array__ and tolist"
+],
+[
+"py-methods",
+"py-persistence",
+"calls",
+"pickle through stored_form and _storage_buffer"
+],
+[
+"py-methods",
+"py-reductions-front",
+"calls",
+"the reduction methods"
+],
+[
+"py-methods",
+"py-elementwise-front",
+"calls",
+"array_ufunc, operators, round/clip"
+],
+[
+"py-export-guard",
+"bindings-module",
+"calls",
+"_to_numpy_fast, _export_check"
+],
+[
+"py-formatting",
+"py-export-guard",
+"calls",
+"small matrices printed through np.asarray"
+],
+[
+"py-npy-io",
+"py-persistence",
+"calls",
+"staged() for atomic .npy/.npz writes"
+],
+[
+"py-npy-io",
+"bindings-module",
+"calls",
+"_open_storage (mapped), _write_payload, _write_dense_section"
+],
+[
+"py-persistence",
+"bindings-persistence",
+"calls",
+"payload, pending save, checksums, derived values"
+],
+[
+"py-persistence",
+"memory-mapper",
+"calls",
+"_open_storage maps the payload copy-on-write"
+],
+[
+"py-persistence",
+"derived-cache",
+"reads",
+"exports and imports saved derived values"
+],
+[
+"py-persistence",
+"py-causalset",
+"calls",
+"_load_causet rebuilds the set"
+],
+[
+"bindings-persistence",
+"stored-rows",
+"reads",
+"payload bytes"
+],
+[
+"bindings-persistence",
+"sink",
+"writes",
+"into the file section"
+],
+[
+"bindings-persistence",
+"core-plan",
+"plans",
+"entry_plan('save') for a pending result"
+],
+[
+"bindings-persistence",
+"destination",
+"calls",
+"a pending result computed into the section"
+],
+[
+"py-settings",
+"memory-budget",
+"decides",
+"set_memory_limit"
+],
+[
+"py-settings",
+"memory-governor",
+"decides",
+"set_memory_reserve"
+],
+[
+"py-settings",
+"buffer-pool",
+"decides",
+"set_memory_pool"
+],
+[
+"py-settings",
+"thread-pool",
+"decides",
+"set_num_threads"
+],
+[
+"py-settings",
+"memory-mapper",
+"decides",
+"set_backing_dir: the engine's storage root"
+],
+[
+"py-settings",
+"long-run",
+"decides",
+"set_progress, PYCAUSET_PROGRESS"
+],
+[
+"py-settings",
+"order-relation",
+"decides",
+"set_order_route"
+],
+[
+"py-settings",
+"debug-trace",
+"decides",
+"debug_mode event sink"
+],
+[
+"py-causalset",
+"bindings-module",
+"calls",
+"_transitive_reduction, _interval_counts, _chain_ranks, _order_line, _restrict_bits"
+],
+[
+"py-causalset",
+"order-relation",
+"calls",
+"_relation_matrix, _moved_matrix over points"
+],
+[
+"py-causalset",
+"order-families",
+"calls",
+"links, intervals, ranks, restriction, closure"
+],
+[
+"py-causalset",
+"py-elementwise-front",
+"calls",
+"validation composes trace, &, @, sum in Python"
+],
+[
+"py-spacetime",
+"py-causalset",
+"calls",
+"sprinkle builds a CausalSet"
+],
+[
+"py-synthetic",
+"order-families",
+"calls",
+"_closure, _percolation"
+],
+[
+"py-vis",
+"py-causalset",
+"reads",
+"coordinates, links, layers; dense exports of the causal matrix"
+],
+[
+"py-builder",
+"py-causalset",
+"calls",
+"the drawn set built by pc.causet or points"
+],
+[
+"bindings-module",
+"engine-entries",
+"calls",
+"each binding calls one entry without the GIL"
+],
+[
+"engine-entries",
+"blas",
+"calls",
+"LAPACK and BLAS"
+],
+[
+"py-linalg-glue",
+"py-warnings",
+"calls",
+"single precision and tolerance warnings"
+],
+[
+"python-hooks",
+"long-run",
+"calls",
+"installs poll, progress, notice hooks; names operations"
+],
+[
+"binding-adapter",
+"long-run",
+"calls",
+"run_watched from 2^18 operand elements"
+],
+[
+"binding-adapter",
+"blas-state",
+"calls",
+"BlasTurn for Work::Cubic calls of 2^24 work or more"
+],
+[
+"long-run",
+"python-hooks",
+"calls",
+"polls Python signals every 100 ms; draws the line"
+],
+[
+"loop-helpers",
+"chunk-scheduler",
+"dispatches",
+"every pooled loop goes through parallel_for_chunks"
+],
+[
+"chunk-scheduler",
+"thread-pool",
+"calls",
+"posts threads-1 tasks"
+],
+[
+"chunk-scheduler",
+"long-run",
+"calls",
+"long_run_tick after each piece on the calling thread"
+],
+[
+"chunk-scheduler",
+"core-plan",
+"plans",
+"carries the governing plan to workers (OnWorker)"
+],
+[
+"chunk-scheduler",
+"write-behind",
+"reads",
+"waits while write_behind_throttled before each claim"
+],
+[
+"long-run",
+"write-behind",
+"reads",
+"long_run_tick waits while throttled"
+],
+[
+"long-run",
+"memory-budget",
+"reads",
+"run_step_watched carries the placement request"
+],
+[
+"long-run",
+"debug-trace",
+"writes",
+"step thread writes the caller's trace state"
+],
+[
+"work-estimate",
+"long-run",
+"calls",
+"run_watched + run_step_watched for steps of 0.5 s or more"
+],
+[
+"work-estimate",
+"blas",
+"calls",
+"one 1024^3 dgemm to measure the rate"
+],
+[
+"blas-state",
+"thread-pool",
+"reads",
+"blas_threads = min(budget, physical cores)"
+],
+[
+"blas",
+"blas-state",
+"calls",
+"each wrapper marks its thread busy (fork/exit guard)"
+],
+[
+"python-hooks",
+"blas-state",
+"calls",
+"module init: limit spin, install guard, set count"
+],
+[
+"debug-trace",
+"python-hooks",
+"writes",
+"debug_mode events to stderr"
+],
+[
+"atlas",
+"debug-trace",
+"reads",
+"kernel log classifies the path"
+],
+[
+"atlas",
+"access-counter",
+"reads",
+"per-element calls mark the generic path"
+],
+[
+"read-gate-harness",
+"read-gate",
+"calls",
+"start/stop around each cell"
+],
+[
+"read-gate-harness",
+"atlas",
+"reads",
+"takes the atlas's O(n^2) cells"
+],
+[
+"past-memory-column",
+"atlas",
+"reads",
+"same cells past the memory"
+],
+[
+"atlas-timing",
+"benchmark-db",
+"writes",
+"records every timing run"
+],
+[
+"speed-gate",
+"benchmark-db",
+"writes",
+"records instruction counts"
+],
+[
+"gate-isa",
+"isa-dispatch",
+"reads",
+"checks 3 of the 19 dispatched copies exist"
+],
+[
+"ci-workflows",
+"atlas",
+"calls",
+"atlas + past-memory subset on every PR (Linux)"
+],
+[
+"ci-workflows",
+"read-gate-harness",
+"calls",
+"full tier: 3 dtypes, sides + 37"
+],
+[
+"ci-workflows",
+"gate-dispatch",
+"calls",
+"lint job and pr-rules"
+],
+[
+"ci-workflows",
+"gate-memory",
+"calls",
+"lint job and pr-rules"
+],
+[
+"ci-workflows",
+"gate-engine-map",
+"calls",
+"lint job"
+],
+[
+"ci-workflows",
+"gate-pr-rules",
+"calls",
+"pr-rules.yml"
+],
+[
+"ci-workflows",
+"gate-isa",
+"calls",
+"after the Linux build"
+],
+[
+"ci-workflows",
+"speed-gate",
+"calls",
+"batch on r2 every 5 PRs"
+],
+[
+"ci-workflows",
+"engine-suites",
+"calls",
+"per-PR suites; C++ tests in the full tier"
+],
+[
+"ci-workflows",
+"nightly-suites",
+"calls",
+"fuzz.yml nightly"
+],
+[
+"ci-workflows",
+"build",
+"calls",
+"pip build with ccache / sccache"
+],
+[
+"test-fixtures",
+"engine-suites",
+"decides",
+"PYCAUSET_LAZY, shards, timed marker"
+],
+[
+"order-bindings",
+"long-run",
+"calls",
+"not through run_watched: raw GIL release (past, future, restriction, edits)"
+],
+[
+"isa-dispatch",
+"blas",
+"reads",
+"bit kernels and SIMD copies beside BLAS"
+],
+[
+"build",
+"isa-dispatch",
+"decides",
+"no -march; target() copies; -fopenmp-simd"
+]
+]
+}

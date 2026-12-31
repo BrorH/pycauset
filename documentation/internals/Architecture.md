@@ -20,6 +20,10 @@ How it stays true:
   The PR that rewires a routine then updates its row in the adoption table (section 4 and its
   chapter) and its boxes.
 - **Every chapter exists and is linked from this page** (the same check).
+- **The explorer draws the same facts for people** (`tools/explorer/build.py`): the parts as a
+  network, the adoption tables as a health chart and a grid, the known gaps, and what r2 merged
+  since the map was drawn, with the layer checks' bypass counts day by day. It reads this page, its
+  chapters and `tools/layers.json`, so a rebuild shows the engine as it is.
 - **A new shared layer** is a new entry in the check's `LAYERS`, a box in section 2 and a column
   in section 4, in the same PR as the layer.
 
