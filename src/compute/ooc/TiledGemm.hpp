@@ -18,6 +18,7 @@
 #include "pycauset/compute/cpu/Blas.hpp"
 #include "pycauset/core/BufferPool.hpp"     // PoolScratch
 #include "pycauset/core/IOAccelerator.hpp"  // read_soon_runs
+#include "pycauset/core/LongRun.hpp"        // run_step_watched
 #include "pycauset/core/ParallelUtils.hpp"  // ParallelFor
 #include "pycauset/core/WriteBehind.hpp"   // write_behind_tracks, write_behind_account
 
@@ -171,8 +172,15 @@ void gemm_block(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int K, const T* ap,
                 blas_int ldb, const GemmOut<T>& out, blas_int p0, blas_int p1, blas_int j0, blas_int j1, bool gram,
                 T beta = T(0)) {
     auto block = [&](const T* a0, const T* b0, T* cp, blas_int ldc, blas_int r, blas_int w, bool square) {
-        if (gram && square) blas::syrk(CblasRowMajor, CblasUpper, ta, r, K, T(1), a0, lda, beta, cp, ldc);
-        else blas::gemm(CblasRowMajor, ta, tb, r, w, K, T(1), a0, lda, b0, ldb, beta, cp, ldc);
+        const auto call = [&] {
+            if (gram && square) blas::syrk(CblasRowMajor, CblasUpper, ta, r, K, T(1), a0, lda, beta, cp, ldc);
+            else blas::gemm(CblasRowMajor, ta, tb, r, w, K, T(1), a0, lda, b0, ldb, beta, cp, ldc);
+        };
+        // (A call of 2 x 10^10 multiply-adds lasts up to a second on one thread: on a thread of its own,
+        // this one answering Ctrl-C meanwhile. Not through cpu::blocking yet: its step replaces the product's
+        // share on the progress line at every block, and its first estimate times a 1,024^3 product.)
+        if (blas::units<T>(double(r) * double(w) * double(K)) >= 2e10) core::run_step_watched(call);
+        else call();
     };
     if (!out.packed) {
         if (!gram || j0 >= p0) block(ap, bp, out.c + static_cast<size_t>(p0) * out.ldc + j0, out.ldc, p1 - p0, j1 - j0, j0 == p0);

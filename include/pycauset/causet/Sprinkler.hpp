@@ -9,7 +9,7 @@ namespace pycauset {
 
 class Sprinkler {
 public:
-    // Ctrl-C: polls core::long_run_check_interrupt() while the points are drawn and throws
+    // Ctrl-C: polls core::check_interrupt() while the points are drawn and throws
     // pycauset::interrupted (the bindings translate it into KeyboardInterrupt). Called inside a
     // watched operation the poll reads its stop flag.
     //

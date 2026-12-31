@@ -21,7 +21,6 @@
 #include "pycauset/vector/DenseVector.hpp"
 #include "pycauset/vector/VectorBase.hpp"
 
-#include <chrono>
 #include <cstring>
 #include <future>
 #include <string>
@@ -87,18 +86,16 @@ uint64_t storage_hash(const MemoryMapper& mapper) {
     const uint64_t n = mapper.get_data_size();
     const pycauset::core::ReadRoute route = pycauset::core::choose_read_route(mapper);
     pycauset::core::OperationPhase phase("checking the checksum");
-    const auto started = std::chrono::steady_clock::now();
-    bool reported = false;
+    pycauset::core::LoopProgress progress(n);
     PayloadHash hash;
     const pycauset::io::StoredRows bytes = payload_bytes(route);
     pycauset::io::StoredRows::Cursor reader(bytes, route);
     for (size_t p = 0; p < bytes.pieces(); ++p) {
         const pycauset::io::RowPiece q = reader.get(p);
-        pycauset::core::long_run_tick(std::chrono::steady_clock::now(), q.r0, n, started, reported);
+        progress.check_interrupt(q.r0);
         if (p + 1 < bytes.pieces()) reader.prefetch(p + 1);
         hash.update(reinterpret_cast<const unsigned char*>(q.data), q.r1 - q.r0);
     }
-    if (reported) pycauset::core::long_run_finish(started);
     return hash.finish();
 }
 
@@ -319,14 +316,13 @@ void bind_persistence(py::module_& m) {
                 section = std::make_unique<pycauset::DenseVector<uint8_t>>(size, path, offset, 0, 1.0);
             }
             pycauset::core::OperationPhase phase("writing");
-            const auto started = std::chrono::steady_clock::now();
-            bool reported = false;
+            pycauset::core::LoopProgress progress(size);
             const pycauset::io::StoredRows bytes = payload_bytes(route);
             pycauset::io::StoredRows::Cursor reader(bytes, route);
             pycauset::io::Stored out(*section, /*whole=*/true);
             for (size_t p = 0; p < bytes.pieces(); ++p) {
                 const pycauset::io::RowPiece q = reader.get(p);
-                pycauset::core::long_run_tick(std::chrono::steady_clock::now(), q.r0, size, started, reported);  // Ctrl-C, progress
+                progress.check_interrupt(q.r0);  // Ctrl-C, progress
                 if (p + 1 < bytes.pieces()) reader.prefetch(p + 1);
                 const pycauset::io::Span s = out.write({q.r0, q.r1});
                 // The copy on a worker while this thread hashes the same bytes (each a pass over
@@ -338,7 +334,6 @@ void bind_persistence(py::module_& m) {
                 out.done(s);
             }
             out.finish();
-            if (reported) pycauset::core::long_run_finish(started);
             return hash.finish();
         }, mapper, path, offset, size);
         return py::make_tuple(size, checksum);
