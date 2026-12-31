@@ -7,6 +7,7 @@
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/math/Bitwise.hpp"
 #include "pycauset/math/DtypeRules.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/ValueBounds.hpp"
 #include "pycauset/math/Reductions.hpp"
 
@@ -510,7 +511,7 @@ static std::unique_ptr<MatrixBase> scalar_op_compute(const MatrixBase& a, Scalar
     // bool * bool scalar (the only bool result): a copy of the bits or all False.
     if (out == DataType::BIT) {
         if (s.as_complex() != std::complex<double>(0.0, 0.0)) return bitwise(a, a, BitwiseOp::And);
-        return ObjectFactory::create_matrix(a.rows(), a.cols(), out, Structure::DENSE, "");
+        return zeros({a.rows(), a.cols(), out});
     }
 
     // A rectangular identity times (or over a finite non-zero) scalar of another dtype: the

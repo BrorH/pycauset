@@ -227,7 +227,7 @@ flowchart LR
 | **Memory: budget** | one account (one OS reading and the engine's ledger) behind every room figure: available less reserve and what is owed (claims not drawn, holds not in memory), under the memory limit; refusal text | `core/MemoryBudget.hpp/.cpp`, `core/MemoryGovernor.hpp/.cpp` | `budget::room`, `fits`, `Claim`, `place_in_ram`, `refuse`, `set_limit`, `give_back` | [[internals/Memory and Data|Memory and Data]], [[internals/engine-map/Memory and IO|Memory and I/O]] |
 | **Memory: the plan** | at the entry, by the fewest predicted device bytes over every route, work and what stays in memory (each storage's `Route::sweeps`; a composed plan hands each part its decision (`Plan::part`); `Plan::preview` dry-runs it): the route, its working memory, RAM or file for each new storage, mapped or explicit writes, resident or streamed reads (declared operands at once, others on first ask), refusal before work; a claim granted short is decided again within the grant. `entry_plan` claims no working memory: the families' bands are `Plan::step` claims | `core/MemoryPlan.hpp/.cpp`, `math/EntryPlan.hpp`, `src/math/EntryPlan.cpp` | `core::Plan(Cost)`, `route()`, `working()`, `claimed()`, `decision()`, `preview`, `Previewing`, `Plan::place`, `writes`, `of`, `step`, `part`, `keep`, `derived_fits`, `draw_work`, `entry_plan`, `last_account` (the account checked against the process's private memory) | [[internals/Out of Core|Out of Core]], [[internals/Memory and Data|Memory and Data]], `MEMORY_PLAN.md` |
 | **Reads** | the next stored rows of an operand: read-ahead, what is let go, explicit (pread / ReadFile) or mapped; the read hints | `core/StoredRows.hpp`, `src/core/StoredRows.cpp`, `core/ReadRoute.hpp`, `src/core/ReadRoute.cpp`, `core/IOAccelerator.hpp` | `io::StoredRows`, `Cursor`, `walk_of`, `io::HeldPiece` / `HeldTiles` (a tile's runs on the explicit route), `choose_read_route`, `read_soon`, `read_done` | [[internals/Out of Core|Out of Core]] "Explicit reads" |
-| **Writes** | a result written once: through the mapping when it fits, by the sink's writer threads past it; dirty pages bounded | `core/Stored.hpp`, `src/core/Stored.cpp`, `core/RangeWriter.hpp/.cpp`, `core/WriteBehind.hpp/.cpp`, `core/Destination.hpp/.cpp` | `io::Stored`, `io::write_rows`, `RangeWriter`, `copy_into`, `Destination::take` | [[internals/Out of Core|Out of Core]] "Explicit writes" |
+| **Writes** | a result written once: through the mapping when it fits, by the sink's writer threads past it; dirty pages bounded | `core/Stored.hpp`, `src/core/Stored.cpp`, `core/RangeWriter.hpp/.cpp`, `core/WriteBehind.hpp/.cpp`, `core/Destination.hpp/.cpp` | `io::Stored`, `io::write_rows`, `RangeWriter`, `copy_into`, `Destination` (asked by `Stores::result`) | [[internals/Out of Core|Out of Core]] "Explicit writes" |
 | **Evaluation** | results deferred where that is smaller and never wrong (five recipe kinds: product, element-wise, selection, relation, write-out); whole-matrix results cached on the exact view | `core/LazyRecipe.hpp`, `math/LinearAlgebra.hpp` (recipes), `src/math/LinearAlgebraShared.hpp` (`pending_result`), `math/DerivedCache.hpp`, `math/DerivedAlgebra.hpp` | `pending_result`, `lazy_product`, `lazy_zip`, `lazy_selection`, `cached`, `derived_algebra::scalar` | [[internals/engine-map/Objects, lazy and derived values|Objects, lazy and derived values]], `LAZY.md`, `DERIVED_CACHE.md` |
 | **Threads and long calls** | the thread pool (carrying the governing plan into workers), Ctrl-C and progress, blocking steps on a thread of their own, pooled scratch, kernel logs, one BLAS caller at a time | `core/ParallelUtils.hpp/.cpp`, `core/LongRun.hpp/.cpp`, `core/BufferPool.hpp/.cpp`, `core/DebugTrace.hpp/.cpp`, `compute/cpu/BlasGuard.cpp`, `compute/cpu/WorkEstimate.hpp` | `ParallelFor`, `ParallelBlocks`, `run_watched`, `check_interrupt`, `LoopProgress`, `cpu::blocking`, `PoolScratch<T>`, `set_last`, `BlasTurn` | [[internals/Out of Core|Out of Core]] "Ctrl-C and progress", [[internals/Compute Architecture|Compute Architecture]] "Parallelism and SIMD", [[internals/engine-map/Runtime and verification|Runtime and verification]] |
 | **Order layer** | a causal set's order: one relation, three representations, one family kernel per question, exact sums | `include/pycauset/order/`, `src/order/` | `order::relation_of`, `product`, `chain_ranks`, `links`, `intervals`, `materialise` | [[internals/Order Layer|Order Layer]], [[internals/engine-map/Order layer and causal sets|Order layer and causal sets]] |
@@ -304,7 +304,7 @@ sequenceDiagram
     E->>D: "promotion::resolve, value bounds, result_class"
     E->>M: "Cost (result, routes, operands) then Plan"
     M-->>E: "route, claim, or refusal before any work"
-    E->>F: "result made (ObjectFactory, Destination::take)"
+    E->>F: "result made by the plan (Plan::make: the destination, else new storage)"
     F->>R: "next stored rows (explicit or mapped)"
     F->>W: "result rows (mapped or explicit writes)"
     F-->>B: "result object of its class"
@@ -329,8 +329,8 @@ sequenceDiagram
    the element-wise entries, `block::matmul` for products); the lazy check comes first where
    there is one (`lazy_zip`, `plan_lazy_product`). The entry resolves the result dtype
    (`promotion::`, value bounds) and class (structure algebra), declares its cost and makes the
-   plan (`entry_plan`: from the operands and the result for the families, which claims no working
-   memory; from the operands and the kernel's own cost, `matmul_cost`, `slab_lu_cost`,
+   plan (`entry_plan`: from the operands, what the walk holds and the storages it declares for the
+   families; from the operands and the kernel's own cost, `matmul_cost`, `slab_lu_cost`,
    `lapack_cost`, ..., for the linear algebra. It declares every operand the cost does not name,
    and the plan places them by predicted device bytes), and
    creates the result (`ObjectFactory`, or the destination's storage under `out=` and `A += x`:
@@ -369,7 +369,7 @@ progress ticks), **Lazy** (deferred or cached).
 | element-wise math, scalar ops, powers, `astype` (EW) | yes (+ bounds) | part: local `algebra_of`, `imag` of real dense | map | yes (band walk; tiles path still the mapping) | yes (`"map"`); none for bool casts, `pack_as` to bits | own | yes (bool casts, `pack_as` bits raw) | yes | `abs`, casts pending; factor views |
 | whole reductions (EW) | yes | n/a | reduce | yes (flat route through StoredRows) | yes (`"reduce"`) | own | n/a | yes | `sum`, `trace` cached; others not |
 | axis reductions (EW) | yes | n/a | reduce (`each_row`, `each_column`: the once-through loop's `line_totals`) | yes (band walk on the row parts) | **no** | own | raw (`vector_of`) | yes | pending product: Python `ones @ A` |
-| scans (EW) | part: `dtype=` by NumPy in Python | yes | scan | yes (band walk) | yes | own (4 MB bands) | yes (`Destination::take`) | yes | no |
+| scans (EW) | part: `dtype=` by NumPy in Python | yes | scan | yes (band walk) | yes | own (4 MB bands) | yes (`Plan::make`) | yes | no |
 | gathers, shapes, `triu` / `tril` (EW) | a's dtype | no: dense; `triu` / `tril` triangular by a Python rule | own loops | own row reader, Layout, StoredRows | gathers yes, scatters and `index_positions` no | part: private `Plan::step` copy | part: `reshape` by `make_unique`, band zeroing and scatters raw | yes | selections pending |
 | structure checks, `kron`, `outer`, `dot`, `cross`, `diagonal` (EW) | part: `kron_dtype`, local mixed rules | no: dense | own | `read_rows` | structure checks, `kron`, `outer` yes; `dot` **no** | own | raw (`kron`, `outer`), `make_unique` (`dot`) | part | no cache |
 | dense `A @ B` (RAM, tiled, thin) ([[internals/engine-map/Linear algebra|LA]]) | yes | yes | `gemm_watched`, `tiled_gemm`, `panel_gemm` | mapping; StoredRows on the tiled route | yes (`matmul_cost`) | part: `tiled_work` only on `ooc.tiled_gemm` | private writer; split DGEMM raw | yes | pending product |
@@ -402,8 +402,8 @@ progress ticks), **Lazy** (deferred or cached).
   shortcuts before the shared step in `+ - * /`, comparisons and scalar ops. Gathers, shapes and
   `kron` decide their class (dense) and partly their dtype themselves; `triu` / `tril` keep a
   triangle by a rule in Python (`shapes.py`), not the structure algebra.
-- **Nearly every routine makes a plan, but few take their sizes from it.** `entry_plan` claims no
-  working memory, so no family can read a size back; axis reductions make no plan at all. Sizes
+- **Nearly every routine makes a plan, but few take their sizes from it.** No
+  family reads a size back from `entry_plan`. Sizes
   come from a plan in five places: the slab group (`plan.claimed()`, `Decompositions.cpp:207`,
   `:236`), the integer panels (`panel_work`, `LinearAlgebra.cpp:1163`), the tiled GEMM's held strip
   (`tiled_work`, `LinearAlgebra.cpp:1282-1285`), the order layer's waves (`Products.cpp:249-266`)
@@ -439,7 +439,7 @@ flowchart TB
     rc --> sr["structure::resolve_result_structure (BinaryAlgebra)"]
     entry --> zrun["zip::run, map::made, stream::run, reduce::run"]
     zrun --> ep["entry_plan: core::Plan with no working memory"]
-    zrun --> dst["Destination::take or ObjectFactory"]
+    ep --> dst["Plan::make: the destination or new storage"]
     zrun --> kern["zip::binary, nary; map loop; reduce accumulators; scan steps"]
     kern --> rd["values::Reader: segment, rows, block, piece, bit_run"]
     kern --> fw["stream::flat_walk: StoredRows::together"]
@@ -1020,7 +1020,7 @@ date.
 
 <!-- engine-map:wiring:begin (generated by tools/check_engine_map.py --update; do not edit) -->
 
-**`dtype.promotion`**: result and compute dtypes (core/PromotionResolver); 38 files outside its own.
+**`dtype.promotion`**: result and compute dtypes (core/PromotionResolver); 39 files outside its own.
 
 - `include/pycauset/core/DTypeDispatch.hpp`
 - `include/pycauset/math/DerivedAlgebra.hpp`
@@ -1052,6 +1052,7 @@ date.
 - `src/math/Pattern.hpp`
 - `src/math/ReduceAccumulators.hpp`
 - `src/math/Reductions.cpp`
+- `src/math/ReductionsAxis.cpp`
 - `src/math/ScalarOps.cpp`
 - `src/math/Scans.cpp`
 - `src/math/Select.cpp`
@@ -1124,7 +1125,7 @@ date.
 - `src/math/StructureChecks.cpp`
 - `src/math/VectorProducts.cpp`
 
-**`bits.words`**: bits as 64-bit words: packed, unpacked, counted (math/RawRows, compute/cpu/Popcount); 14 files outside its own.
+**`bits.words`**: bits as 64-bit words: packed, unpacked, counted (math/RawRows, compute/cpu/Popcount); 13 files outside its own.
 
 - `include/pycauset/core/BitWords.hpp`
 - `src/bindings/bind_matrix.cpp`
@@ -1135,7 +1136,6 @@ date.
 - `src/math/StreamFamily.hpp`
 - `src/math/Values.hpp`
 - `src/math/VectorProducts.cpp`
-- `src/math/ZipEntry.hpp`
 - `src/order/families/Counts.cpp`
 - `src/order/families/Intervals.cpp`
 - `src/order/families/Products.cpp`
@@ -1288,9 +1288,10 @@ date.
 - `src/math/ReduceFamily.hpp`
 - `src/order/StoredBits.cpp`
 
-**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 21 files outside its own.
+**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 24 files outside its own.
 
 - `include/pycauset/order/Families.hpp`
+- `src/bindings/bind_diagnostics.cpp`
 - `src/bindings/bind_persistence.cpp`
 - `src/causet/Sprinkler.cpp`
 - `src/compute/cpu/CpuBlockKrylov.cpp`
@@ -1306,8 +1307,10 @@ date.
 - `src/math/ReduceFamily.hpp`
 - `src/math/Reductions.cpp`
 - `src/math/ReductionsAxis.cpp`
-- `src/math/Scans.cpp`
+- `src/math/StreamFamily.hpp`
 - `src/math/StructureChecks.cpp`
+- `src/math/Values.hpp`
+- `src/math/VectorOps.cpp`
 - `src/math/ZipEntry.hpp`
 - `src/order/RelationMatrix.cpp`
 - `src/order/families/Products.cpp`
@@ -1376,7 +1379,7 @@ date.
 - `src/compute/ooc/TiledGemm.cpp`
 - `src/compute/ooc/TiledGemm.hpp`
 
-**`write.destination`**: out= and in-place results (core/Destination); 16 files outside its own.
+**`write.destination`**: out= and in-place results (core/Destination); 14 files outside its own.
 
 - `src/bindings/bind_matrix.cpp`
 - `src/bindings/bind_persistence.cpp`
@@ -1389,9 +1392,7 @@ date.
 - `src/math/Elementwise.cpp`
 - `src/math/ElementwiseMath.cpp`
 - `src/math/LinearAlgebra.cpp`
-- `src/math/MapFamily.hpp`
 - `src/math/Reductions.cpp`
-- `src/math/StreamFamily.hpp`
 - `src/math/ValueBounds.cpp`
 - `src/math/ZipEntry.hpp`
 
@@ -1737,10 +1738,11 @@ its line (and the matching cell of its chapter's adoption table).
 
 ### Memory plan
 
-- **`entry_plan` claims no working memory** (`EntryPlan.cpp:48-51`), so no family reads a size
-  back; the families' bands are separate `Plan::step` claims.
-- **Axis reductions** plan in their entries (`ReductionsAxis.cpp`), but `vector_of` makes its result by `std::make_unique` with a virtual `set` per line
-  (`ReduceAccumulators.hpp:1383-1387`).
+- **The families read no size back from their plan**: it claims what the walk holds of a file as far as
+  the room goes, and the bands are separate `Plan::step` claims.
+- **Only the loop families' storages are made by the plan** (`Plan::make`). The products, gathers, `kron`,
+  the factorizations and matrix functions make their own, matched to the plan by its bytes
+  (MEMORY_PLAN.md §3.6 lists what waits).
 - **Two plans are handed no operand** by their entry: the matrix-vector product's (`matvec_cost`
   holds the file's pages as working memory, `Route::pages`) and the order layer's row pass (its
   buffers only). Theirs are left to a `Plan::of` record on the first ask.
@@ -1849,8 +1851,8 @@ its line (and the matching cell of its chapter's adoption table).
 - **Python checks, vectors excluded.** `inplace.into` gives vectors no destination
   (`inplace.py:44-46`), checks class, dtype and shape in Python (`:51-60`) and falls back to a
   scatter (`:66`).
-- **Results that skip `Destination::take`.** `imag` of a real matrix (`ElementwiseMath.cpp:487-490`)
-  and casts to bool (`Conversions.cpp:68-70`).
+- **Results that no `out=` matrix takes.** The all-zero `imag` of a real matrix and casts to bool: values
+  placed among zeros (`How::Placed`) go only into a destination that is zeros already.
 
 ### Evaluation
 

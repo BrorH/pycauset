@@ -512,7 +512,6 @@
   "src/math/LinearAlgebra.cpp | pending_sum_view | pending_recipe | held: was in the text count lazy_questions": 1,
   "src/math/MatVec.cpp | matrix_block_width | is_pending | held: was in the text count lazy_questions": 1,
   "src/math/MatVec.cpp | matvec_cost | is_pending | held: was in the text count lazy_questions": 1,
-  "src/math/ZipEntry.hpp | operand | materialized_copy | held: was in the text count lazy_questions": 1,
   "src/matrix/TriangularBitMatrix.cpp | TriangularMatrix::get | is_pending | held: was in the text count lazy_questions": 1,
   "src/order/RelationMatrix.cpp | build_planned | is_pending | held: was in the text count lazy_questions": 1,
   "src/order/RelationMatrix.cpp | build_planned | recipe | held: was in the text count lazy_questions": 1,

@@ -9,6 +9,7 @@
 #include "pycauset/matrix/SymmetricMatrix.hpp"
 #include "pycauset/vector/DenseVector.hpp"
 #include "pycauset/core/Float16.hpp"
+#include "pycauset/core/MemoryMapper.hpp"
 #include <complex>
 #include <stdexcept>
 
@@ -38,14 +39,33 @@ std::unique_ptr<MatrixBase> identity_matrix(uint64_t rows, uint64_t cols, DataTy
 
 uint64_t ObjectFactory::storage_bytes(uint64_t rows, uint64_t cols, DataType dtype, Structure mtype,
                                      const MatrixOptions& opts) {
-    return visit_structure(mtype, [&](auto st) -> uint64_t {
+    return storage_bytes(core::Shape{rows, cols, dtype, mtype, opts.has_diagonal});
+}
+
+uint64_t ObjectFactory::storage_bytes(const core::Shape& s) {
+    if (s.structure == Structure::VECTOR)
+        return visit_dtype(s.dtype, [&](auto tag) { return DenseVectorOf<typename decltype(tag)::type>::type::storage_bytes(s.rows); });
+    return visit_structure(s.structure, [&](auto st) -> uint64_t {
         constexpr Structure S = decltype(st)::value;
-        return visit_dtype(dtype, [&](auto tag) -> uint64_t {
+        return visit_dtype(s.dtype, [&](auto tag) -> uint64_t {
             using T = typename decltype(tag)::type;
-            if constexpr (!offered<S, T>()) throw_unsupported(S, dtype);
-            else return ClassOf<S, T>::type::storage_bytes(rows, cols, opts.has_diagonal);
+            if constexpr (!offered<S, T>()) throw_unsupported(S, s.dtype);
+            else return ClassOf<S, T>::type::storage_bytes(s.rows, s.cols, s.has_diagonal);
         });
     });
+}
+
+std::unique_ptr<MatrixBase> ObjectFactory::make(const core::Shape& s, core::How how) {
+    const auto made = [&] { return create_matrix(s.rows, s.cols, s.dtype, s.structure, "", MatrixOptions{s.has_diagonal}); };
+    if (how != core::How::Once) return made();
+    const UninitializedStorage written;
+    return made();
+}
+
+std::unique_ptr<VectorBase> ObjectFactory::make_vector(const core::Shape& s, core::How how) {
+    if (how != core::How::Once) return create_vector(s.rows, s.dtype, s.structure);
+    const UninitializedStorage written;
+    return create_vector(s.rows, s.dtype, s.structure);
 }
 
 // --- Vector Creation ---

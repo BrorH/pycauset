@@ -45,6 +45,7 @@
 #include "pycauset/matrix/BlockMatrix.hpp"
 #include "../compute/cpu/CpuKernelsCommon.hpp"  // halves_to_floats
 #include "pycauset/math/Access.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 
 namespace pycauset::values {
 
@@ -988,9 +989,14 @@ template <typename C>
 std::unique_ptr<MatrixBase> lower_bits(Reader<C>& r) {
     if (!r.closure_bits()) return nullptr;
     const auto& c = r.closure_upper();
-    auto t = std::make_unique<DenseMatrix<bool>>(c.cols(), c.rows(), std::string());  // zeroed
-    bit_words(*c.transposed_clone(), *t);
-    r.with_lower_bits(t.get());
+    // (Known here, below the call's entry: a plan of its own, inside the call's.)
+    EntryCost cost({});
+    const core::StoreId id = cost.temp("C^T's bits", {c.cols(), c.rows(), DataType::BIT}, core::How::Placed);
+    core::Plan plan = entry_plan(cost);
+    std::unique_ptr<MatrixBase> t = plan.make(id);
+    auto& bits = cls::expect<DenseMatrix<bool>>(*t);
+    bit_words(*c.transposed_clone(), bits);
+    r.with_lower_bits(&bits);
     return t;
 }
 

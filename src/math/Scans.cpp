@@ -141,13 +141,7 @@ struct Prefixes {
 
 template <typename Step>
 std::unique_ptr<MatrixBase> prefixes(const MatrixBase& a, stream::Lines lines, const Step& step) {
-    // The plan once the result's class is known: a triangle's rows, not a dense result's (twice
-    // its size: with PR 632 that estimate also decides a disk refusal).
-    const stream::ResultClass c = stream::result_class(step, a, lines);
-    const MatrixBase* const in[] = {&a};
-    const core::Plan plan = entry_plan(in, result_bytes_of(a.rows(), a.cols(), step.dt, c.structure), true,
-                                       stream::walk_bytes(a), Work::wanted);
-    auto out = stream::run(step, a, lines, step.dt, c);
+    auto out = stream::run(step, a, lines, step.dt, stream::result_class(step, a, lines));
     pattern::count_loop(*out, work::Route::scan);
     debug_trace::set_last(lines == stream::Lines::One ? "scan.flat" : lines == stream::Lines::Rows ? "scan.rows" : "scan.columns");
     return out;

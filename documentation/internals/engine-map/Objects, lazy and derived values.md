@@ -507,7 +507,7 @@ Columns as in the [[internals/Architecture|engine map]], section 4. "n/a" where 
 | value-range slots (`extremes`, `stored_magnitudes`; `Reductions.cpp:520-760`) | n/a | n/a | yes (value reader, or measured while written) | n/a | n/a | n/a | n/a | n/a | part: hand-written get / put beside `cached_if`, no store counter for magnitudes |
 | derived export / import (`bind_persistence.cpp:132-292`) | n/a | n/a | n/a | n/a | n/a | yes: objects as sections through the section writer | n/a | n/a | part: magnitudes, interval counts and records not saved |
 | save of a pending result (`_save_pending`, `bind_persistence.cpp:409-442`) | yes | yes | recipe | yes (`entry_plan("save")`) | n/a | yes: into the section through `Destination` | n/a | the eager call's | yes |
-| in place / `out=` (`Destination::take`, `assign`; `Destination.cpp`) | yes (no casting, `inplace.py:47-60`) | yes | n/a | n/a | n/a | yes: the family writes into the destination's storage, else O(1) state transfer | n/a | n/a | part: a pending result is realized by `adopt_storage` (`PersistentObject.cpp:192`) |
+| in place / `out=` (`Destination::claim`, `assign`; `Destination.cpp`) | yes (no casting, `inplace.py:47-60`) | yes | n/a | n/a | n/a | yes: the family writes into the destination's storage, else O(1) state transfer | n/a | n/a | part: a pending result is realized by `adopt_storage` (`PersistentObject.cpp:192`) |
 | copy on write (`gate`, `copy_storage_now`; `PersistentObject.cpp:138-211`) | n/a | n/a | n/a | part: `Plan::Outside` placement, not the writing call's plan | n/a | no: `ParallelCopy` raw | n/a | no: blocking copy | yes: new version |
 | `BlockMatrix(...)`, clone, `resolved()` (`BlockMatrix.cpp:61-180`) | yes (`promotion::common`) | yes | n/a | n/a | n/a | n/a | n/a | n/a | part: each object a new 0-byte storage, no shared cache (`:103-128`) |
 | grid element-wise (`block::tilewise`, `BlockOps.cpp:181-210`) | yes (`promotion::common`) | yes (per leaf, the entry's own) | yes (each leaf's entry) | yes (each leaf's entry) | the leaf entries' | the leaf entries' | n/a | the leaf entries' | n/a: per-leaf results eager (not through `add`) |
@@ -529,7 +529,7 @@ Columns as in the [[internals/Architecture|engine map]], section 4. "n/a" where 
   operands' rows; past the read count the product is computed (`ensure`).
 - **`pc.det(A)` twice**: `derived_algebra::scalar("det")` -> `cached` under `view_key` on A's
   storage; a write (`PersistentObject::gate` -> `bump_version`) drops it.
-- **`A += B`**: `inplace.into` -> `_Destination(A)` -> `zip::run` -> `Destination::take` (A's own
+- **`A += B`**: `inplace.into` -> `_Destination(A)` -> `zip::run` -> `Stores::result`, `Destination::claim` (A's own
   storage when class, dtype and shape match) -> `_assign`.
 
 ## Where to read more

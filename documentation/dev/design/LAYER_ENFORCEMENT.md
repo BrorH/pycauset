@@ -159,6 +159,10 @@ rule of the syntax-tree checker (§5).
   `core::Plan::outside()` for storage that is the user's). A routine cannot make a result without
   naming the plan it is under. At run time the ledger reports storage of 1 MiB or more placed
   with no governing plan (`PYCAUSET_IO_CHECK`).
+  *Built for the loop families:* a storage declared in the cost is made only by its plan
+  (`core::Plan::make`; `ObjectFactory::make` is private to it), and under such a plan any other storage
+  of 1 MiB or more is the ledger's "undeclared" breach. The public factories close when the last
+  routine that calls them has moved (MEMORY_PLAN.md §3.6).
 - `ResultDType`, which only `promotion::` functions make. The factories take it, not a
   `DataType`. A routine that picks a dtype itself has nothing to pass.
 

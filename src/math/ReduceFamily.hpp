@@ -130,13 +130,13 @@ Acc run(const MatrixBase& a, const Acc& init) {
             if (!b->is_transposed()) {
                 using T = Transposed<Acc>;
                 const MatrixBase* const in[] = {b.get()};
-                const core::Plan plan = entry_plan(in, 0, false, stream::walk_bytes(a), Work::wanted);
+                const core::Plan plan = entry_plan(EntryCost(in, stream::walk_bytes(a), Work::wanted));
                 return stream::total(Totals<C, T, Start<T>>{{T{init, b->cols(), b->rows()}}}, *b).acc;
             }
         }
     }
     const MatrixBase* const in[] = {&a};
-    const core::Plan plan = entry_plan(in, 0, false, stream::walk_bytes(a), Work::wanted);
+    const core::Plan plan = entry_plan(EntryCost(in, stream::walk_bytes(a), Work::wanted));
     return stream::total(Totals<C, Acc, Start<Acc>>{{init}}, a);
 }
 

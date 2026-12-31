@@ -184,7 +184,7 @@ sequenceDiagram
 
 | Cost (file:line) | op | Routes: name (work_min / work_want, temp_bytes, passes) | Other fields | Read back |
 |---|---|---|---|---|
-| `entry_plan`, `EntryPlan.cpp:45` | caller's | `rows` (0 / 0, 0, 1) | operands declared; `bound_storage` false; `result_file` | no working memory to read; bands claim their own through `Plan::step` (`Access.hpp:248`, `Gather.cpp:223`) |
+| `entry_plan`, `EntryPlan.cpp` | caller's | `rows` (0 / the walk's, 0, 1) | operands declared, and every storage the call makes (`EntryCost`); by result bytes alone for the routines not on `Plan::make` (`bound_storage` false; `result_file`) | no working memory to read; bands claim their own through `Plan::step` (`Access.hpp:248`, `Gather.cpp:223`) |
 | `panel_cost`, `LinearAlgebra.cpp:1149` with `int_panel_route` (`CpuProductPanels.cpp:197`) | matmul | `ram.panels` (0 / panels' want, `kPanelBytes`, 1) | | yes: `panel_work` (`LinearAlgebra.cpp:1163, 1192`) into `int_product_panels` |
 | `panel_cost` with `panel_route` (`CpuProductPanels.cpp:203`), `LinearAlgebra.cpp:1602` | matmul (thin float) | `ram.panels` (0 / want, 64 MB, 1) | | no: `cpu::product_panels(a, b, *res)` takes no work (`:1604`); sizes its own |
 | `matmul_cost`, `LinearAlgebra.cpp:1213` (`:1608`, `:1644`) | matmul | `ram.gemm` (0 or `want` when thin and file / file bytes read, operand copies and int split buffers, strips formula); `ooc.panel_product` (0 / 128 MB, temps, 1) when thin over a file; `ooc.tiled_gemm` (`tiled_gemm_min` / want + 128 MB, temps, `passes_at`) | no operands | part: `tiled_work` reads the route name and `claimed()` (`:1282-1285`) for the held strip only; the RAM route's grid is `gemm_grid` from shape; the thin route is chosen by shape, not by the route |
@@ -221,12 +221,12 @@ sequenceDiagram
   a `Plan::of` record only on the first ask during the call (`MemoryPlan.cpp:82-90`), against
   whatever room is left by then, not against the room the plan read. So for the linear algebra the plan decides residency lazily, not once at the entry. `lapack_cost`'s `written` list (`CpuLinalg.cpp:149, 226-230`) is the converted copies'
   bytes added to the work, not operand records.
-- **`entry_plan` claims no working memory.** Its one route is `Route{"rows"}`, work 0 / 0
-  (`EntryPlan.cpp:48`), `bound_storage = false` (`:51`). The families' band memory is all
-  `Plan::step` claims (`Access.hpp:248`, `Gather.cpp:223`, `Stored.cpp:113`), each a separate
-  `budget::Claim`. The trivial plan is returned when the result and every operand are below 1 MiB
-  (`EntryPlan.cpp:42-44`); a pending operand counts by the storages its element-wise recipe reads
-  (`:24-33`); a pending product operand counts as nothing.
+- **A family's plan holds what its walk holds.** Its one route is `Route{"rows"}`, the work what the walk
+  keeps of a file (as far as the room goes), and every storage it makes is declared and made by it
+  (`EntryCost`, `Plan::make`). Bands past that claim through `Plan::step` (`Access.hpp`, `Gather.cpp`,
+  `Stored.cpp`), each a separate `budget::Claim`. The trivial plan is returned when nothing it reads,
+  writes or holds reaches 1 MiB; a pending operand counts by the storages its element-wise recipe
+  reads; a pending product operand counts as nothing.
 - **Two rooms of one reading.** The governing plan keeps `file_room` (for `Plan::writes`) and
   `resident_room` (for `Plan::of`), both set to `room - claimed()` (`MemoryPlan.cpp:199, 202`) and
   drawn down independently. A call can map new files Mapped up to the room and keep operands
@@ -310,8 +310,8 @@ sequenceDiagram
 
 ### Storage objects (`PersistentObject`, `MemoryMapper`, `ObjectFactory`)
 
-- **RAM storage is the buffer pool's.** A `:memory:` mapper takes `pool_acquire(map_size,
-  !UninitializedStorage::active())` (`MemoryMapper.cpp:1312`, Windows `:1022`) and gives it back
+- **RAM storage is the buffer pool's.** A `:memory:` mapper takes `heap_storage(map_size)`
+  (`MemoryMapper.cpp`: `pool_acquire`, not cleared under `UninitializedStorage`) and gives it back
   in `close_file` (`:1431`); blocks of 32 MiB and more get `MADV_HUGEPAGE` (`:1321-1328`).
 - **The write route is decided inside the mapper's constructor.** `written_mapped_ = create_new &&
   file && Plan::writes(data_size_, mapped_share_) == Mapped` (`MemoryMapper.cpp:82-83`), before
@@ -500,7 +500,7 @@ Columns as in the [[internals/Architecture|engine map]], section 4. "Sink" is `i
 | `pc.load` (copy-on-write map, `stored.py:235`) | n/a | n/a | n/a | mapping (private) | n/a | n/a | private pages through the write gate | n/a | n/a | saved derived values checked lazily (`CacheCheck`, `MemoryMapper.hpp:238-263`) |
 | load checksum (`bind_persistence.cpp:85-100`) | n/a | n/a | own | StoredRows Cursor | no | own: 64 MB | n/a | pooled | blocking | n/a |
 | realizing a pending result (`MemoryMapper::realize`, `:377-442`) | recipe's | recipe's | producer | producer's | part: under `Plan::Outside`, the producer plans itself | producer's | producer's | producer's | runner releases the GIL | yes: the producer's derived values adopted (`:413`) |
-| `out=` / in place (`Destination::take`, `Destination.cpp:44-95`) | n/a | exact match required | n/a | n/a | part: an open Destination skips E6d (`MemoryPlan.cpp:188`) | n/a | into the destination's storage, mapped when an operand reads it | n/a | n/a | version bumped by `assign` (`:135`) |
+| `out=` / in place (`Stores::result`, `Destination::claim`, `Destination.cpp`) | n/a | exact match required | n/a | n/a | yes for a declared result (0 new bytes); else an open Destination skips E6d | n/a | into the destination's storage, mapped when an operand reads it | n/a | n/a | version bumped by `assign` (`:135`) |
 | `del` / `close` of a temporary (`close_file`, `MemoryMapper.cpp:1429-1459`) | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | async past 64 MiB (Closer) | cache goes with the mapper |
 | a refusal (`budget::refuse`, `MemoryBudget.cpp:158`) | n/a | n/a | n/a | n/a | yes: plan, Claim, export | n/a | n/a | n/a | n/a | n/a |
 | stored-rows walk (`StoredRows`, `StoredRows.cpp:57-107`) | n/a | n/a | n/a | yes | part: `Plan::keep` and `Plan::of`; buffers by a **separate** Claim (`:81`) | own: 4 / 64 MB pieces (`StoredRows.hpp:53-54`), 64 MB in flight | n/a | pooled aligned | caller's | made rows for pending element-wise operands |

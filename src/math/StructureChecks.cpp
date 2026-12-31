@@ -249,7 +249,7 @@ bool has_structure(const MatrixBase& a, Structure s, double rtol, double atol) {
     debug_trace::set_last("has_structure");
     // One plan over the call's reads of a and a^T (residency and read route decided once).
     const MatrixBase* in[] = {&a};
-    const core::Plan plan = entry_plan(in, 0);
+    const core::Plan plan = entry_plan(EntryCost(in));
     bool r = false;
     with_compute_type(a, [&](auto tag) { r = mirrored<typename decltype(tag)::type>(a, s, Tol{rtol, atol, false}); });
     return r;
@@ -284,7 +284,7 @@ bool has_exact_structure(const MatrixBase& a, Structure s, bool by_class) {
     debug_trace::set_last("has_exact_structure");
     // One plan over the call's reads of a and a^T (residency and read route decided once).
     const MatrixBase* in[] = {&a};
-    const core::Plan plan = entry_plan(in, 0);
+    const core::Plan plan = entry_plan(EntryCost(in));
     bool r = false;
     with_compute_type(a, [&](auto tag) { r = mirrored<typename decltype(tag)::type>(a, s, Tol{0.0, 0.0, true, by_class}); });
     return r;
@@ -295,7 +295,7 @@ std::pair<bool, bool> causal_input_check(const MatrixBase& a) {
     debug_trace::set_last("causal_input_check");
     if (rows == 0 || cols == 0) return {false, false};
     const MatrixBase* in[] = {&a};
-    const core::Plan plan = entry_plan(in, 0);
+    const core::Plan plan = entry_plan(EntryCost(in));
     std::atomic<bool> lower{false};
     // Bits whose clear and set bits read 0 and 1 (the usual input, a NumPy bool array, and a
     // causal matrix): only "lower" can hold. Dense bits: read from the words of columns 0 .. i of

@@ -23,9 +23,16 @@
 #include <functional>
 #include <string>
 #include <memory>
+#include <span>
 #include <vector>
 
+#include "pycauset/core/Types.hpp"
+
 class MemoryMapper;
+namespace pycauset {
+class MatrixBase;
+class VectorBase;
+}  // namespace pycauset
 
 namespace pycauset::core {
 class NameKey;  // LongRun.hpp: a record that names its operation is given for the key
@@ -69,6 +76,83 @@ struct Sweeps {
 
 // A storage's index in a cost: its operands in order, then its temporaries, then its result.
 inline int store_index_of_result(int n_operands, int n_temps) { return n_operands + n_temps; }
+
+// How the call writes a storage the plan makes for it (Plan::make): the plan clears its memory or not.
+enum class How : uint8_t {
+    Once,    // every stored byte, padding included, written once by the call: not cleared first
+    Placed,  // some values placed among zeros, or none at all: cleared first
+};
+
+// What a new storage holds: a matrix of a class (`has_diagonal`: a triangle's), or a vector of rows values.
+struct Shape {
+    uint64_t rows = 0, cols = 1;
+    DataType dtype = DataType::UNKNOWN;
+    Structure structure = Structure::DENSE;
+    bool has_diagonal = false;
+    static Shape vector(uint64_t n, DataType dtype) { return {n, 1, dtype, Structure::VECTOR, false}; }
+};
+
+// A storage declared in a cost, asked of its plan (Plan::make).
+struct StoreId {
+    int at = -1;
+};
+
+// The storages a call makes, declared before its plan: the declaration is the request (MEMORY_PLAN.md §3.6).
+//
+//     const core::StoreId out = cost.result({rows, cols, dtype, structure, has_diagonal}, core::How::Once, in);
+//     core::Plan plan = entry_plan(cost);  // decides, claims, or refuses before anything is made
+//     auto m = plan.make(out);
+//
+// Their bytes are the class's own (ObjectFactory::storage_bytes), asked once here for the claim, the bound and the
+// placement: nothing is matched by size afterwards.
+class Stores {
+public:
+    static constexpr int kMost = 8;
+    struct Declared {
+        Shape shape;
+        uint64_t bytes;    // its storage's (a destination's too)
+        const char* name;
+        Store kind;
+        How how;
+        bool into, into_ram;  // the result goes into the open destination's storage (no new bytes), in RAM already
+        bool made;
+        int8_t kept;       // the plan's decision: in RAM, or a file (-1: none, the trivial plan's or a part's)
+    };
+    Stores() {}
+    Stores(const Stores& o) { *this = o; }
+    Stores& operator=(const Stores& o) {
+        result_bytes = o.result_bytes, n_ = o.n_;
+        for (int i = 0; i < n_; ++i) at_[i] = o.at_[i];  // (one or two: no call for it)
+        return *this;
+    }
+    // The call's result. The open destination is asked first (Destination.hpp: `A += x`, out=, a save's section):
+    // where it takes the result, the call declares no new bytes. `reads`: the operands read while it is written.
+    // A second result is new storage.
+    StoreId result(const Shape& shape, How how, std::span<const MatrixBase* const> reads);
+    // A temporary the call makes, writes and reads.
+    StoreId temp(const char* name, const Shape& shape, How how);
+    int stores() const { return n_; }
+    const Declared& store(int i) const { return at_[i]; }
+    // The largest storage the call writes, new or not.
+    uint64_t largest() const {
+        uint64_t b = 0;
+        for (int i = 0; i < n_; ++i) b = std::max(b, at_[i].bytes);
+        return b;
+    }
+    // The new bytes of its results (a cost of a routine that makes its own storage still sets it: F2b, F2c).
+    uint64_t result_bytes = 0;
+
+private:
+    friend class Plan;
+    StoreId add(const Shape& shape, How how, Store kind, const char* name);
+    Declared& take(StoreId id);  // to be made now, once
+    std::unique_ptr<MatrixBase> build(StoreId id);
+    std::unique_ptr<VectorBase> build_vector(StoreId id, DataType as);
+    union {
+        Declared at_[kMost];  // (the first n_; not set up before: a small call has a few hundred instructions for it all)
+    };
+    int n_ = 0;
+};
 
 struct Route {
     const char* name = "ram";
@@ -115,14 +199,16 @@ struct Part {
     const int* map = nullptr;
 };
 
-struct Cost {
+struct Cost : Stores {
     // The routine's own label, written by the function that states its cost: printed in the trace,
     // never compared (a refusal names the call: operation_name; the label only outside every call).
     const char* label = "";
-    uint64_t result_bytes = 0;
     Route routes[4];
     int n_routes = 1;
     bool bound_storage = true;  // refuse the call's storage past result + temporaries and the room
+    // Every storage of the call is declared in its Stores and made by its plan: one of 1 MiB or more placed any
+    // other way under it is a breach of the I/O check ("undeclared", core/IoLedger.hpp).
+    bool makes_all = false;
     // Temporaries the call writes whatever its route (lu's factor and its dense L and U), beside a
     // route's own bound (temp_bytes, what it may write): checked against the disk with the result
     // when the result is past the memory (Plan's E6d check), so the call refuses before its work.
@@ -144,9 +230,9 @@ struct Cost {
     }
     const Operand& operand(int i) const { return operands ? operands[i] : held[i]; }
     // The temporaries it makes and sweeps (an inverse's factor): each placed by the plan, kept in
-    // memory or written to a file, as its sweeps say (the swept most stays). Placed in the order
-    // they are declared, by their bytes: the call's first new storage of a declared temporary's or
-    // result's exact size is that storage.
+    // memory or written to a file, as its sweeps say (the swept most stays). A routine that makes its
+    // own storage is matched by bytes: the call's first new storage of a declared temporary's or
+    // result's exact size is that storage (those not yet on Stores: MEMORY_PLAN.md §10).
     const Temp* temps = nullptr;
     int n_temps = 0;
     // A composed cost (Part): its routes are its parts' (routes and n_routes unused).
@@ -201,12 +287,22 @@ public:
         size_t part_;
     };
     PYCAUSET_DOOR(plan) explicit Plan(const Cost& cost, Handed handed = {});
+    // The trivial plan (no state) of a call whose storages are all small.
+    PYCAUSET_DOOR(plan) explicit Plan(const Stores& stores);
     // Part `i` of this composed plan (empty when it is itself nested in another call's plan: the
     // parts then decide in what that call leaves). It must not outlive this plan.
     Handed part(size_t i) const;
     Plan(Plan&&) noexcept;
     Plan& operator=(Plan&&) noexcept;
     ~Plan();
+
+    // The storage `id` of the plan's cost, made now where the decision put it (or the destination's, seen as the
+    // result): new storage has no other way in for the call. Once an id, on the thread that made the plan;
+    // logic_error for an id made already or not declared.
+    std::unique_ptr<MatrixBase> make(StoreId id);
+    // The same for a declared vector. `as`: its dtype where it is known only now (an exact sum's int64 or uint64),
+    // of the declared bytes.
+    std::unique_ptr<VectorBase> make_vector(StoreId id, DataType as = DataType::UNKNOWN);
 
     const Route& route() const;
     int route_index() const;  // its index in the cost (Cost::routes); 0 with no plan
@@ -243,7 +339,7 @@ public:
     struct Previewed {};  // thrown by the governing plan in preview mode (caught by the previewer)
 
     // The one placement of a new storage of `bytes` made on this thread: true for RAM, false for a
-    // file. Under the thread's governing plan (carried into the pool's workers) the bytes are charged
+    // file. One a plan is making (make): where that plan's decision put it. Under the thread's governing plan (carried into the pool's workers) the bytes are charged
     // to it: refused past its bound (pycauset::storage_error), placed in RAM when its claim covers
     // them. With none (the trivial plan: outside any operation, or Outside) the budget's room and
     // the thread's placement request decide (budget::place_in_ram). A plan whose declared storage
@@ -390,7 +486,10 @@ private:
     // the cost's label outside every call.
     static const char* name_of(const Cost& cost);
     void take_part(const Cost& cost, Handed handed);
+    template <typename Build>
+    auto making(StoreId id, const Build& build);
     std::unique_ptr<State> s_;
+    Stores stores_;  // the cost's, for make
 };
 
 }  // namespace pycauset::core
