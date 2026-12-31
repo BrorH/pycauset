@@ -43,11 +43,14 @@ std::optional<std::pair<uint64_t, uint64_t>> broadcast_shape(const std::array<co
     if (!ok) return std::nullopt;
     return std::pair{r, c};
 }
-// NumPy's ValueError text where the operands do not broadcast (the entry puts its name before it), else empty.
+template <typename... M>
+bool broadcasts(const M&... m) {
+    return broadcast_shape(std::array<const MatrixBase*, sizeof...(M)>{&m...}).has_value();
+}
+// NumPy's ValueError text for operands that do not broadcast (the entry puts its name before it).
 template <typename... M>
 std::string broadcast_error(const M&... m) {
     const std::array<const MatrixBase*, sizeof...(M)> in{&m...};
-    if (broadcast_shape(in)) return {};
     std::string shapes;
     for (size_t q = 0; q < in.size(); ++q)
         shapes += std::string(q == 0 ? "" : q + 1 == in.size() ? " and " : ", ") + "(" + std::to_string(in[q]->rows()) + "," +

@@ -308,12 +308,3 @@ Claim::~Claim() {
 }
 
 }  // namespace pycauset::core::budget
-
-namespace pycauset::core {
-
-void refuse_claim(uint64_t bytes) {
-    const char* call = operation_name(NameKey());
-    budget::refuse(call ? call : "the call", bytes, "its working memory");
-}
-
-}  // namespace pycauset::core

@@ -219,7 +219,7 @@ Plan::State::~State() {
     if (account) watch_end(account);
 }
 
-Plan::AccountRecord Plan::last_account(bool worst, bool reset) {
+Plan::AccountRecord Plan::last_account(NameKey, bool worst, bool reset) {
     Sampler& s = sampler();
     std::lock_guard<std::mutex> lk(s.m);
     AccountRecord r = worst ? s.worst : s.last;
@@ -755,50 +755,68 @@ const Decision& Plan::decision() const {
     return s_->is_part && s_->parent ? s_->parent->decision : s_->decision;
 }
 
+// The running call's name: this thread's, or on a pool worker, which has none, the governing plan's.
+static const char* call_name(NameKey key) {
+    const char* name = operation_name(key);
+    return name ? name : t_governing ? t_governing->op : nullptr;
+}
+
 const char* Plan::name_of(const Cost& cost) {
-    const char* name = operation_name(NameKey());
+    const char* name = call_name(NameKey());
     return name ? name : *cost.label ? cost.label : "the call";
+}
+
+void refuse_claim(uint64_t bytes) {
+    const char* name = call_name(NameKey());
+    budget::refuse(name ? name : "the call", bytes, "its working memory");
 }
 
 Plan::Handed Plan::part(size_t i) const {
     return s_ && s_->governs && i < s_->part_maps.size() ? Handed(s_.get(), i) : Handed();
 }
 
+// A part handed over by the governing plan (an inverse's factor, then its solve): takes the part's
+// decision (route and work) and claims nothing; the call never re-decides halfway. (Its own function:
+// in the constructor it cost every plan the inlining of two small helpers, 90 instructions an inverse.)
+PYCAUSET_NOINLINE void Plan::take_part(const Cost& cost, Handed handed) {
+    State& s = *s_;
+    State* const whole = handed.of_;
+    const size_t p = handed.part_;
+    const Decision::PartPick& pick = whole->decision.parts[p];
+    if (pick.route >= cost.n_routes) throw std::logic_error("Plan: a part planned with another cost than its own");
+    s.is_part = true;
+    s.parent = whole;
+    s.route = cost.routes[pick.route];
+    s.route_index = pick.route;
+    s.route.passes = pick.passes;
+    s.part_work = pick.work;
+    // (its operands that exist now, the factor an earlier part made: where the decision put them)
+    const std::vector<int>& map = whole->part_maps[p];
+    for (int i = 0; i < cost.n_operands && static_cast<size_t>(i) < map.size(); ++i) {
+        const Operand& o = cost.operand(i);
+        if (!o.storage || o.storage->is_pending() || map[static_cast<size_t>(i)] < 0) continue;
+        const bool kept = whole->decision.storages[static_cast<size_t>(map[static_cast<size_t>(i)])].kept;
+        const std::lock_guard<std::mutex> lock(whole->records_m);
+        bool seen = false;
+        for (const auto& r : whole->records) seen |= r.first == o.storage;
+        if (!seen)
+            whole->records.push_back(record_entry(
+                *o.storage, kept || o.storage->is_heap() ? Residency::Resident : Residency::Streamed));
+    }
+    if (debug_trace::logging()) {
+        char line[256];
+        std::snprintf(line, sizeof line, "plan: %s; route %s; claim 0; result %llu; passes %.2f | part %s of the call's plan",
+                      s.op, s.route.name, static_cast<unsigned long long>(cost.result_bytes), s.route.passes, cost.label);
+        debug_trace::log_only(line);
+    }
+}
+
 Plan::Plan(const Cost& cost, Handed handed) : s_(std::make_unique<State>()) {
     State& s = *s_;
     s.op = name_of(cost);
     State* const outer = t_governing;
-    // A part handed over by the governing plan (an inverse's factor, then its solve): takes the
-    // part's decision (route and work) and claims nothing; the call never re-decides halfway.
-    if (State* const whole = handed.of_) {
-        const size_t p = handed.part_;
-        const Decision::PartPick& pick = whole->decision.parts[p];
-        if (pick.route >= cost.n_routes) throw std::logic_error("Plan: a part planned with another cost than its own");
-        s.is_part = true;
-        s.parent = whole;
-        s.route = cost.routes[pick.route];
-        s.route_index = pick.route;
-        s.route.passes = pick.passes;
-        s.part_work = pick.work;
-        // (its operands that exist now, the factor an earlier part made: where the decision put them)
-        const std::vector<int>& map = whole->part_maps[p];
-        for (int i = 0; i < cost.n_operands && static_cast<size_t>(i) < map.size(); ++i) {
-            const Operand& o = cost.operand(i);
-            if (!o.storage || o.storage->is_pending() || map[static_cast<size_t>(i)] < 0) continue;
-            const bool kept = whole->decision.storages[static_cast<size_t>(map[static_cast<size_t>(i)])].kept;
-            const std::lock_guard<std::mutex> lock(whole->records_m);
-            bool seen = false;
-            for (const auto& r : whole->records) seen |= r.first == o.storage;
-            if (!seen)
-                whole->records.push_back(record_entry(
-                    *o.storage, kept || o.storage->is_heap() ? Residency::Resident : Residency::Streamed));
-        }
-        if (debug_trace::logging()) {
-            char line[256];
-            std::snprintf(line, sizeof line, "plan: %s; route %s; claim 0; result %llu; passes %.2f | part %s of the call's plan",
-                          s.op, s.route.name, static_cast<unsigned long long>(cost.result_bytes), s.route.passes, cost.label);
-            debug_trace::log_only(line);
-        }
+    if (handed.of_) {
+        take_part(cost, handed);
         return;
     }
     const bool known = budget::known();
@@ -1220,7 +1238,7 @@ void scratch_discharge(ScratchTally* t, size_t bytes) {
     if (t != &g_unplanned) t->unref();
 }
 
-Plan::ScratchRecord Plan::last_scratch(bool reset_unplanned) {
+Plan::ScratchRecord Plan::last_scratch(NameKey, bool reset_unplanned) {
     std::lock_guard<std::mutex> lock(g_last_scratch_m);
     ScratchRecord r = g_last_scratch;
     r.unplanned = g_unplanned.peak.load(std::memory_order_relaxed);

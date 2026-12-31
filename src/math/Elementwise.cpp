@@ -197,8 +197,8 @@ static std::string name_of(Ew op) {
     return names[static_cast<int>(op)];
 }
 static void require_broadcast(Ew op, const MatrixBase& a, const MatrixBase& b) {
-    if (const std::string bad = zip::broadcast_error(a, b); !bad.empty())
-        throw std::invalid_argument(name_of(op) + bad);
+    if (!zip::broadcasts(a, b))
+        throw std::invalid_argument(name_of(op) + zip::broadcast_error(a, b));
 }
 
 // a op b exactly where the result's range (`range`: the operands' extremes) is past what the bounds rule gives a dtype

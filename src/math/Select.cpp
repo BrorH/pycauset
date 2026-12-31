@@ -76,7 +76,7 @@ std::unique_ptr<MatrixBase> where(const MatrixBase& c, const MatrixBase& x, cons
     if (auto g = block::tilewise({&c, &x, &y}, [](const auto& t) { return where(*t[0], *t[1], *t[2]); })) return g;
     if (zip::runs_transposed(std::array<const MatrixBase*, 3>{&c, &x, &y}, false))  // (its condition too)
         return where(*c.transpose(), *x.transpose(), *y.transpose())->transpose();
-    if (const std::string bad = zip::broadcast_error(c, x, y); !bad.empty()) throw std::invalid_argument("where" + bad);
+    if (!zip::broadcasts(c, x, y)) throw std::invalid_argument("where" + zip::broadcast_error(c, x, y));
     // The condition's truth value: a bool matrix as it is, else c != 0 (a NaN is true).
     std::unique_ptr<MatrixBase> truth;
     if (c.get_data_type() != DataType::BIT)
@@ -115,7 +115,7 @@ std::unique_ptr<MatrixBase> clip(const MatrixBase& a, const MatrixBase* lo, cons
     if (auto g = block::tilewise({&a, lo, hi}, [](const auto& t) { return clip(*t[0], t[1], t[2]); })) return g;
     if (zip::runs_transposed(std::array<const MatrixBase*, 3>{&a, lo, hi}, false))
         return clip(*a.transpose(), lo->transpose().get(), hi->transpose().get())->transpose();
-    if (const std::string bad = zip::broadcast_error(a, *lo, *hi); !bad.empty()) throw std::invalid_argument("clip" + bad);
+    if (!zip::broadcasts(a, *lo, *hi)) throw std::invalid_argument("clip" + zip::broadcast_error(a, *lo, *hi));
     const DataType r = promotion::common(std::array{&a, lo, hi});
     if (r == DataType::BIT)  // bools: (a | lo) & hi
         return binary_function(*binary_function(a, *lo, BinaryFn::Maximum), *hi, BinaryFn::Minimum);

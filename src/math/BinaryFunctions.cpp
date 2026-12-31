@@ -173,7 +173,7 @@ std::unique_ptr<MatrixBase> binary_function(const MatrixBase& a, const MatrixBas
     const FnInfo& fi = info(f);
     const DataType da = a.get_data_type(), db = b.get_data_type();
     DataType r = result_dtype(fi, da, db);
-    if (const std::string bad = zip::broadcast_error(a, b); !bad.empty()) throw std::invalid_argument(fi.name + bad);
+    if (!zip::broadcasts(a, b)) throw std::invalid_argument(fi.name + zip::broadcast_error(a, b));
     if (fi.rule == Rule::Logical)
         return as_bits(a, b, f == BinaryFn::LogicalAnd ? BitwiseOp::And : f == BinaryFn::LogicalOr ? BitwiseOp::Or : BitwiseOp::Xor);
     if (r == DataType::BIT)  // (Extremum of two bools)

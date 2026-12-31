@@ -103,7 +103,7 @@ std::unique_ptr<MatrixBase> compare(const MatrixBase& a, const MatrixBase& b, Co
     // operand on the left is swapped to the right, so the scalar kernels have it on one side only.
     const bool sa = a.rows() == 1 && a.cols() == 1, sb = b.rows() == 1 && b.cols() == 1;
     if (sa && !sb) return compare(b, a, mirrored(op));
-    if (const std::string bad = zip::broadcast_error(a, b); !bad.empty()) throw std::invalid_argument("compare" + bad);
+    if (!zip::broadcasts(a, b)) throw std::invalid_argument("compare" + zip::broadcast_error(a, b));
     // The orientation rule (ZipEntry.hpp), before the storage tier's conversion, which would
     // write a transposed operand out in its read order (uint8 M.T != 0 13.7 ms at n = 2000, M != 0 1.1).
     if (zip::runs_transposed(a, b, false)) return compare(*a.transpose(), *b.transpose(), op)->transpose();

@@ -32,11 +32,12 @@
 namespace pycauset_bindings {
 std::string build_notice_text(uint64_t n, uint64_t bytes, const char* from);
 void gil_probe(const char* where);
+struct PlanRecords;
 }
 
 namespace pycauset::core {
 class Plan;
-[[noreturn]] void refuse_claim(uint64_t bytes);  // MemoryBudget.cpp
+[[noreturn]] void refuse_claim(uint64_t bytes);  // MemoryPlan.cpp
 [[noreturn]] void refuse_uint64_past_int64();   // PromotionResolver.cpp
 
 // True when an interrupt is pending (called on the thread that started the operation).
@@ -77,6 +78,7 @@ class NameKey {
     friend void refuse_uint64_past_int64();                  // a value past its dtype
     friend std::string pycauset_bindings::build_notice_text(uint64_t n, uint64_t bytes, const char* from);
     friend void pycauset_bindings::gil_probe(const char* where);  // the GIL audit
+    friend struct pycauset_bindings::PlanRecords;             // a finished plan's records, for the tests
 };
 const char* operation_name(NameKey);  // this thread's, or nullptr
 // Called on the calling thread when its outermost operation name ends (the bindings: notices

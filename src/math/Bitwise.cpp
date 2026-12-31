@@ -46,7 +46,7 @@ std::unique_ptr<MatrixBase> bitwise(const MatrixBase& a, const MatrixBase& b, Bi
     // Signed with uint64: no integer dtype holds both (NumPy's TypeError).
     if (uint64_with_signed(da, db))
         throw dtype_error(std::string("bitwise ops: no common integer dtype for ") + dtype_name(da) + " and " + dtype_name(db));
-    if (const std::string bad = zip::broadcast_error(a, b); !bad.empty()) throw std::invalid_argument("bitwise ops" + bad);
+    if (!zip::broadcasts(a, b)) throw std::invalid_argument("bitwise ops" + zip::broadcast_error(a, b));
     // & is zero where either operand is, | and ^ where both are; none is odd (a & b at (j, i) of
     // antisymmetric operands is (-a) & (-b)); all commute; x | 0 and x ^ 0 are x.
     const structure::BinaryAlgebra f{.zero = true, .absorbs = op == BitwiseOp::And, .swap = 1,

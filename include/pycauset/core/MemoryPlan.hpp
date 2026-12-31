@@ -28,6 +28,7 @@
 class MemoryMapper;
 
 namespace pycauset::core {
+class NameKey;  // LongRun.hpp: a record that names its operation is given for the key
 
 // How a new file is written (E4 step 2: a result's write route is its call's plan's).
 enum class Writes : uint8_t {
@@ -315,7 +316,7 @@ public:
         std::string op;
         uint64_t claimed = 0, peak = 0, over = 0, unplanned = 0;
     };
-    static ScratchRecord last_scratch(bool reset_unplanned = false);
+    static ScratchRecord last_scratch(NameKey, bool reset_unplanned = false);
     // The memory account checked against the machine (MEMORY_PLAN.md §10 step 1). While a
     // governing plan lives, the process's private memory (MemoryGovernor.hpp's ProcessPrivate:
     // Windows commit charge and private working set, Linux RssAnon) is sampled every 5 ms, at its
@@ -339,7 +340,7 @@ public:
     };
     // The last watched plan's record; `worst`: of the records since the last reset, the one
     // furthest past its tolerance (committed figure), or the largest one within it. A reset forgets both.
-    static AccountRecord last_account(bool worst = false, bool reset = false);
+    static AccountRecord last_account(NameKey, bool worst = false, bool reset = false);
     static void check_account(bool every);
     // The bytes of a file's range [p, p + bytes) that stay in memory between its uses
     // (budget::keep_resident), asked once per call: under the governing plan the first answer for
@@ -388,6 +389,7 @@ private:
     // The name in a call's refusals, trace and records: its own (inv runs solve's entry: "inverse"),
     // the cost's label outside every call.
     static const char* name_of(const Cost& cost);
+    void take_part(const Cost& cost, Handed handed);
     std::unique_ptr<State> s_;
 };
 
