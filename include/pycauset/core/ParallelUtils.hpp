@@ -140,12 +140,15 @@ void run_chunk(const void* ctx, size_t begin, size_t end) {
     const Func& f = *static_cast<const Func*>(ctx);
     for (size_t j = begin; j < end; ++j) f(j);
 }
-// The loop over [start, end) once it is known not to run inline: on one thread in 16 parts,
-// else in chunks on the pool and the calling thread. Not a template: compiled per call site
+// The loop over [start, end) once it is known not to run inline: on one thread (or a pool worker) in
+// pieces, else in chunks on the pool and the calling thread. Not a template: compiled per call site
 // (some 4,600 instantiations, each with its own task, bound call, future and shared state),
 // this loop was 46 of the Windows core library's 65 MB (24 MB of it the type names of those
 // classes) and over half of the build's compile time.
 PYCAUSET_DOOR(loop) void parallel_for_chunks(size_t start, size_t end, size_t num_threads, ChunkFn chunk, const void* ctx);
+// The loop on the thread that calls it (a few items, or a pool worker), with a check for Ctrl-C between
+// pieces of it (core/LongRun.hpp).
+void few_on_this_thread(size_t start, size_t end, ChunkFn chunk, const void* ctx);
 }  // namespace detail
 
 // ParallelFor Helper
@@ -166,9 +169,8 @@ PYCAUSET_DOOR(loop) void ParallelFor(size_t start, size_t end, Func func) {
     // heavy items in small numbers block them coarser (rows, not elements).
     constexpr size_t kMinParallelRange = 32;
     if (range < std::max(num_threads, kMinParallelRange) || ThreadPool::on_worker_thread()) {
-        for (size_t i = start; i < end; ++i) {
-            func(i);
-        }
+        if (core::interruptible()) return detail::few_on_this_thread(start, end, &detail::run_chunk<Func>, &func);
+        for (size_t i = start; i < end; ++i) func(i);  // (a call of microseconds)
         return;
     }
     // The rest is compiled once (ParallelUtils.cpp): only the chunk's loop knows `func`.
@@ -176,7 +178,7 @@ PYCAUSET_DOOR(loop) void ParallelFor(size_t start, size_t end, Func func) {
 }
 
 // func(i) for i in [0, count) on the pool even when there are fewer than ParallelFor's 32 items
-// (ParallelFor runs those inline, on the calling thread alone and with no check for Ctrl-C):
+// (ParallelFor runs those inline, on the calling thread alone):
 // for a few heavy items, such as ranges of a row cut in one per thread. `most`: the threads that
 // may take items side by side (each holds memory of its own, or the disk is the limit). Inline
 // only for one item, one thread, or on a pool worker (as ParallelFor).
@@ -197,17 +199,17 @@ PYCAUSET_DOOR(loop) void ParallelForFew(size_t count, const Func& func, size_t m
 // ~8 workers). Below 4 MiB, one memcpy.
 // (One memcpy per worker could not be stopped: a.copy() of a 3.2 GB file-backed matrix ran
 // 3.5 s past Ctrl-C, with the GIL held. A copy past kCopySegment is copied a segment at a time,
-// Ctrl-C checked between them on the calling thread.)
+// Ctrl-C checked between them.)
 inline void ParallelCopySegment(void* dst, const void* src, size_t bytes);
 PYCAUSET_DOOR(loop) inline void ParallelCopy(void* dst, const void* src, size_t bytes) {
     constexpr size_t kCopySegment = size_t{64} << 20;
     if (bytes >= (size_t{4} << 20)) core::gil_audit_point("copy");
-    if (bytes <= kCopySegment || ThreadPool::on_worker_thread()) {
+    if (bytes <= kCopySegment) {
         ParallelCopySegment(dst, src, bytes);
         return;
     }
     for (size_t off = 0; off < bytes; off += kCopySegment) {
-        if (off != 0) core::long_run_check_interrupt();
+        if (off != 0) core::check_interrupt();
         ParallelCopySegment(static_cast<char*>(dst) + off, static_cast<const char*>(src) + off,
                             std::min(kCopySegment, bytes - off));
     }
@@ -272,12 +274,12 @@ inline constexpr size_t kParallelBlocksWork = size_t{1} << 17;
 
 // func(begin, end) over [0, n) items of about `work_per_item` elementary steps each: the one
 // scheduling rule of the copy kernels (indexing's gathers and scatters, window copies). On the
-// calling thread when the whole loop is under kParallelBlocksWork steps (or one item, one thread,
-// a pool worker); otherwise in max(32, 4 x threads) blocks (at most n) handed out dynamically,
-// the calling thread taking blocks too. The decision is on the total work, not on the item count:
-// ParallelFor runs inline below 32 items, so 16 heavy items (a 2,000-row transpose in 128-row
-// tiles) or rows blocked 2^14 elements a block stayed on one thread. func(begin, end) is called
-// from several threads at once on disjoint ranges.
+// calling thread when the whole loop is under kParallelBlocksWork steps (or one item); otherwise in
+// max(32, 4 x threads) blocks (at most n) handed out dynamically, the calling thread taking blocks
+// too, or taking them all (one thread, a pool worker), with the check for Ctrl-C between them. The
+// decision is on the total work, not on the item count: ParallelFor runs inline below 32 items, so
+// 16 heavy items (a 2,000-row transpose in 128-row tiles) or rows blocked 2^14 elements a block
+// stayed on one thread. func(begin, end) is called from several threads at once on disjoint ranges.
 template <typename Func>
 PYCAUSET_DOOR(loop) void ParallelBlocks(size_t n, size_t work_per_item, Func func) {
     if (n == 0) return;
@@ -285,7 +287,8 @@ PYCAUSET_DOOR(loop) void ParallelBlocks(size_t n, size_t work_per_item, Func fun
     const size_t w = std::max<size_t>(work_per_item, 1);
     // n * w < kParallelBlocksWork, without the product (it can overflow).
     const bool small_work = n < 2 || (w < kParallelBlocksWork && n < (kParallelBlocksWork + w - 1) / w);
-    if (small_work || threads == 1 || ThreadPool::on_worker_thread()) {
+    const bool here = threads == 1 || ThreadPool::on_worker_thread();
+    if (small_work || (here && !core::interruptible())) {
         func(size_t{0}, n);
         return;
     }

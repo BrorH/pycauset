@@ -611,7 +611,7 @@ void each_band(const Side<C>& S, Rows by, uint64_t rows, uint64_t n, uint64_t be
                 x = rows_block(S, by, i0, i1, n, buf.get());
             }
             body(i0, i1, x);
-            core::long_run_check_interrupt();
+            core::check_interrupt();
         }
     }, S.r);
 }
@@ -630,7 +630,7 @@ void one_line(const Step& step, const Side<C>& S, Rows by, uint64_t rows, uint64
                     auto* o = dst.flat(i * n + j0, j1 - j0);
                     cut_row(step, st, S, i, j0, j1, sc, static_cast<const C*>(nullptr), o - j0);
                     dst.put_flat(o, i * n + j0, j1 - j0);
-                    core::long_run_check_interrupt();
+                    core::check_interrupt();
                 }
         }, S.r);
         return;
@@ -1570,7 +1570,6 @@ void elements(const Step& step, const std::array<const MatrixBase*, N>& in, Matr
     const auto band = [&](uint64_t t0, uint64_t t1) {
         if (narrow) ParallelFor(t0, t1, short_rows);
         else ParallelFor(t0 * spans, t1 * spans, long_rows);
-        core::long_run_check_interrupt();
     };
     [&]<size_t... Q>(std::index_sequence<Q...>) { values::walk_bands(rows, tile, band, S[Q].r...); }(std::make_index_sequence<N>{});
     if constexpr (kBool)

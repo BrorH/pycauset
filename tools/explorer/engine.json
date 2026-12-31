@@ -1642,17 +1642,15 @@
 "plain":"Lets you press Ctrl-C during a long computation and shows the progress bar with time left after 5 seconds.",
 "owns":"100 ms Ctrl-C poll, stop flag, progress line, blocking steps on their own thread, phases and names",
 "entry_points":[
+"LoopProgress",
 "OperationName",
 "OperationPhase",
 "OwnProgress",
 "begin_blocking_step",
-"long_run_check_interrupt",
-"long_run_tick",
+"check_interrupt",
 "report_progress",
 "run_step_watched",
-"run_watched",
-"stop_flag",
-"throw_if_stopped"
+"run_watched"
 ],
 "doc":"documentation/dev/design/INTERRUPT_RESUME.md",
 "areas":[
@@ -5431,7 +5429,7 @@
 "gemm-kernels",
 "long-run",
 "calls",
-"long_run_tick :139"
+"LoopProgress :134"
 ],
 [
 "product-panels",

@@ -256,35 +256,31 @@ namespace detail {
 namespace {
 using SteadyClock = std::chrono::steady_clock;
 
-// One thread (set_num_threads(1), OMP_NUM_THREADS=1): the loop in 16 parts, with the check
-// for Ctrl-C and the progress report between parts, as the calling thread of the parallel
-// loop does after each of its chunks (core/LongRun.hpp). Without it a long call on one thread
-// could not be stopped. While the parts are short the clock is read once per ~25 ms of them:
-// a loop of microseconds reads it twice.
-void one_thread(size_t start, size_t end, ChunkFn chunk, const void* ctx) {
-    constexpr int64_t kQuietNs = 25'000'000;
+// A loop on the thread that calls it, in pieces with the check for Ctrl-C between them
+// (core/LongRun.hpp), as the calling thread of the parallel loop does. Without it a long call on one
+// thread could not be stopped. The first piece is one item, as in run_chunks (1/64 of the loop was 3 s of
+// 1,920 items of 100 ms), and a piece grows while it is short of ~25 ms: a loop of microseconds reads the
+// clock a few times, and items that cost more towards the end still make short pieces. A pool worker reads
+// its loop's flag alone, no clock, kWorkerPieces times. The check comes before the first piece too: a routine that
+// calls short loops one after another is asked at each. `report`: the loop's share goes to the progress line.
+void on_this_thread(size_t start, size_t end, ChunkFn chunk, const void* ctx, bool report) {
+    const bool worker = ThreadPool::on_worker_thread();
     const size_t range = end - start;
-    const size_t part = range / 16;  // range >= 32
-    const auto started = SteadyClock::now();
-    bool reported = false;
-    size_t quiet = 0;  // parts to run before the next clock read
-    for (size_t at = start;;) {
-        const size_t stop = end - at < 2 * part ? end : at + part;
-        if (pycauset::core::write_behind_throttled()) pycauset::core::write_behind_wait();
+    constexpr size_t kWorkerPieces = 64;
+    size_t piece = worker ? std::max<size_t>(1, range / kWorkerPieces) : 1;
+    auto last = worker ? SteadyClock::time_point{} : SteadyClock::now();
+    pycauset::core::LoopProgress progress(report ? range : 0, last);
+    for (size_t at = start; at < end;) {
+        progress.check_interrupt(at - start, last);
+        const size_t stop = at + std::min(piece, end - at);
         chunk(ctx, at, stop);
         at = stop;
-        if (at == end) break;
-        if (quiet != 0) {
-            --quiet;
-            continue;
-        }
+        if (worker || at == end) continue;
         const auto now = SteadyClock::now();
-        const int64_t per_part = std::chrono::duration_cast<std::chrono::nanoseconds>(now - started).count() /
-                                 static_cast<int64_t>((at - start) / part);
-        if (per_part < kQuietNs) quiet = static_cast<size_t>(std::min<int64_t>(16, kQuietNs / std::max<int64_t>(per_part, 1))) - 1;
-        pycauset::core::long_run_tick(now, at - start, range, started, reported);
+        if (now - last < std::chrono::milliseconds(6)) piece *= 4;
+        else if (now - last > std::chrono::milliseconds(100)) piece = std::max<size_t>(1, piece / 4);
+        last = now;
     }
-    if (reported) pycauset::core::long_run_finish(started);
 }
 
 // What the calling thread and the workers of one loop share. The workers hold it alive; `ctx`
@@ -293,11 +289,10 @@ struct Shared {
     std::atomic<size_t> next;
     std::atomic<size_t> in_flight{0};  // threads between a claim attempt and its chunk's end
     std::atomic<size_t> done{0};       // items finished (progress)
-    std::atomic<bool> failed{false};
+    std::atomic<bool> failed{false};   // (the workers' check_interrupt reads it: LoopOnWorker)
     std::mutex error_mutex;
     std::exception_ptr error;
     size_t start, end, grain_size;
-    SteadyClock::time_point started;
     ChunkFn chunk;
     const void* ctx;
     pycauset::core::Plan::State* plan = nullptr;  // the caller's governing plan, for the workers' chunks
@@ -305,13 +300,13 @@ struct Shared {
 
 // One loop for workers and the caller. Seq-cst: a worker that announces itself (in_flight)
 // after the caller saw no worker in flight also sees every chunk claimed, or `failed`.
-// `reported`: the calling thread's (it ticks); null for workers.
-void run_chunks(Shared& st, bool* reported) {
+// `progress`: the calling thread's (it checks for Ctrl-C and reports); null for workers.
+void run_chunks(Shared& st, pycauset::core::LoopProgress* progress) {
     for (;;) {
         // While memory is short and PyCauset is what grows, wait for the write-behind before
         // taking more work (core/WriteBehind.hpp: the machine stays usable under results larger
-        // than RAM). The wait lasts as long as that holds; on the calling thread Ctrl-C ends it,
-        // which stops the loop as a failed chunk would.
+        // than RAM). The wait lasts as long as that holds; Ctrl-C ends it, which stops the loop as a
+        // failed chunk would.
         if (pycauset::core::write_behind_throttled()) {
             try {
                 pycauset::core::write_behind_wait();
@@ -336,7 +331,7 @@ void run_chunks(Shared& st, bool* reported) {
         }
         const size_t chunk_end = std::min(st.end, chunk_start + st.grain_size);
         // A worker runs its claimed chunk under the caller's plan (the caller waits for it: in_flight).
-        const pycauset::core::Plan::OnWorker carried(reported ? pycauset::core::Plan::governing_state() : st.plan);
+        const pycauset::core::Plan::OnWorker carried(progress ? pycauset::core::Plan::governing_state() : st.plan);
         try {
             // In pieces that double while they take under 10 ms: between pieces a worker sees a
             // failed loop (Ctrl-C on the calling thread) and leaves its chunk, and the items done
@@ -350,7 +345,7 @@ void run_chunks(Shared& st, bool* reported) {
                 st.chunk(st.ctx, a, b);
                 const auto t1 = SteadyClock::now();
                 const size_t done = st.done.fetch_add(b - a) + (b - a);
-                if (reported) pycauset::core::long_run_tick(t1, done, st.end - st.start, st.started, *reported);
+                if (progress) progress->check_interrupt(done, t1);
                 if (t1 - t0 < std::chrono::milliseconds(10)) piece *= 2;
                 a = b;
             }
@@ -371,10 +366,14 @@ void run_chunks(Shared& st, bool* reported) {
 std::atomic<uint64_t> g_pool_loops{0};
 uint64_t pool_loops() { return g_pool_loops.load(std::memory_order_relaxed); }
 
+void few_on_this_thread(size_t start, size_t end, ChunkFn chunk, const void* ctx) {
+    on_this_thread(start, end, chunk, ctx, false);
+}
+
 void parallel_for_chunks(size_t start, size_t end, size_t num_threads, ChunkFn chunk, const void* ctx) {
     pycauset::core::gil_audit_point("parallel loop");
-    if (num_threads == 1) {
-        one_thread(start, end, chunk, ctx);
+    if (num_threads == 1 || ThreadPool::on_worker_thread()) {
+        on_this_thread(start, end, chunk, ctx, true);
         return;
     }
     g_pool_loops.fetch_add(1, std::memory_order_relaxed);
@@ -394,14 +393,16 @@ void parallel_for_chunks(size_t start, size_t end, size_t num_threads, ChunkFn c
     shared->start = start;
     shared->end = end;
     shared->grain_size = std::max(size_t(1), range / (num_threads * 16));
-    shared->started = SteadyClock::now();
     shared->chunk = chunk;
     shared->ctx = ctx;
     shared->plan = pycauset::core::Plan::governing_state();
-    bool reported = false;
+    pycauset::core::LoopProgress progress(range);
     ThreadPool& pool = ThreadPool::instance();
-    for (size_t i = 0; i + 1 < num_threads; ++i) pool.post([shared] { run_chunks(*shared, nullptr); });
-    run_chunks(*shared, &reported);
+    for (size_t i = 0; i + 1 < num_threads; ++i) pool.post([shared] {
+        const pycauset::core::LoopOnWorker on(shared->failed);
+        run_chunks(*shared, nullptr);
+    });
+    run_chunks(*shared, &progress);
     // Every chunk is claimed (or a chunk failed): wait for the ones still running elsewhere,
     // checking for Ctrl-C and reporting progress meanwhile (a worker's last chunk can be the
     // long one); after Ctrl-C the workers leave at their next piece.
@@ -412,7 +413,7 @@ void parallel_for_chunks(size_t start, size_t end, size_t num_threads, ChunkFn c
         if (now - last_tick < std::chrono::milliseconds(50) || shared->failed.load()) continue;
         last_tick = now;
         try {
-            pycauset::core::long_run_tick(now, shared->done.load(), range, shared->started, reported);
+            progress.check_interrupt(shared->done.load(), now);
         } catch (...) {
             {
                 std::lock_guard<std::mutex> lock(shared->error_mutex);
@@ -421,7 +422,6 @@ void parallel_for_chunks(size_t start, size_t end, size_t num_threads, ChunkFn c
             shared->failed.store(true);
         }
     }
-    if (reported) pycauset::core::long_run_finish(shared->started);
     if (shared->failed.load()) {
         std::lock_guard<std::mutex> lock(shared->error_mutex);
         std::rethrow_exception(shared->error);

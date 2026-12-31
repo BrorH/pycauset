@@ -82,7 +82,7 @@ public:
         constexpr uint64_t kChunk = uint64_t{1} << 14;
         std::vector<std::vector<std::pair<uint64_t, uint64_t>>> found(kChunk / 256);
         for (uint64_t c0 = 0; c0 < n; c0 += kChunk) {
-            core::long_run_check_interrupt();
+            core::check_interrupt();
             const uint64_t c1 = std::min(n, c0 + kChunk);
             ParallelForRange(c0, c1, [&](size_t i0, size_t i1) {
                 std::vector<std::pair<uint64_t, uint64_t>>& out = found[(i0 - c0) / 256];
@@ -237,7 +237,7 @@ bool dominance_sums(const Relation& rel, const DominanceChart& ch, const int64_t
     // chart's plan); one task per (sweep, lane group), each with a Fenwick tree of its own.
     const std::vector<uint64_t>&key_up = plan.key_up, &q_up = plan.q_up, &end_up = plan.end_up;
     const std::vector<uint64_t>&key_dn = plan.key_dn, &q_dn = plan.q_dn, &end_dn = plan.end_dn;
-    core::long_run_check_interrupt();
+    core::check_interrupt();
     // Tasks: (sweep, group of lanes), about one per thread; a group's lanes share each tree node (a
     // node's G lanes in one cache line or two: the sweeps are bound by the tree's random accesses).
     const uint64_t sweeps = (up ? 1 : 0) + (down ? 1 : 0);
@@ -286,7 +286,7 @@ bool dominance_sums(const Relation& rel, const DominanceChart& ch, const int64_t
             }
         }
     });
-    core::long_run_check_interrupt();
+    core::check_interrupt();
     each_near(plan, cone, [&](uint64_t i, uint64_t j) {
         for (uint64_t c = 0; c < L; ++c) {
             if (up) up[i * L + c] += x[j * L + c];
@@ -369,7 +369,7 @@ bool dominance_ranks(const Relation& rel, const DominanceChart& ch, uint32_t* ra
         if (r - l == 1) {
             for (uint64_t k = start[l]; k < start[l + 1]; ++k) best[l] = std::max(best[l], rank[pairs[k].second]);
             rank[l] = best[l] + 1;
-            if ((++done & 0xFFFF) == 0) core::long_run_check_interrupt();
+            if ((++done & 0xFFFF) == 0) core::check_interrupt();
             return;
         }
         const uint64_t m = l + (r - l) / 2;
@@ -468,7 +468,7 @@ std::shared_ptr<const Edges> dominance_links(const Relation& rel, const Dominanc
         debug_trace::log_only("order.rows: the chart's order differs near the cone");
         return nullptr;
     }
-    core::long_run_check_interrupt();
+    core::check_interrupt();
     // The links of i: the minimal elements of its quadrant Q_i = {a > a_i, b > b_i} (strictly; ties
     // relate nothing). A sweep over a, descending, keeps the elements with a > a_i in a tree over b's
     // ranks holding their a. Then a staircase: the least a above A (first a_i) among b in (b_i, B]
@@ -530,7 +530,7 @@ std::shared_ptr<const Edges> dominance_links(const Relation& rel, const Dominanc
             }
         }
     });
-    core::long_run_check_interrupt();
+    core::check_interrupt();
     // The lists, rows in label order, columns increasing.
     std::vector<uint64_t> ptr(n + 1, 0);
     for (const auto& f : found)

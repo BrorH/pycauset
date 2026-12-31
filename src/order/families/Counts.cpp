@@ -157,10 +157,9 @@ void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64
     }
     if (cuts.back() != sel.size() || cuts.size() == 1) cuts.push_back(sel.size());
     const uint64_t workers = par ? std::min<uint64_t>(blocks, std::max<size_t>(1, ThreadPool::get_num_threads())) : 1;
-    const std::atomic<bool>* stop = core::stop_flag();
     auto worker = [&](size_t t) {
         for (size_t q = 0; q + 1 < cuts.size(); ++q) {
-            core::throw_if_stopped(stop);  // per band (one worker covers every band: minutes on a file)
+            core::check_interrupt();  // per band (one worker covers every band: minutes on a file)
             for (uint64_t blk = blocks * t / workers; blk < blocks * (t + 1) / workers; ++blk)
                 one_block(blk, cuts[q], cuts[q + 1], q + 2 == cuts.size());
         }

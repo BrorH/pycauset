@@ -711,7 +711,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, cpu::T
     for (;;) {
         // Ctrl-C between steps: the projected problems and the basis updates are no parallel loop
         // (an in-RAM matrix with a large k ran 45 s past Ctrl-C).
-        core::long_run_check_interrupt();
+        core::check_interrupt();
         {
             const double c = static_cast<double>(bk.cols_), nd = static_cast<double>(n);
             const double c3 = c * c * c, step = std::min(nd * nd, nd * c * static_cast<double>(w));

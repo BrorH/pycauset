@@ -167,7 +167,7 @@ It fits well, because the R2 layers already separate *what is asked* from *how i
 - **No caching outside the derived-value cache.** A copy of the bits in GPU memory is a *residency* of a value, like the pending storage of a points-backed set. It needs a short design note: where it is held, how it is keyed to the storage version, and when it is freed.
 - **Results independent of the machine.** True for the integer families. The pair test needs care (see "Exactness"). Dense results are not machine-independent, so they need a documented tolerance.
 - **One module.** A plugin must not carry its own copy of the core's process-wide state (thread pool, memory governor, Ctrl-C). The core should hand the plugin a small table of C functions instead.
-- **Ctrl-C and progress.** GPU work is launched tile by tile, so `long_run_tick` keeps working. Short kernels are needed anyway: Windows kills a kernel that holds a display GPU for 2 seconds.
+- **Ctrl-C and progress.** GPU work is launched tile by tile, so `core::LoopProgress` keeps working. Short kernels are needed anyway: Windows kills a kernel that holds a display GPU for 2 seconds.
 - **Memory pacing.** The memory governor gains a GPU-memory budget, with the same announce-or-refuse rules as RAM.
 
 ### What the user would see
@@ -676,7 +676,7 @@ The engine's rule is one templated kernel per family, with the operation as a te
 - **Interface.** `include/pycauset/gpu/Device.hpp` defines a versioned C struct of function pointers in both directions. The core hands the plugin its thread pool, memory governor, Ctrl-C tick and kernel log; the plugin hands back its family entry points. Loaded by absolute path from the extension's folder; a version mismatch raises.
 - **Routes.** `order::Route` gains `gpu`. The planner takes it when the plugin is loaded, the user has switched it on, and the data fits the GPU budget. The kernel log records `order.route: gpu, ...` and `gpu.upload: bits, 5.6 GB`.
 - **Residency.** A device copy of a relation's bits or points is held in the derived-value cache, keyed by storage and version, freed under GPU memory pressure, and announced above 64 MiB like an unplanned bit build.
-- **Long runs.** Work is launched in batches of at most about 50 ms on one stream per call, with `long_run_tick` between batches. GPU errors raise a `PyCausetGpuError`; nothing falls back.
+- **Long runs.** Work is launched in batches of at most about 50 ms on one stream per call, with `core::LoopProgress` between batches. GPU errors raise a `PyCausetGpuError`; nothing falls back.
 - **Tests.** The route-equality suite (`tests/engine/test_order_routes.py`) is parametrised over the GPU route: exact families must match bit for bit. The CI GPU job fails, rather than skips, if it finds no device. Dense routes get tolerance and subspace tests against LAPACK.
 - **Benchmarks.** `benchmarks/causal.py --device cuda`, gated on the workloads as R2.md §4 asks.
 - **Build.** CUDA 13.x, `CMAKE_CUDA_ARCHITECTURES` 75;80;86;89;90;100;120 plus PTX for the newest; a separate cibuildwheel job makes the `pycauset_cuda13` wheels; the core wheel is unchanged.

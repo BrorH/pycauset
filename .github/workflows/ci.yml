@@ -160,12 +160,13 @@ jobs:
           # The machines of the job `linux`: what each runs, and its share of it. A narrow selection (no
           # atlas) is a few minutes on one.
           linux_parts='{"part":"tests","shard":"0/1"}'
-          [ "$atlas" = true ] && linux_parts='{"part":"tests","shard":"0/2"},{"part":"tests","shard":"1/2"},{"part":"atlas"},{"part":"io","shard":"0/2"},{"part":"io","shard":"1/2"}'
-          [ "$full" = true ] && linux_parts+=',{"part":"reads"},{"part":"lazy","shard":"0/2"},{"part":"lazy","shard":"1/2"}'
-          # The same for the job `windows`.
+          [ "$atlas" = true ] && linux_parts='{"part":"tests","shard":"0/3"},{"part":"tests","shard":"1/3"},{"part":"tests","shard":"2/3"},{"part":"atlas"},{"part":"io","shard":"0/2"},{"part":"io","shard":"1/2"}'
+          [ "$full" = true ] && linux_parts+=',{"part":"reads","shard":"0/3"},{"part":"reads","shard":"1/3"},{"part":"reads","shard":"2/3"},{"part":"lazy","shard":"0/2"},{"part":"lazy","shard":"1/2"}'
+          # The same for the job `windows`. Without lazy results in the batch only: from 20 to 31 December that round
+          # failed 19 times, 17 of them together with Linux's, twice alone on one test of memory or timing.
           windows_parts='{"part":"tests","shard":"0/1"}'
-          [ "$atlas" = true ] && windows_parts='{"part":"tests","shard":"0/2"},{"part":"tests","shard":"1/2"}'
-          [ "$full" = true ] && windows_parts+=',{"part":"lazy","shard":"0/2"},{"part":"lazy","shard":"1/2"}'
+          [ "$atlas" = true ] && windows_parts='{"part":"tests","shard":"0/3"},{"part":"tests","shard":"1/3"},{"part":"tests","shard":"2/3"}'
+          [ "$full" = true ] && [ -z "$PR" ] && windows_parts+=',{"part":"lazy","shard":"0/2"},{"part":"lazy","shard":"1/2"}'
           { echo "run=$run"; echo "code=$code"; echo "linux_parts=[$linux_parts]"; echo "windows_parts=[$windows_parts]"; echo "engine=$engine"; echo "full=$full"; echo "warm=$warm"; echo "atlas=$atlas"; echo "judged=$judged"
             echo "linux=$linux"; echo "windows=$windows"; echo "compiles=$compiles"; echo "shared=$shared"; } | tee -a "$GITHUB_OUTPUT"
       # The maintainer's PC compiles for Windows four times faster than the hosted runner (8 minutes against
@@ -384,7 +385,7 @@ jobs:
           retention-days: 1
 
   windows:
-    # The suite on Windows, on two machines, and without lazy results on two more in the full tier: one after
+    # The suite on Windows, on three machines, and without lazy results on two more in the batch: one after
     # the other they were 43 minutes (31 December 2026).
     name: Windows · ${{ matrix.part }} ${{ matrix.shard }}
     needs: [scope, windows-build]
@@ -634,33 +635,35 @@ jobs:
       # beside it (memory pressure puts operands in mapped files, which the gate cannot measure).
       # A PR that improves cells regenerates the snapshot (python -m tests.atlas.reads, 4 shards
       # and --merge; Adding Operations section 6) so the next one is held to it.
-      - name: Read gate (no passing cell reads past the line; Linux, ~12 min)
+      # Four shards on each of three machines; `io-verdict` merges their rows and judges them.
+      - name: Read gate (no passing cell reads past the line; a third of the cells, ~7 min)
         if: matrix.part == 'reads'
         timeout-minutes: 30
         shell: bash
         run: |
-          cp documentation/dev/atlas/reads.json.gz "$RUNNER_TEMP/reads_snapshot.json.gz"
-          pids=""
-          for k in 0 1 2 3; do
-            python -m tests.atlas.reads --dtypes bool,int8,float64 --shard $k/4 > "$RUNNER_TEMP/reads$k.log" 2>&1 &
-            pids="$pids $!"
-          done
-          ok=1
-          for p in $pids; do wait $p || ok=0; done
-          for k in 0 1 2 3; do tail -n 3 "$RUNNER_TEMP/reads$k.log"; done
-          [ $ok = 1 ] || { echo "a read-gate shard failed"; cat "$RUNNER_TEMP"/reads*.log; exit 1; }
-          python -m tests.atlas.reads --merge --against "$RUNNER_TEMP/reads_snapshot.json.gz"
+          mkdir -p "$RUNNER_TEMP/reads"
+          machine=${{ matrix.shard }}; first=$((4 * ${machine%/3}))
+          gate() {  # gate NAME ARGUMENTS...: this machine's shards of one round, its rows in reads/NAME
+            local name=$1 pids="" ok=1; shift
+            for k in 0 1 2 3; do
+              python -m tests.atlas.reads "$@" --out "$RUNNER_TEMP/reads/$name" --shard $((first + k))/12 > "$RUNNER_TEMP/$name$k.log" 2>&1 &
+              pids="$pids $!"
+            done
+            for p in $pids; do wait $p || ok=0; done
+            tail -qn 3 "$RUNNER_TEMP/$name"?.log
+            [ $ok = 1 ] || { echo "a read-gate shard failed"; cat "$RUNNER_TEMP/$name"?.log; exit 1; }
+          }
+          gate even --dtypes bool,int8,float64
           # Again at odd sides (every side + 37: no stored row a whole number of pages, so
           # neighbouring bands share pages), 1-byte values, held to the same snapshot.
-          pids=""
-          for k in 0 1 2 3; do
-            python -m tests.atlas.reads --dtypes int8 --plus 37 --out "$RUNNER_TEMP/odd" --shard $k/4 > "$RUNNER_TEMP/odd$k.log" 2>&1 &
-            pids="$pids $!"
-          done
-          ok=1
-          for p in $pids; do wait $p || ok=0; done
-          [ $ok = 1 ] || { echo "a read-gate shard failed"; cat "$RUNNER_TEMP"/odd*.log; exit 1; }
-          python -m tests.atlas.reads --merge --plus 37 --out "$RUNNER_TEMP/odd" --against "$RUNNER_TEMP/reads_snapshot.json.gz"
+          gate odd --dtypes int8 --plus 37
+      - uses: actions/upload-artifact@v4
+        if: matrix.part == 'reads'
+        with:
+          name: reads-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/reads
+          if-no-files-found: error
+          retention-days: 1
 
       # The I/O column (documentation/dev/design/IO_LEDGER.md): every atlas cell past the memory
       # (operands in files, no room, the explicit routes forced), held to one read per operand
@@ -704,7 +707,7 @@ jobs:
         run: python -m pytest -o pythonpath= -q --tb=short -rfEs -m "not timed" --shard ${{ matrix.shard }} tests/engine
 
       - name: Benchmark (parity vs NumPy, report-only)
-        if: matrix.part == 'reads'
+        if: matrix.part == 'reads' && matrix.shard == '0/3'
         # Visibility: this reports the numpy_time/pycauset_time
         # ratio per op (>= 0.90x = "at parity"). It is intentionally report-only,
         # not a hard gate: shared CI runners are noisy and timing thresholds are
@@ -712,8 +715,9 @@ jobs:
         run: python benchmarks/parity.py --no-record  # (the batch benchmark records its runs)
 
   io-verdict:
-    # The I/O column's cells of both halves against the committed snapshot and the base branch's.
-    name: I/O column verdict
+    # The cells the machines of `linux` measured, together, against the committed snapshots: the I/O column's
+    # (and the base branch's) and, in the full tier, the read gate's.
+    name: I/O column and read gate verdict
     needs: [scope, linux-build, linux]
     # (Also when another part failed: one push then shows every fault. A missing shard fails it below.)
     if: >-
@@ -747,6 +751,22 @@ jobs:
             base="--ratchet $RUNNER_TEMP/io_base.json.gz"
           fi
           python -m tests.atlas.io_column --merge io --against documentation/dev/atlas/io.json.gz $base
+      - uses: actions/download-artifact@v4
+        if: "!cancelled() && needs.scope.outputs.full == 'true'"
+        with:
+          pattern: reads-*
+          path: reads
+          merge-multiple: true
+      - name: Read gate
+        if: "!cancelled() && needs.scope.outputs.full == 'true'"
+        run: |
+          ok=1
+          for round in "even" "odd --plus 37"; do
+            set -- $round
+            [ "$(ls reads/$1/reads_shard*.json | wc -l)" = 12 ] || { echo "not all twelve shards of $1 arrived"; ls reads/*; exit 1; }
+            python -m tests.atlas.reads --merge --out "reads/$1" ${@:2} --against documentation/dev/atlas/reads.json.gz || ok=0
+          done
+          [ $ok = 1 ]
 
   pc-build:
     # Compiles the Windows wheel on the maintainer's PC for the Windows test job above, which waits for it.

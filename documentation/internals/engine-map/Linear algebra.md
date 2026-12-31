@@ -182,7 +182,7 @@ Legend: yes, part, no, n/a. Plan "yes" means a plan is built; sizes "yes" means 
 | matmul R5i int | yes | yes | yes (int_product_panels) | yes | yes | yes (`LinearAlgebra.cpp:1163`) | yes (io::Stored) | yes | yes | yes |
 | matmul bounded / int exact | yes | yes | part | no: whole std::vector (`LinearAlgebra.cpp:141-189`) | no | no | yes (`io::write_rows`) | no | no | n/a |
 | matmul R1 identity | yes | yes | yes | yes | n/a | n/a | yes | n/a | n/a | n/a |
-| matmul R2 bit | yes | yes | yes (bit kernels) | yes | no (`:1395-1430`) | no | part: raw writable_row (`CpuMatmul.cpp:959-1041`) | part | part: throw_if_stopped per row | part: path count lazy |
+| matmul R2 bit | yes | yes | yes (bit kernels) | yes | no (`:1395-1430`) | no | part: raw writable_row (`CpuMatmul.cpp:959-1041`) | part | part: check_interrupt per row | part: path count lazy |
 | matmul R3 triangular | yes | yes | yes | part: convert first | no (`:1431-1450`) | no | part: triangles through the sink, bits raw | no: 2 GiB factory scratch (`CpuMatmul.cpp:680-748`) | no | n/a |
 | matmul R4/R4b/R4c diagonal | yes | yes | part | yes | no (`:1451-1593`) | no | part: diagonal x dense through the sink | part | no | n/a |
 | matrix_power | yes | yes | part | part | part: via matmul; int power none (`:259-308`) | no | no: raw in int power | no | no | n/a |

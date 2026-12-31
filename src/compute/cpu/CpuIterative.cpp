@@ -80,7 +80,7 @@ public:
     Eigen::Index rows() const { return static_cast<Eigen::Index>(n_); }
     Eigen::Index cols() const { return static_cast<Eigen::Index>(n_); }
     void perform_op(const double* x_in, double* y_out) const {
-        core::long_run_check_interrupt();  // Ctrl-C between Arnoldi's steps (small products are no long loop)
+        core::check_interrupt();  // Ctrl-C between Arnoldi's steps (small products are no long loop)
         // The block solver's product entry, one vector wide: a stored class writes into y_out
         // (no result vector a product: past the room each was a new file, 1,200 of them for
         // eigvals_arnoldi at n = 3,000), a closure its bits summed on one digit a value.

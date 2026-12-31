@@ -105,14 +105,13 @@ void path_counts(const Relation& a, const Relation& b, TriangularMatrix<O>& out)
     });
     io::Stored res(out, true);
     io::Rows<O> rows = res.template rows<O>();
-    const std::atomic<bool>* stop = core::stop_flag();
     ParallelFor(0, cut.size() - 1, [&](size_t p) {
         InOrderRows arows(*pass, cut[p], cut[p + 1]);
         const std::unique_ptr<RowCursor> brows = b.cursor();
         core::PoolScratch<int32_t> acc_buf(n);
         int32_t* acc = acc_buf.get();
         for (uint64_t i = cut[p]; i < cut[p + 1]; ++i) {
-            core::throw_if_stopped(stop);  // a row is up to n^2 / 64 word additions
+            core::check_interrupt();  // a row is up to n^2 / 64 word additions
             const uint64_t na = n - 1 - i;  // columns i + 1 .. n - 1
             if (na == 0) continue;
             std::fill(acc, acc + na, 0);

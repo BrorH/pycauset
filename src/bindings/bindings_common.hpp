@@ -240,7 +240,7 @@ private:
 //  - Release::Early (kEarly): from kGilFreeElements elements on, the cheap entries (element-wise
 //    operations, scalar operations, reductions) let the GIL go too: releasing cost about as much as
 //    `a + b` of a small matrix. Same values either way; their loops are ParallelFor's, which poll
-//    Ctrl-C and draw progress themselves (long_run_tick) below the watch threshold.
+//    Ctrl-C and draw progress themselves (core::LoopProgress) below the watch threshold.
 //  - Work::Cubic (kCubic): sized by its work instead (bug catalog 681): each operand counts rows x
 //    cols x min(rows, cols), the order of a factorization's or a product's work. Counted by elements,
 //    eig of 500 x 500 (0.2 s) kept the GIL, and det / inv / svd below 512 x 512 ran one Python thread

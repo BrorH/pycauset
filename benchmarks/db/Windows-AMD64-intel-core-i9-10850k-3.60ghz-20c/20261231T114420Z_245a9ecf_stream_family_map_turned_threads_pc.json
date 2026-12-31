@@ -1,0 +1,801 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "245a9ecf61d35e0acf70b9e03558a6491b01b321",
+  "time": "2026-12-31T11:30:40Z",
+  "author_time": "2026-12-31T12:30:40+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-j3vg45",
+  "subject": "CI: the read gate and the test suites on more machines (#1161)"
+ },
+ "benchmarks": [
+  {
+   "group": "stream_family_map_turned_threads_pc",
+   "name": "A.T.copy int8:65536x4 mem 1t[op=A.T.copy int8:65536x4 mem 1t]",
+   "fullname": "stream_family_map_turned_threads_pc::stream_family_map_turned_threads_pc::A.T.copy int8:65536x4 mem 1t[op=A.T.copy int8:65536x4 mem 1t]",
+   "params": {
+    "op": "A.T.copy int8:65536x4 mem 1t"
+   },
+   "param": "A.T.copy int8:65536x4 mem 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 714182656,
+    "numpy": true,
+    "digest": "f3e8a7160d711b23",
+    "numpy_seconds": 8.506499998475192e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00020749000000250817,
+    "max": 0.0002144600000065111,
+    "mean": 0.00020988222222513287,
+    "stddev": 2.508418460926806e-06,
+    "rounds": 9,
+    "median": 0.00020873000003120978,
+    "iqr": 2.484999959051487e-06,
+    "q1": 0.0002085200000237819,
+    "q3": 0.0002110049999828334,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.00020749000000250817,
+    "hd15iqr": 0.0002144600000065111,
+    "ops": 4764.576958439753,
+    "total": 0.0018889400000261958,
+    "iterations": 1,
+    "data": [
+     0.00020853999999417283,
+     0.0002110049999828334,
+     0.00020881999998891842,
+     0.00021342499999263965,
+     0.00020873000003120978,
+     0.00020795000000362052,
+     0.0002085200000237819,
+     0.00020749000000250817,
+     0.0002144600000065111
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_threads_pc",
+   "name": "A.T+1 int8:65536x4 mem 1t[op=A.T+1 int8:65536x4 mem 1t]",
+   "fullname": "stream_family_map_turned_threads_pc::stream_family_map_turned_threads_pc::A.T+1 int8:65536x4 mem 1t[op=A.T+1 int8:65536x4 mem 1t]",
+   "params": {
+    "op": "A.T+1 int8:65536x4 mem 1t"
+   },
+   "param": "A.T+1 int8:65536x4 mem 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 714182656,
+    "numpy": true,
+    "digest": "1afe009da3c05f0a",
+    "numpy_seconds": 8.212999996430881e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00029491000000234633,
+    "max": 0.00029915499999333406,
+    "mean": 0.00029693166666725624,
+    "stddev": 1.8023092831987158e-06,
+    "rounds": 9,
+    "median": 0.0002967599999919912,
+    "iqr": 3.689999994094229e-06,
+    "q1": 0.00029531000000133646,
+    "q3": 0.0002989999999954307,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 0.00029491000000234633,
+    "hd15iqr": 0.00029915499999333406,
+    "ops": 3367.7782205715607,
+    "total": 0.0026723850000053063,
+    "iterations": 1,
+    "data": [
+     0.0002954950000003009,
+     0.0002989999999954307,
+     0.00029915499999333406,
+     0.0002951899999970919,
+     0.0002967599999919912,
+     0.000297485000010056,
+     0.0002990800000134186,
+     0.00029491000000234633,
+     0.00029531000000133646
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_threads_pc",
+   "name": "A.T.astype f32 int8:65536x4 mem 1t[op=A.T.astype f32 int8:65536x4 mem 1t]",
+   "fullname": "stream_family_map_turned_threads_pc::stream_family_map_turned_threads_pc::A.T.astype f32 int8:65536x4 mem 1t[op=A.T.astype f32 int8:65536x4 mem 1t]",
+   "params": {
+    "op": "A.T.astype f32 int8:65536x4 mem 1t"
+   },
+   "param": "A.T.astype f32 int8:65536x4 mem 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 714256384,
+    "numpy": true,
+    "digest": "68ff393449adc19f",
+    "numpy_seconds": 0.00024241000000984058
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0002592650000224239,
+    "max": 0.00026578500001051,
+    "mean": 0.00026304055555657316,
+    "stddev": 1.90750563456705e-06,
+    "rounds": 9,
+    "median": 0.0002628000000186148,
+    "iqr": 7.449999884556529e-07,
+    "q1": 0.00026248499998473564,
+    "q3": 0.0002632299999731913,
+    "iqr_outliers": 3,
+    "stddev_outliers": 3,
+    "outliers": "3;3",
+    "ld15iqr": 0.00026244999999107675,
+    "hd15iqr": 0.0002632299999731913,
+    "ops": 3801.695133604316,
+    "total": 0.0023673650000091582,
+    "iterations": 1,
+    "data": [
+     0.00026248499998473564,
+     0.00026578500001051,
+     0.0002628000000186148,
+     0.0002632299999731913,
+     0.0002592650000224239,
+     0.0002626150000196503,
+     0.0002655649999724119,
+     0.00026244999999107675,
+     0.0002631700000165438
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_threads_pc",
+   "name": "A.T.copy int8:65536x4 mem 2t[op=A.T.copy int8:65536x4 mem 2t]",
+   "fullname": "stream_family_map_turned_threads_pc::stream_family_map_turned_threads_pc::A.T.copy int8:65536x4 mem 2t[op=A.T.copy int8:65536x4 mem 2t]",
+   "params": {
+    "op": "A.T.copy int8:65536x4 mem 2t"
+   },
+   "param": "A.T.copy int8:65536x4 mem 2t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 714035200,
+    "numpy": true,
+    "digest": "f3e8a7160d711b23",
+    "numpy_seconds": 8.553999996365746e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0002073249999739346,
+    "max": 0.0002179699999942386,
+    "mean": 0.0002116772222153587,
+    "stddev": 4.025983675405325e-06,
+    "rounds": 9,
+    "median": 0.0002104199999848788,
+    "iqr": 6.51500004096307e-06,
+    "q1": 0.00020830499997828155,
+    "q3": 0.00021482000001924462,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.0002073249999739346,
+    "hd15iqr": 0.0002179699999942386,
+    "ops": 4724.173860249394,
+    "total": 0.0019050949999382283,
+    "iterations": 1,
+    "data": [
+     0.0002152850000129547,
+     0.0002104199999848788,
+     0.00020865999999841733,
+     0.00020830499997828155,
+     0.0002179699999942386,
+     0.00021473500000865898,
+     0.00021482000001924462,
+     0.0002073249999739346,
+     0.00020757499996761907
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_threads_pc",
+   "name": "A.T+1 int8:65536x4 mem 2t[op=A.T+1 int8:65536x4 mem 2t]",
+   "fullname": "stream_family_map_turned_threads_pc::stream_family_map_turned_threads_pc::A.T+1 int8:65536x4 mem 2t[op=A.T+1 int8:65536x4 mem 2t]",
+   "params": {
+    "op": "A.T+1 int8:65536x4 mem 2t"
+   },
+   "param": "A.T+1 int8:65536x4 mem 2t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 714035200,
+    "numpy": true,
+    "digest": "1afe009da3c05f0a",
+    "numpy_seconds": 8.481999998366518e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00030695000000378057,
+    "max": 0.00031453999999939695,
+    "mean": 0.0003101955555494998,
+    "stddev": 2.596661854523801e-06,
+    "rounds": 9,
+    "median": 0.00031024499999148246,
+    "iqr": 3.635000030044477e-06,
+    "q1": 0.0003077299999858951,
+    "q3": 0.0003113650000159396,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 0.00030695000000378057,
+    "hd15iqr": 0.00031453999999939695,
+    "ops": 3223.7728172105417,
+    "total": 0.002791759999945498,
+    "iterations": 1,
+    "data": [
+     0.0003071399999953428,
+     0.0003108899999915593,
+     0.00031024499999148246,
+     0.00030695000000378057,
+     0.00031453999999939695,
+     0.0003113650000159396,
+     0.0003077299999858951,
+     0.00031288499999391204,
+     0.00031001499996818893
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_threads_pc",
+   "name": "A.T.astype f32 int8:65536x4 mem 2t[op=A.T.astype f32 int8:65536x4 mem 2t]",
+   "fullname": "stream_family_map_turned_threads_pc::stream_family_map_turned_threads_pc::A.T.astype f32 int8:65536x4 mem 2t[op=A.T.astype f32 int8:65536x4 mem 2t]",
+   "params": {
+    "op": "A.T.astype f32 int8:65536x4 mem 2t"
+   },
+   "param": "A.T.astype f32 int8:65536x4 mem 2t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 717123584,
+    "numpy": true,
+    "digest": "68ff393449adc19f",
+    "numpy_seconds": 0.00024386499999309307
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0002610149999782152,
+    "max": 0.00027117499998894343,
+    "mean": 0.00026713111110439054,
+    "stddev": 3.830021035676737e-06,
+    "rounds": 9,
+    "median": 0.0002688199999738572,
+    "iqr": 5.749999991167009e-06,
+    "q1": 0.0002638699999806704,
+    "q3": 0.0002696199999718374,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.0002610149999782152,
+    "hd15iqr": 0.00027117499998894343,
+    "ops": 3743.4801055771304,
+    "total": 0.002404179999939515,
+    "iterations": 1,
+    "data": [
+     0.0002610149999782152,
+     0.0002705150000110734,
+     0.00027117499998894343,
+     0.000269590000016251,
+     0.0002675650000128371,
+     0.0002620100000058301,
+     0.0002638699999806704,
+     0.0002696199999718374,
+     0.0002688199999738572
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_threads_pc",
+   "name": "A.T.copy int8:65536x4 mem 6t[op=A.T.copy int8:65536x4 mem 6t]",
+   "fullname": "stream_family_map_turned_threads_pc::stream_family_map_turned_threads_pc::A.T.copy int8:65536x4 mem 6t[op=A.T.copy int8:65536x4 mem 6t]",
+   "params": {
+    "op": "A.T.copy int8:65536x4 mem 6t"
+   },
+   "param": "A.T.copy int8:65536x4 mem 6t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 713523200,
+    "numpy": true,
+    "digest": "f3e8a7160d711b23",
+    "numpy_seconds": 8.586499998273212e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00020596000003934024,
+    "max": 0.00021852499999113205,
+    "mean": 0.00021378611110473383,
+    "stddev": 3.6617053435598714e-06,
+    "rounds": 9,
+    "median": 0.00021482000001924462,
+    "iqr": 3.3450000046286515e-06,
+    "q1": 0.00021264499996505038,
+    "q3": 0.00021598999996967904,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.0002111249999870779,
+    "hd15iqr": 0.00021852499999113205,
+    "ops": 4677.572340095096,
+    "total": 0.0019240749999426044,
+    "iterations": 1,
+    "data": [
+     0.00020596000003934024,
+     0.00021598999996967904,
+     0.00021852499999113205,
+     0.00021655499999724271,
+     0.00021264499996505038,
+     0.00021499999998013662,
+     0.00021345499999370077,
+     0.0002111249999870779,
+     0.00021482000001924462
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_threads_pc",
+   "name": "A.T+1 int8:65536x4 mem 6t[op=A.T+1 int8:65536x4 mem 6t]",
+   "fullname": "stream_family_map_turned_threads_pc::stream_family_map_turned_threads_pc::A.T+1 int8:65536x4 mem 6t[op=A.T+1 int8:65536x4 mem 6t]",
+   "params": {
+    "op": "A.T+1 int8:65536x4 mem 6t"
+   },
+   "param": "A.T+1 int8:65536x4 mem 6t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 713945088,
+    "numpy": true,
+    "digest": "1afe009da3c05f0a",
+    "numpy_seconds": 8.499999999003193e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0003106350000052771,
+    "max": 0.00032094999996843396,
+    "mean": 0.00031535944443829875,
+    "stddev": 3.5146349741171203e-06,
+    "rounds": 9,
+    "median": 0.0003143349999845668,
+    "iqr": 5.050000027040369e-06,
+    "q1": 0.00031316499998865763,
+    "q3": 0.000318215000015698,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.0003106350000052771,
+    "hd15iqr": 0.00032094999996843396,
+    "ops": 3170.9847846198045,
+    "total": 0.002838234999944689,
+    "iterations": 1,
+    "data": [
+     0.00032094999996843396,
+     0.000318215000015698,
+     0.0003143349999845668,
+     0.00031261499998436193,
+     0.00031316499998865763,
+     0.0003106350000052771,
+     0.000319854999997915,
+     0.0003149199999825214,
+     0.00031354500001725685
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_threads_pc",
+   "name": "A.T.astype f32 int8:65536x4 mem 6t[op=A.T.astype f32 int8:65536x4 mem 6t]",
+   "fullname": "stream_family_map_turned_threads_pc::stream_family_map_turned_threads_pc::A.T.astype f32 int8:65536x4 mem 6t[op=A.T.astype f32 int8:65536x4 mem 6t]",
+   "params": {
+    "op": "A.T.astype f32 int8:65536x4 mem 6t"
+   },
+   "param": "A.T.astype f32 int8:65536x4 mem 6t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 717094912,
+    "numpy": true,
+    "digest": "68ff393449adc19f",
+    "numpy_seconds": 0.0002473399999871617
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00026477999999769964,
+    "max": 0.0002736799999638606,
+    "mean": 0.0002690099999957359,
+    "stddev": 2.8355863446731274e-06,
+    "rounds": 9,
+    "median": 0.00026927999997496956,
+    "iqr": 3.5799999750452333e-06,
+    "q1": 0.0002666450000106124,
+    "q3": 0.00027022499998565765,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 0.00026477999999769964,
+    "hd15iqr": 0.0002736799999638606,
+    "ops": 3717.3339281656854,
+    "total": 0.002421089999961623,
+    "iterations": 1,
+    "data": [
+     0.0002736799999638606,
+     0.00026927999997496956,
+     0.0002666450000106124,
+     0.00026477999999769964,
+     0.0002688150000267342,
+     0.00026614000003064573,
+     0.00027199999999538704,
+     0.00026952499997605627,
+     0.00027022499998565765
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_threads_pc",
+   "name": "A.T.copy int8:65536x4 mem 10t[op=A.T.copy int8:65536x4 mem 10t]",
+   "fullname": "stream_family_map_turned_threads_pc::stream_family_map_turned_threads_pc::A.T.copy int8:65536x4 mem 10t[op=A.T.copy int8:65536x4 mem 10t]",
+   "params": {
+    "op": "A.T.copy int8:65536x4 mem 10t"
+   },
+   "param": "A.T.copy int8:65536x4 mem 10t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 713687040,
+    "numpy": true,
+    "digest": "f3e8a7160d711b23",
+    "numpy_seconds": 8.698999999978696e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00020772500001839945,
+    "max": 0.00021813499997733743,
+    "mean": 0.0002131761111134741,
+    "stddev": 2.896925924864927e-06,
+    "rounds": 9,
+    "median": 0.0002132449999862729,
+    "iqr": 1.3650000255438282e-06,
+    "q1": 0.00021216999998614484,
+    "q3": 0.00021353500001168867,
+    "iqr_outliers": 3,
+    "stddev_outliers": 3,
+    "outliers": "3;3",
+    "ld15iqr": 0.00021156500001779933,
+    "hd15iqr": 0.00021353500001168867,
+    "ops": 4690.957137630201,
+    "total": 0.0019185850000212668,
+    "iterations": 1,
+    "data": [
+     0.0002161100000193983,
+     0.00021353500001168867,
+     0.00021156500001779933,
+     0.00021216999998614484,
+     0.00021813499997733743,
+     0.0002125750000232074,
+     0.0002132449999862729,
+     0.0002135249999810185,
+     0.00020772500001839945
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_threads_pc",
+   "name": "A.T+1 int8:65536x4 mem 10t[op=A.T+1 int8:65536x4 mem 10t]",
+   "fullname": "stream_family_map_turned_threads_pc::stream_family_map_turned_threads_pc::A.T+1 int8:65536x4 mem 10t[op=A.T+1 int8:65536x4 mem 10t]",
+   "params": {
+    "op": "A.T+1 int8:65536x4 mem 10t"
+   },
+   "param": "A.T+1 int8:65536x4 mem 10t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 714399744,
+    "numpy": true,
+    "digest": "1afe009da3c05f0a",
+    "numpy_seconds": 8.51650000186055e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0003104099999745813,
+    "max": 0.0003298499999800697,
+    "mean": 0.00031687055555570015,
+    "stddev": 6.4879245654002885e-06,
+    "rounds": 9,
+    "median": 0.00031428500001311476,
+    "iqr": 2.2099999569036083e-06,
+    "q1": 0.0003135650000331225,
+    "q3": 0.0003157749999900261,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.0003104099999745813,
+    "hd15iqr": 0.0003157749999900261,
+    "ops": 3155.8628041229217,
+    "total": 0.0028518350000013015,
+    "iterations": 1,
+    "data": [
+     0.00031421500002579703,
+     0.0003259149999848887,
+     0.0003157749999900261,
+     0.0003298499999800697,
+     0.0003104099999745813,
+     0.0003147299999909592,
+     0.0003135650000331225,
+     0.00031428500001311476,
+     0.0003130900000087422
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_threads_pc",
+   "name": "A.T.astype f32 int8:65536x4 mem 10t[op=A.T.astype f32 int8:65536x4 mem 10t]",
+   "fullname": "stream_family_map_turned_threads_pc::stream_family_map_turned_threads_pc::A.T.astype f32 int8:65536x4 mem 10t[op=A.T.astype f32 int8:65536x4 mem 10t]",
+   "params": {
+    "op": "A.T.astype f32 int8:65536x4 mem 10t"
+   },
+   "param": "A.T.astype f32 int8:65536x4 mem 10t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 717553664,
+    "numpy": true,
+    "digest": "68ff393449adc19f",
+    "numpy_seconds": 0.0002488849999735976
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.000264755000034711,
+    "max": 0.0002721800000017538,
+    "mean": 0.0002698983333428057,
+    "stddev": 2.198564867307315e-06,
+    "rounds": 9,
+    "median": 0.0002704700000322191,
+    "iqr": 1.084999985323542e-06,
+    "q1": 0.0002697549999993498,
+    "q3": 0.00027083999998467334,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.0002684699999917939,
+    "hd15iqr": 0.0002721800000017538,
+    "ops": 3705.09883338135,
+    "total": 0.0024290850000852513,
+    "iterations": 1,
+    "data": [
+     0.00027083999998467334,
+     0.0002702450000015233,
+     0.000270795000005819,
+     0.0002721800000017538,
+     0.000264755000034711,
+     0.0002684699999917939,
+     0.0002704700000322191,
+     0.0002697549999993498,
+     0.0002715750000334083
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_threads_pc",
+   "name": "A.T.copy int8:65536x4 mem 20t[op=A.T.copy int8:65536x4 mem 20t]",
+   "fullname": "stream_family_map_turned_threads_pc::stream_family_map_turned_threads_pc::A.T.copy int8:65536x4 mem 20t[op=A.T.copy int8:65536x4 mem 20t]",
+   "params": {
+    "op": "A.T.copy int8:65536x4 mem 20t"
+   },
+   "param": "A.T.copy int8:65536x4 mem 20t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 714690560,
+    "numpy": true,
+    "digest": "f3e8a7160d711b23",
+    "numpy_seconds": 8.695999999872584e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00020907999996779835,
+    "max": 0.0002192750000176602,
+    "mean": 0.00021390722221844446,
+    "stddev": 3.833892539083129e-06,
+    "rounds": 9,
+    "median": 0.0002146599999832688,
+    "iqr": 6.7750000198430024e-06,
+    "q1": 0.00021048499997959879,
+    "q3": 0.0002172599999994418,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 0.00020907999996779835,
+    "hd15iqr": 0.0002192750000176602,
+    "ops": 4674.9239676385905,
+    "total": 0.0019251649999660002,
+    "iterations": 1,
+    "data": [
+     0.0002192750000176602,
+     0.0002146599999832688,
+     0.0002172599999994418,
+     0.00020996500002183892,
+     0.00020907999996779835,
+     0.0002112449999913224,
+     0.0002181549999932031,
+     0.00021504000001186795,
+     0.00021048499997959879
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_threads_pc",
+   "name": "A.T+1 int8:65536x4 mem 20t[op=A.T+1 int8:65536x4 mem 20t]",
+   "fullname": "stream_family_map_turned_threads_pc::stream_family_map_turned_threads_pc::A.T+1 int8:65536x4 mem 20t[op=A.T+1 int8:65536x4 mem 20t]",
+   "params": {
+    "op": "A.T+1 int8:65536x4 mem 20t"
+   },
+   "param": "A.T+1 int8:65536x4 mem 20t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 714690560,
+    "numpy": true,
+    "digest": "1afe009da3c05f0a",
+    "numpy_seconds": 8.492500001011649e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0003124350000234699,
+    "max": 0.0003481700000065757,
+    "mean": 0.00031919833332317974,
+    "stddev": 1.1136835562064381e-05,
+    "rounds": 9,
+    "median": 0.00031461999997191016,
+    "iqr": 4.519999993135581e-06,
+    "q1": 0.00031384499998239336,
+    "q3": 0.00031836499997552894,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0003124350000234699,
+    "hd15iqr": 0.0003195649999724992,
+    "ops": 3132.8484381136377,
+    "total": 0.0028727849999086175,
+    "iterations": 1,
+    "data": [
+     0.00031786499998816,
+     0.00031384499998239336,
+     0.0003195649999724992,
+     0.0003481700000065757,
+     0.0003124350000234699,
+     0.00031836499997552894,
+     0.0003140750000056869,
+     0.00031461999997191016,
+     0.00031384499998239336
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_threads_pc",
+   "name": "A.T.astype f32 int8:65536x4 mem 20t[op=A.T.astype f32 int8:65536x4 mem 20t]",
+   "fullname": "stream_family_map_turned_threads_pc::stream_family_map_turned_threads_pc::A.T.astype f32 int8:65536x4 mem 20t[op=A.T.astype f32 int8:65536x4 mem 20t]",
+   "params": {
+    "op": "A.T.astype f32 int8:65536x4 mem 20t"
+   },
+   "param": "A.T.astype f32 int8:65536x4 mem 20t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 716640256,
+    "numpy": true,
+    "digest": "68ff393449adc19f",
+    "numpy_seconds": 0.00024819999998726416
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0002677099999800703,
+    "max": 0.0002752249999957712,
+    "mean": 0.0002710888888891026,
+    "stddev": 2.1687522023092923e-06,
+    "rounds": 9,
+    "median": 0.00027084500002274583,
+    "iqr": 1.5500000245082923e-06,
+    "q1": 0.0002705899999909889,
+    "q3": 0.0002721400000154972,
+    "iqr_outliers": 2,
+    "stddev_outliers": 3,
+    "outliers": "3;2",
+    "ld15iqr": 0.00026883000000452737,
+    "hd15iqr": 0.00027265999997325705,
+    "ops": 3688.826953026028,
+    "total": 0.0024398000000019236,
+    "iterations": 1,
+    "data": [
+     0.0002752249999957712,
+     0.00027084500002274583,
+     0.0002677099999800703,
+     0.0002710550000301737,
+     0.00026883000000452737,
+     0.0002707449999888922,
+     0.00027265999997325705,
+     0.0002721400000154972,
+     0.0002705899999909889
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-31T11:44:19.653495+00:00",
+ "version": "5.1.0",
+ "suite": "stream_family_map_turned_threads_pc",
+ "argv": [
+  "d31"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "r2-7e81a2f0, MSVC 19.51",
+  "pycauset": "C:\\scratch\\r2_7e81a2f0",
+  "script": "p15_op.py four8",
+  "sample": "median of one process",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.155
+}

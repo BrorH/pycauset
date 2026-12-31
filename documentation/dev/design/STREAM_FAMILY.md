@@ -167,7 +167,7 @@ the plan grants, so it shrinks when memory is tight; the values do not depend on
 bulk rows reads its stored pages again, so its claim asks for all of it as the least, and it shrinks only past 64 MB
 (`access::kHeld`, the rule of `access::bands`). A file past the memory is read by the
 stored-rows source (`values::walk_bands`), and results go through the one sink (`io::Stored`). Ctrl-C is
-checked between bands. The merged parts of one line through a file, and the parts of a dense file's rows when each row has its own answer, walk their rows by a cursor each (a dense file's
+checked between bands: by the stored-rows source, by the pool's loops, and between the bands of a matrix in memory. The merged parts of one line through a file, and the parts of a dense file's rows when each row has its own answer, walk their rows by a cursor each (a dense file's
 `PartRows`; a packed kind's or bits', `PackedRows`, two parts at a time with 32 MB pieces through a reader of their own): a band holds only two such parts, which would leave the
 other threads idle. Every entry onto the loop declares what its walk holds of a file (`walk_bytes`; `band_walk_bytes` for a
 walk of bands alone) as the plan's work.

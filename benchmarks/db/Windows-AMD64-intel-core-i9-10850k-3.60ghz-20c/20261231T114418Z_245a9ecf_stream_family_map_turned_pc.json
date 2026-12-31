@@ -1,0 +1,1701 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "245a9ecf61d35e0acf70b9e03558a6491b01b321",
+  "time": "2026-12-31T11:30:40Z",
+  "author_time": "2026-12-31T12:30:40+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-j3vg45",
+  "subject": "CI: the read gate and the test suites on more machines (#1161)"
+ },
+ "benchmarks": [
+  {
+   "group": "stream_family_map_turned_pc",
+   "name": "A.T.copy float64:4000 1t[op=A.T.copy float64:4000 1t]",
+   "fullname": "stream_family_map_turned_pc::stream_family_map_turned_pc::A.T.copy float64:4000 1t[op=A.T.copy float64:4000 1t]",
+   "params": {
+    "op": "A.T.copy float64:4000 1t"
+   },
+   "param": "A.T.copy float64:4000 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1225588736,
+    "numpy": true,
+    "digest": "20058c977b03cbfd",
+    "numpy_seconds": 0.12257789999989654
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.019886499999984153,
+    "max": 0.02011739999989004,
+    "mean": 0.02001774444443072,
+    "stddev": 8.88403218184656e-05,
+    "rounds": 9,
+    "median": 0.020027900000059162,
+    "iqr": 0.00013610000019070867,
+    "q1": 0.019969799999898896,
+    "q3": 0.020105900000089605,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 0.019886499999984153,
+    "hd15iqr": 0.02011739999989004,
+    "ops": 49.95567821219824,
+    "total": 0.18015969999987647,
+    "iterations": 1,
+    "data": [
+     0.02011579999998503,
+     0.02005209999992985,
+     0.019984500000191474,
+     0.019969799999898896,
+     0.02011739999989004,
+     0.020027900000059162,
+     0.019899799999848256,
+     0.020105900000089605,
+     0.019886499999984153
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_pc",
+   "name": "A.T+1 float64:4000 1t[op=A.T+1 float64:4000 1t]",
+   "fullname": "stream_family_map_turned_pc::stream_family_map_turned_pc::A.T+1 float64:4000 1t[op=A.T+1 float64:4000 1t]",
+   "params": {
+    "op": "A.T+1 float64:4000 1t"
+   },
+   "param": "A.T+1 float64:4000 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1866944512,
+    "numpy": true,
+    "digest": "8ee809c13b2b6056",
+    "numpy_seconds": 0.020644000000174856
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03035690000001523,
+    "max": 0.03189470000006622,
+    "mean": 0.030846777777772633,
+    "stddev": 0.0004417249024704913,
+    "rounds": 9,
+    "median": 0.030793900000162466,
+    "iqr": 0.0003381999999874097,
+    "q1": 0.030607400000008056,
+    "q3": 0.030945599999995466,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.03035690000001523,
+    "hd15iqr": 0.030966399999897476,
+    "ops": 32.418296886768296,
+    "total": 0.2776209999999537,
+    "iterations": 1,
+    "data": [
+     0.030945599999995466,
+     0.030966399999897476,
+     0.030535699999973076,
+     0.03064419999986967,
+     0.03035690000001523,
+     0.030793900000162466,
+     0.03189470000006622,
+     0.030876199999966047,
+     0.030607400000008056
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_pc",
+   "name": "A.T.copy float64:4000 allt[op=A.T.copy float64:4000 allt]",
+   "fullname": "stream_family_map_turned_pc::stream_family_map_turned_pc::A.T.copy float64:4000 allt[op=A.T.copy float64:4000 allt]",
+   "params": {
+    "op": "A.T.copy float64:4000 allt"
+   },
+   "param": "A.T.copy float64:4000 allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1230979072,
+    "numpy": true,
+    "digest": "20058c977b03cbfd",
+    "numpy_seconds": 0.12336119999963557
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.011088400000062393,
+    "max": 0.0112064999998438,
+    "mean": 0.01114168888898348,
+    "stddev": 4.1358053760388664e-05,
+    "rounds": 9,
+    "median": 0.01113789999999426,
+    "iqr": 3.790000027947826e-05,
+    "q1": 0.011118200000055367,
+    "q3": 0.011156100000334845,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 0.011088400000062393,
+    "hd15iqr": 0.0112064999998438,
+    "ops": 89.75299974394058,
+    "total": 0.10027520000085133,
+    "iterations": 1,
+    "data": [
+     0.011130500000035681,
+     0.011118200000055367,
+     0.01120100000025559,
+     0.011156100000334845,
+     0.011088400000062393,
+     0.011142100000142818,
+     0.011094500000126573,
+     0.0112064999998438,
+     0.01113789999999426
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_pc",
+   "name": "A.T+1 float64:4000 allt[op=A.T+1 float64:4000 allt]",
+   "fullname": "stream_family_map_turned_pc::stream_family_map_turned_pc::A.T+1 float64:4000 allt[op=A.T+1 float64:4000 allt]",
+   "params": {
+    "op": "A.T+1 float64:4000 allt"
+   },
+   "param": "A.T+1 float64:4000 allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1872289792,
+    "numpy": true,
+    "digest": "8ee809c13b2b6056",
+    "numpy_seconds": 0.02050199999985125
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.021171200000026147,
+    "max": 0.025189200000113487,
+    "mean": 0.02193926666672673,
+    "stddev": 0.0013536560641909745,
+    "rounds": 9,
+    "median": 0.021368700000039098,
+    "iqr": 0.0002168999994864862,
+    "q1": 0.02126140000018495,
+    "q3": 0.021478299999671435,
+    "iqr_outliers": 2,
+    "stddev_outliers": 1,
+    "outliers": "1;2",
+    "ld15iqr": 0.021171200000026147,
+    "hd15iqr": 0.021478299999671435,
+    "ops": 45.58037491365234,
+    "total": 0.19745340000054057,
+    "iterations": 1,
+    "data": [
+     0.021433800000068004,
+     0.021171200000026147,
+     0.02130410000017946,
+     0.02126140000018495,
+     0.02306750000025204,
+     0.025189200000113487,
+     0.02117920000000595,
+     0.021368700000039098,
+     0.021478299999671435
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_pc",
+   "name": "A.T.copy float64:8000 1t[op=A.T.copy float64:8000 1t]",
+   "fullname": "stream_family_map_turned_pc::stream_family_map_turned_pc::A.T.copy float64:8000 1t[op=A.T.copy float64:8000 1t]",
+   "params": {
+    "op": "A.T.copy float64:8000 1t"
+   },
+   "param": "A.T.copy float64:8000 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2764554240,
+    "numpy": true,
+    "digest": "2e54cae1ced7b53d",
+    "numpy_seconds": 0.598169400000188
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.17922060000000783,
+    "max": 0.18160530000022845,
+    "mean": 0.18047957777778517,
+    "stddev": 0.0008729061630258569,
+    "rounds": 9,
+    "median": 0.18075260000023263,
+    "iqr": 0.00110389999963445,
+    "q1": 0.17991010000014285,
+    "q3": 0.1810139999997773,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 0.17922060000000783,
+    "hd15iqr": 0.18160530000022845,
+    "ops": 5.540793104199559,
+    "total": 1.6243162000000666,
+    "iterations": 1,
+    "data": [
+     0.1810139999997773,
+     0.18084509999971488,
+     0.17924519999996846,
+     0.17922060000000783,
+     0.18030950000002122,
+     0.17991010000014285,
+     0.18141379999997298,
+     0.18160530000022845,
+     0.18075260000023263
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_pc",
+   "name": "A.T+1 float64:8000 1t[op=A.T+1 float64:8000 1t]",
+   "fullname": "stream_family_map_turned_pc::stream_family_map_turned_pc::A.T+1 float64:8000 1t[op=A.T+1 float64:8000 1t]",
+   "params": {
+    "op": "A.T+1 float64:8000 1t"
+   },
+   "param": "A.T+1 float64:8000 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 4816564224,
+    "numpy": true,
+    "digest": "1b4dc97ae782c62a",
+    "numpy_seconds": 0.08490260000007765
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.27780799999982264,
+    "max": 0.2871805999998287,
+    "mean": 0.28120047777777774,
+    "stddev": 0.0030726495556825497,
+    "rounds": 9,
+    "median": 0.28038340000011885,
+    "iqr": 0.004043400000227848,
+    "q1": 0.27909950000002937,
+    "q3": 0.2831429000002572,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.27780799999982264,
+    "hd15iqr": 0.2871805999998287,
+    "ops": 3.5561817245213314,
+    "total": 2.5308043,
+    "iterations": 1,
+    "data": [
+     0.27905569999984436,
+     0.2792500000000473,
+     0.2831429000002572,
+     0.2804525999999896,
+     0.2871805999998287,
+     0.28443160000006174,
+     0.27909950000002937,
+     0.28038340000011885,
+     0.27780799999982264
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_pc",
+   "name": "A.T.copy float64:8000 allt[op=A.T.copy float64:8000 allt]",
+   "fullname": "stream_family_map_turned_pc::stream_family_map_turned_pc::A.T.copy float64:8000 allt[op=A.T.copy float64:8000 allt]",
+   "params": {
+    "op": "A.T.copy float64:8000 allt"
+   },
+   "param": "A.T.copy float64:8000 allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2770116608,
+    "numpy": true,
+    "digest": "2e54cae1ced7b53d",
+    "numpy_seconds": 0.5970605000002251
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.07510510000020076,
+    "max": 0.07828100000006089,
+    "mean": 0.07655528888881236,
+    "stddev": 0.0009617635824780724,
+    "rounds": 9,
+    "median": 0.07648339999968812,
+    "iqr": 0.0008364000000256056,
+    "q1": 0.07598509999979797,
+    "q3": 0.07682149999982357,
+    "iqr_outliers": 1,
+    "stddev_outliers": 3,
+    "outliers": "3;1",
+    "ld15iqr": 0.07510510000020076,
+    "hd15iqr": 0.07755249999991065,
+    "ops": 13.062454789405649,
+    "total": 0.6889975999993112,
+    "iterations": 1,
+    "data": [
+     0.07755249999991065,
+     0.07561669999995502,
+     0.07643229999985124,
+     0.07510510000020076,
+     0.07672000000002299,
+     0.07828100000006089,
+     0.07598509999979797,
+     0.07648339999968812,
+     0.07682149999982357
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_pc",
+   "name": "A.T+1 float64:8000 allt[op=A.T+1 float64:8000 allt]",
+   "fullname": "stream_family_map_turned_pc::stream_family_map_turned_pc::A.T+1 float64:8000 allt[op=A.T+1 float64:8000 allt]",
+   "params": {
+    "op": "A.T+1 float64:8000 allt"
+   },
+   "param": "A.T+1 float64:8000 allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 4821680128,
+    "numpy": true,
+    "digest": "1b4dc97ae782c62a",
+    "numpy_seconds": 0.09603829999969093
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.13608200000044235,
+    "max": 0.14046800000005533,
+    "mean": 0.1385158222222142,
+    "stddev": 0.0015077013702051785,
+    "rounds": 9,
+    "median": 0.1390863999999965,
+    "iqr": 0.002284700000018347,
+    "q1": 0.1373220999998921,
+    "q3": 0.13960679999991044,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.13608200000044235,
+    "hd15iqr": 0.14046800000005533,
+    "ops": 7.219391864098736,
+    "total": 1.2466423999999279,
+    "iterations": 1,
+    "data": [
+     0.13702139999986684,
+     0.13608200000044235,
+     0.13786049999998795,
+     0.1390863999999965,
+     0.14010099999995873,
+     0.13909419999981765,
+     0.1373220999998921,
+     0.14046800000005533,
+     0.13960679999991044
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_pc",
+   "name": "exp sym float64:4000 1t[op=exp sym float64:4000 1t]",
+   "fullname": "stream_family_map_turned_pc::stream_family_map_turned_pc::exp sym float64:4000 1t[op=exp sym float64:4000 1t]",
+   "params": {
+    "op": "exp sym float64:4000 1t"
+   },
+   "param": "exp sym float64:4000 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1287307264,
+    "numpy": true,
+    "digest": "f6990d75eafb699a",
+    "numpy_seconds": 0.07281029999967359
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03156110000008994,
+    "max": 0.033153999999740336,
+    "mean": 0.03204291111114799,
+    "stddev": 0.0005156575400207723,
+    "rounds": 9,
+    "median": 0.03175550000014482,
+    "iqr": 0.00057040000001507,
+    "q1": 0.03173370000013165,
+    "q3": 0.03230410000014672,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.03156110000008994,
+    "hd15iqr": 0.033153999999740336,
+    "ops": 31.208150736719173,
+    "total": 0.2883862000003319,
+    "iterations": 1,
+    "data": [
+     0.03175550000014482,
+     0.032313000000158354,
+     0.03230410000014672,
+     0.03223920000027647,
+     0.03173370000013165,
+     0.033153999999740336,
+     0.031580099999700906,
+     0.03156110000008994,
+     0.031745499999942695
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_pc",
+   "name": "A.T.copy float64:262144x1 mem allt[op=A.T.copy float64:262144x1 mem allt]",
+   "fullname": "stream_family_map_turned_pc::stream_family_map_turned_pc::A.T.copy float64:262144x1 mem allt[op=A.T.copy float64:262144x1 mem allt]",
+   "params": {
+    "op": "A.T.copy float64:262144x1 mem allt"
+   },
+   "param": "A.T.copy float64:262144x1 mem allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 722653184,
+    "numpy": true,
+    "digest": "8cc1454768c17f54",
+    "numpy_seconds": 0.00030876999999236433
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 7.571500000267407e-05,
+    "max": 8.189499999389227e-05,
+    "mean": 7.854999999684272e-05,
+    "stddev": 2.342982869080695e-06,
+    "rounds": 9,
+    "median": 7.883999999194202e-05,
+    "iqr": 3.7099999872225453e-06,
+    "q1": 7.664500001283158e-05,
+    "q3": 8.035500000005413e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 7.571500000267407e-05,
+    "hd15iqr": 8.189499999389227e-05,
+    "ops": 12730.744749079497,
+    "total": 0.0007069499999715845,
+    "iterations": 1,
+    "data": [
+     7.573499999580235e-05,
+     8.035500000005413e-05,
+     7.664500001283158e-05,
+     7.883999999194202e-05,
+     8.103999998638755e-05,
+     7.703500000388885e-05,
+     8.189499999389227e-05,
+     7.968999998411163e-05,
+     7.571500000267407e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_pc",
+   "name": "A.T+1 float64:262144x1 mem allt[op=A.T+1 float64:262144x1 mem allt]",
+   "fullname": "stream_family_map_turned_pc::stream_family_map_turned_pc::A.T+1 float64:262144x1 mem allt[op=A.T+1 float64:262144x1 mem allt]",
+   "params": {
+    "op": "A.T+1 float64:262144x1 mem allt"
+   },
+   "param": "A.T+1 float64:262144x1 mem allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 733245440,
+    "numpy": true,
+    "digest": "fdc87c8b143d3d8f",
+    "numpy_seconds": 0.0003757400000040434
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00016831000000365747,
+    "max": 0.00017551500000081432,
+    "mean": 0.00017284555556216217,
+    "stddev": 2.1516918405131102e-06,
+    "rounds": 9,
+    "median": 0.00017278000000260364,
+    "iqr": 1.6550000282222809e-06,
+    "q1": 0.00017252499999358405,
+    "q3": 0.00017418000002180633,
+    "iqr_outliers": 1,
+    "stddev_outliers": 3,
+    "outliers": "3;1",
+    "ld15iqr": 0.00017162000001462728,
+    "hd15iqr": 0.00017551500000081432,
+    "ops": 5785.5117925804,
+    "total": 0.0015556100000594596,
+    "iterations": 1,
+    "data": [
+     0.00017162000001462728,
+     0.00017252499999358405,
+     0.00017278000000260364,
+     0.00016831000000365747,
+     0.00017283500001212814,
+     0.0001752699999997276,
+     0.00017257500001051086,
+     0.00017418000002180633,
+     0.00017551500000081432
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_pc",
+   "name": "A.T.astype f32 float64:262144x1 mem allt[op=A.T.astype f32 float64:262144x1 mem allt]",
+   "fullname": "stream_family_map_turned_pc::stream_family_map_turned_pc::A.T.astype f32 float64:262144x1 mem allt[op=A.T.astype f32 float64:262144x1 mem allt]",
+   "params": {
+    "op": "A.T.astype f32 float64:262144x1 mem allt"
+   },
+   "param": "A.T.astype f32 float64:262144x1 mem allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 735301632,
+    "numpy": true,
+    "digest": "1f13761e1f5f0813",
+    "numpy_seconds": 0.00025072500000078435
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 9.362999999211752e-05,
+    "max": 0.0001018400000020847,
+    "mean": 9.724444444145775e-05,
+    "stddev": 2.5756715709880014e-06,
+    "rounds": 9,
+    "median": 9.741000001213251e-05,
+    "iqr": 2.7000000045518445e-06,
+    "q1": 9.551999999075633e-05,
+    "q3": 9.821999999530817e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 9.362999999211752e-05,
+    "hd15iqr": 0.0001018400000020847,
+    "ops": 10283.36380287525,
+    "total": 0.0008751999999731197,
+    "iterations": 1,
+    "data": [
+     0.00010005999999975756,
+     9.741000001213251e-05,
+     9.759499998835963e-05,
+     9.597999999186869e-05,
+     9.551999999075633e-05,
+     0.0001018400000020847,
+     9.821999999530817e-05,
+     9.494500000073458e-05,
+     9.362999999211752e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_pc",
+   "name": "A.T.copy int8:262144x1 mem allt[op=A.T.copy int8:262144x1 mem allt]",
+   "fullname": "stream_family_map_turned_pc::stream_family_map_turned_pc::A.T.copy int8:262144x1 mem allt[op=A.T.copy int8:262144x1 mem allt]",
+   "params": {
+    "op": "A.T.copy int8:262144x1 mem allt"
+   },
+   "param": "A.T.copy int8:262144x1 mem allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 735301632,
+    "numpy": true,
+    "digest": "18046545d6d6a8c5",
+    "numpy_seconds": 7.675000006202026e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.7009999987749323e-05,
+    "max": 1.871500001016102e-05,
+    "mean": 1.7871666664682885e-05,
+    "stddev": 5.527488162702212e-07,
+    "rounds": 9,
+    "median": 1.78799999957846e-05,
+    "iqr": 7.299999879251097e-07,
+    "q1": 1.75050000052579e-05,
+    "q3": 1.823499999318301e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 1.7009999987749323e-05,
+    "hd15iqr": 1.871500001016102e-05,
+    "ops": 55954.49035406145,
+    "total": 0.00016084499998214596,
+    "iterations": 1,
+    "data": [
+     1.7009999987749323e-05,
+     1.7314999990958312e-05,
+     1.871500001016102e-05,
+     1.78799999957846e-05,
+     1.75050000052579e-05,
+     1.823499999318301e-05,
+     1.849499999480031e-05,
+     1.7954999998437414e-05,
+     1.7735000005814074e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_pc",
+   "name": "A.T+1 int8:262144x1 mem allt[op=A.T+1 int8:262144x1 mem allt]",
+   "fullname": "stream_family_map_turned_pc::stream_family_map_turned_pc::A.T+1 int8:262144x1 mem allt[op=A.T+1 int8:262144x1 mem allt]",
+   "params": {
+    "op": "A.T+1 int8:262144x1 mem allt"
+   },
+   "param": "A.T+1 int8:262144x1 mem allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 735301632,
+    "numpy": true,
+    "digest": "4a0a39733723f913",
+    "numpy_seconds": 8.65499999918029e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0001226149999865811,
+    "max": 0.0001405250000061642,
+    "mean": 0.0001282911111072988,
+    "stddev": 5.1469844262723804e-06,
+    "rounds": 9,
+    "median": 0.00012756000000990753,
+    "iqr": 4.030000013699464e-06,
+    "q1": 0.0001252299999805473,
+    "q3": 0.00012925999999424675,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.0001226149999865811,
+    "hd15iqr": 0.00012965500000063911,
+    "ops": 7794.772306271712,
+    "total": 0.0011546199999656892,
+    "iterations": 1,
+    "data": [
+     0.0001405250000061642,
+     0.00012756000000990753,
+     0.00012614999998277198,
+     0.00012965500000063911,
+     0.0001252299999805473,
+     0.00012886000001799403,
+     0.0001226149999865811,
+     0.00012925999999424675,
+     0.0001247649999868372
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_pc",
+   "name": "A.T.astype f32 int8:262144x1 mem allt[op=A.T.astype f32 int8:262144x1 mem allt]",
+   "fullname": "stream_family_map_turned_pc::stream_family_map_turned_pc::A.T.astype f32 int8:262144x1 mem allt[op=A.T.astype f32 int8:262144x1 mem allt]",
+   "params": {
+    "op": "A.T.astype f32 int8:262144x1 mem allt"
+   },
+   "param": "A.T.astype f32 int8:262144x1 mem allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 735301632,
+    "numpy": true,
+    "digest": "ae5115149c195279",
+    "numpy_seconds": 0.00024579500000072586
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.837000000814442e-05,
+    "max": 7.457499998508865e-05,
+    "mean": 7.192666666924196e-05,
+    "stddev": 1.8513069692595376e-06,
+    "rounds": 9,
+    "median": 7.183000000168249e-05,
+    "iqr": 2.200000017182896e-06,
+    "q1": 7.121500000266679e-05,
+    "q3": 7.341500001984968e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 6.837000000814442e-05,
+    "hd15iqr": 7.457499998508865e-05,
+    "ops": 13903.049401671084,
+    "total": 0.0006473400000231777,
+    "iterations": 1,
+    "data": [
+     6.837000000814442e-05,
+     7.37900000103764e-05,
+     7.183000000168249e-05,
+     7.341500001984968e-05,
+     7.074000000102387e-05,
+     7.155499999953464e-05,
+     7.121500000266679e-05,
+     7.457499998508865e-05,
+     7.184999999481079e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_pc",
+   "name": "A.T.copy float64:65536x4 mem allt[op=A.T.copy float64:65536x4 mem allt]",
+   "fullname": "stream_family_map_turned_pc::stream_family_map_turned_pc::A.T.copy float64:65536x4 mem allt[op=A.T.copy float64:65536x4 mem allt]",
+   "params": {
+    "op": "A.T.copy float64:65536x4 mem allt"
+   },
+   "param": "A.T.copy float64:65536x4 mem allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 735301632,
+    "numpy": true,
+    "digest": "54e14c600d080155",
+    "numpy_seconds": 0.00044609999999920544
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00022189500000422414,
+    "max": 0.00024398499999733758,
+    "mean": 0.0002350955555584733,
+    "stddev": 7.489183632479513e-06,
+    "rounds": 9,
+    "median": 0.00023923999999624356,
+    "iqr": 1.1559999984456205e-05,
+    "q1": 0.00022831500000393136,
+    "q3": 0.00023987499998838756,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.00022189500000422414,
+    "hd15iqr": 0.00024398499999733758,
+    "ops": 4253.589556912226,
+    "total": 0.0021158600000262596,
+    "iterations": 1,
+    "data": [
+     0.00022831500000393136,
+     0.00023401000000831119,
+     0.00024104999999963184,
+     0.00024398499999733758,
+     0.00022786500001075182,
+     0.00023962500001744046,
+     0.00022189500000422414,
+     0.00023923999999624356,
+     0.00023987499998838756
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_pc",
+   "name": "A.T+1 float64:65536x4 mem allt[op=A.T+1 float64:65536x4 mem allt]",
+   "fullname": "stream_family_map_turned_pc::stream_family_map_turned_pc::A.T+1 float64:65536x4 mem allt[op=A.T+1 float64:65536x4 mem allt]",
+   "params": {
+    "op": "A.T+1 float64:65536x4 mem allt"
+   },
+   "param": "A.T+1 float64:65536x4 mem allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 735916032,
+    "numpy": true,
+    "digest": "4d2d7ed20ca89aa3",
+    "numpy_seconds": 0.00037934500001028936
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0003322200000184239,
+    "max": 0.00034058500000355707,
+    "mean": 0.0003358372222212185,
+    "stddev": 3.3172353943207333e-06,
+    "rounds": 9,
+    "median": 0.0003348999999843727,
+    "iqr": 6.759999996575083e-06,
+    "q1": 0.00033255499999995664,
+    "q3": 0.0003393149999965317,
+    "iqr_outliers": 0,
+    "stddev_outliers": 5,
+    "outliers": "5;0",
+    "ld15iqr": 0.0003322200000184239,
+    "hd15iqr": 0.00034058500000355707,
+    "ops": 2977.6330133569663,
+    "total": 0.0030225349999909667,
+    "iterations": 1,
+    "data": [
+     0.00033255499999995664,
+     0.0003322900000057416,
+     0.0003343800000038755,
+     0.00034058500000355707,
+     0.0003394299999854411,
+     0.0003393149999965317,
+     0.0003348999999843727,
+     0.0003322200000184239,
+     0.0003368599999930666
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_pc",
+   "name": "A.T.astype f32 float64:65536x4 mem allt[op=A.T.astype f32 float64:65536x4 mem allt]",
+   "fullname": "stream_family_map_turned_pc::stream_family_map_turned_pc::A.T.astype f32 float64:65536x4 mem allt[op=A.T.astype f32 float64:65536x4 mem allt]",
+   "params": {
+    "op": "A.T.astype f32 float64:65536x4 mem allt"
+   },
+   "param": "A.T.astype f32 float64:65536x4 mem allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 735965184,
+    "numpy": true,
+    "digest": "e4cc88e4eb7937b8",
+    "numpy_seconds": 0.0002533300000095551
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00019763999998758663,
+    "max": 0.00023583499998949264,
+    "mean": 0.00021465999999842705,
+    "stddev": 1.4800538627718096e-05,
+    "rounds": 9,
+    "median": 0.00020989499998904648,
+    "iqr": 2.598000000944014e-05,
+    "q1": 0.00020090499999696475,
+    "q3": 0.0002268850000064049,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.00019763999998758663,
+    "hd15iqr": 0.00023583499998949264,
+    "ops": 4658.529768039353,
+    "total": 0.0019319399999858434,
+    "iterations": 1,
+    "data": [
+     0.00023583499998949264,
+     0.00020090499999696475,
+     0.00020989499998904648,
+     0.00023483999998461514,
+     0.0002088000000185275,
+     0.0002268850000064049,
+     0.00020028500000535132,
+     0.00019763999998758663,
+     0.00021685500000785397
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_pc",
+   "name": "A.T.copy int8:65536x4 mem allt[op=A.T.copy int8:65536x4 mem allt]",
+   "fullname": "stream_family_map_turned_pc::stream_family_map_turned_pc::A.T.copy int8:65536x4 mem allt[op=A.T.copy int8:65536x4 mem allt]",
+   "params": {
+    "op": "A.T.copy int8:65536x4 mem allt"
+   },
+   "param": "A.T.copy int8:65536x4 mem allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 735965184,
+    "numpy": true,
+    "digest": "3167ec0fc41e807c",
+    "numpy_seconds": 8.413500002006913e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00010164999998778513,
+    "max": 0.00010697500001697336,
+    "mean": 0.00010374666666545333,
+    "stddev": 1.7762794753350032e-06,
+    "rounds": 9,
+    "median": 0.00010320999999748892,
+    "iqr": 1.4499999906547546e-06,
+    "q1": 0.00010262000000693661,
+    "q3": 0.00010406999999759136,
+    "iqr_outliers": 1,
+    "stddev_outliers": 3,
+    "outliers": "3;1",
+    "ld15iqr": 0.00010164999998778513,
+    "hd15iqr": 0.00010617000000365807,
+    "ops": 9638.863899354472,
+    "total": 0.00093371999998908,
+    "iterations": 1,
+    "data": [
+     0.00010697500001697336,
+     0.00010229499998786196,
+     0.00010617000000365807,
+     0.00010287000000062108,
+     0.00010262000000693661,
+     0.00010406999999759136,
+     0.00010385999999016349,
+     0.00010164999998778513,
+     0.00010320999999748892
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_pc",
+   "name": "A.T+1 int8:65536x4 mem allt[op=A.T+1 int8:65536x4 mem allt]",
+   "fullname": "stream_family_map_turned_pc::stream_family_map_turned_pc::A.T+1 int8:65536x4 mem allt[op=A.T+1 int8:65536x4 mem allt]",
+   "params": {
+    "op": "A.T+1 int8:65536x4 mem allt"
+   },
+   "param": "A.T+1 int8:65536x4 mem allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 735965184,
+    "numpy": true,
+    "digest": "8f86639263a6e6bc",
+    "numpy_seconds": 8.491999999478139e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00021670999999514606,
+    "max": 0.00025736000000051715,
+    "mean": 0.0002440561111067533,
+    "stddev": 1.4437919207329926e-05,
+    "rounds": 9,
+    "median": 0.0002523500000052081,
+    "iqr": 1.611000000139028e-05,
+    "q1": 0.00023824499999136606,
+    "q3": 0.00025435499999275634,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.00021670999999514606,
+    "hd15iqr": 0.00025736000000051715,
+    "ops": 4097.418398847579,
+    "total": 0.0021965049999607797,
+    "iterations": 1,
+    "data": [
+     0.00025736000000051715,
+     0.0002531249999947249,
+     0.00022812500001236912,
+     0.00025435499999275634,
+     0.0002390299999888157,
+     0.00021670999999514606,
+     0.00023824499999136606,
+     0.00025720499997987644,
+     0.0002523500000052081
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_pc",
+   "name": "A.T.astype f32 int8:65536x4 mem allt[op=A.T.astype f32 int8:65536x4 mem allt]",
+   "fullname": "stream_family_map_turned_pc::stream_family_map_turned_pc::A.T.astype f32 int8:65536x4 mem allt[op=A.T.astype f32 int8:65536x4 mem allt]",
+   "params": {
+    "op": "A.T.astype f32 int8:65536x4 mem allt"
+   },
+   "param": "A.T.astype f32 int8:65536x4 mem allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 735965184,
+    "numpy": true,
+    "digest": "c45f8173dc602ca7",
+    "numpy_seconds": 0.0002461100000118677
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00013335499997992883,
+    "max": 0.00016451999999844702,
+    "mean": 0.0001463161111082122,
+    "stddev": 1.1129108730449699e-05,
+    "rounds": 9,
+    "median": 0.0001425350000090475,
+    "iqr": 1.0859999997592246e-05,
+    "q1": 0.0001414699999941149,
+    "q3": 0.00015232999999170715,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 0.00013335499997992883,
+    "hd15iqr": 0.00016451999999844702,
+    "ops": 6834.5173503170945,
+    "total": 0.0013168449999739096,
+    "iterations": 1,
+    "data": [
+     0.00014244500000586412,
+     0.00013482500000918662,
+     0.00016451999999844702,
+     0.0001414699999941149,
+     0.0001425350000090475,
+     0.0001429499999858308,
+     0.00013335499997992883,
+     0.0001624149999997826,
+     0.00015232999999170715
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_pc",
+   "name": "A.T.copy float64:262144x1 file allt[op=A.T.copy float64:262144x1 file allt]",
+   "fullname": "stream_family_map_turned_pc::stream_family_map_turned_pc::A.T.copy float64:262144x1 file allt[op=A.T.copy float64:262144x1 file allt]",
+   "params": {
+    "op": "A.T.copy float64:262144x1 file allt"
+   },
+   "param": "A.T.copy float64:262144x1 file allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 721653760,
+    "numpy": true,
+    "digest": "8cc1454768c17f54",
+    "numpy_seconds": 0.00032289500002207204
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 7.61000000011336e-05,
+    "max": 8.321499999510706e-05,
+    "mean": 8.058999999826079e-05,
+    "stddev": 2.6591551723285585e-06,
+    "rounds": 9,
+    "median": 8.191499998702056e-05,
+    "iqr": 4.315000001042801e-06,
+    "q1": 7.79899999997724e-05,
+    "q3": 8.23050000008152e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 7.61000000011336e-05,
+    "hd15iqr": 8.321499999510706e-05,
+    "ops": 12408.48740565307,
+    "total": 0.0007253099999843471,
+    "iterations": 1,
+    "data": [
+     8.260499998868909e-05,
+     8.177500001238514e-05,
+     8.191499998702056e-05,
+     8.204999999179563e-05,
+     7.79899999997724e-05,
+     8.23050000008152e-05,
+     8.321499999510706e-05,
+     7.73550000076284e-05,
+     7.61000000011336e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_pc",
+   "name": "A.T+1 float64:262144x1 file allt[op=A.T+1 float64:262144x1 file allt]",
+   "fullname": "stream_family_map_turned_pc::stream_family_map_turned_pc::A.T+1 float64:262144x1 file allt[op=A.T+1 float64:262144x1 file allt]",
+   "params": {
+    "op": "A.T+1 float64:262144x1 file allt"
+   },
+   "param": "A.T+1 float64:262144x1 file allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 732241920,
+    "numpy": true,
+    "digest": "fdc87c8b143d3d8f",
+    "numpy_seconds": 0.0003762649999998757
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00017328500000530768,
+    "max": 0.00017898499997954788,
+    "mean": 0.00017554611110881524,
+    "stddev": 2.118520675886218e-06,
+    "rounds": 9,
+    "median": 0.0001747350000186998,
+    "iqr": 2.8449999945223572e-06,
+    "q1": 0.00017405500000222673,
+    "q3": 0.0001768999999967491,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 0.00017328500000530768,
+    "hd15iqr": 0.00017898499997954788,
+    "ops": 5696.508989482159,
+    "total": 0.0015799149999793372,
+    "iterations": 1,
+    "data": [
+     0.0001768999999967491,
+     0.0001760249999961161,
+     0.00017328500000530768,
+     0.00017405500000222673,
+     0.00017830500000854955,
+     0.00017336499997782083,
+     0.0001747350000186998,
+     0.00017898499997954788,
+     0.00017425999999431951
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_pc",
+   "name": "A.T.astype f32 float64:262144x1 file allt[op=A.T.astype f32 float64:262144x1 file allt]",
+   "fullname": "stream_family_map_turned_pc::stream_family_map_turned_pc::A.T.astype f32 float64:262144x1 file allt[op=A.T.astype f32 float64:262144x1 file allt]",
+   "params": {
+    "op": "A.T.astype f32 float64:262144x1 file allt"
+   },
+   "param": "A.T.astype f32 float64:262144x1 file allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 734330880,
+    "numpy": true,
+    "digest": "1f13761e1f5f0813",
+    "numpy_seconds": 0.00025277499998992424
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 9.426500000699888e-05,
+    "max": 0.00010437500000080036,
+    "mean": 9.856388888793946e-05,
+    "stddev": 2.8902722387605034e-06,
+    "rounds": 9,
+    "median": 9.87899999927322e-05,
+    "iqr": 2.0750000203406725e-06,
+    "q1": 9.751999998570682e-05,
+    "q3": 9.959500000604749e-05,
+    "iqr_outliers": 2,
+    "stddev_outliers": 3,
+    "outliers": "3;2",
+    "ld15iqr": 9.56099999939397e-05,
+    "hd15iqr": 0.0001001849999965998,
+    "ops": 10145.70357645824,
+    "total": 0.0008870749999914552,
+    "iterations": 1,
+    "data": [
+     9.87899999927322e-05,
+     9.959500000604749e-05,
+     9.905500000968459e-05,
+     9.56099999939397e-05,
+     0.00010437500000080036,
+     9.751999998570682e-05,
+     9.767999999894527e-05,
+     9.426500000699888e-05,
+     0.0001001849999965998
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_pc",
+   "name": "A.T.copy int8:262144x1 file allt[op=A.T.copy int8:262144x1 file allt]",
+   "fullname": "stream_family_map_turned_pc::stream_family_map_turned_pc::A.T.copy int8:262144x1 file allt[op=A.T.copy int8:262144x1 file allt]",
+   "params": {
+    "op": "A.T.copy int8:262144x1 file allt"
+   },
+   "param": "A.T.copy int8:262144x1 file allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 734330880,
+    "numpy": true,
+    "digest": "18046545d6d6a8c5",
+    "numpy_seconds": 8.100000013655517e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.7350000007354538e-05,
+    "max": 1.9069999984822063e-05,
+    "mean": 1.8496666658999553e-05,
+    "stddev": 5.169924995383879e-07,
+    "rounds": 9,
+    "median": 1.8659999977899133e-05,
+    "iqr": 2.1000000742787893e-07,
+    "q1": 1.8454999985806352e-05,
+    "q3": 1.866499999323423e-05,
+    "iqr_outliers": 3,
+    "stddev_outliers": 2,
+    "outliers": "2;3",
+    "ld15iqr": 1.8454999985806352e-05,
+    "hd15iqr": 1.8939999995382097e-05,
+    "ops": 54063.795300838705,
+    "total": 0.00016646999993099598,
+    "iterations": 1,
+    "data": [
+     1.8454999985806352e-05,
+     1.8049999994218524e-05,
+     1.8619999991642544e-05,
+     1.8939999995382097e-05,
+     1.8659999977899133e-05,
+     1.9069999984822063e-05,
+     1.8660000000636502e-05,
+     1.7350000007354538e-05,
+     1.866499999323423e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_pc",
+   "name": "A.T+1 int8:262144x1 file allt[op=A.T+1 int8:262144x1 file allt]",
+   "fullname": "stream_family_map_turned_pc::stream_family_map_turned_pc::A.T+1 int8:262144x1 file allt[op=A.T+1 int8:262144x1 file allt]",
+   "params": {
+    "op": "A.T+1 int8:262144x1 file allt"
+   },
+   "param": "A.T+1 int8:262144x1 file allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 734330880,
+    "numpy": true,
+    "digest": "4a0a39733723f913",
+    "numpy_seconds": 8.65350000140097e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0001241550000031566,
+    "max": 0.00014069999999719585,
+    "mean": 0.0001303966666632227,
+    "stddev": 4.861659310208129e-06,
+    "rounds": 9,
+    "median": 0.00013055499998699817,
+    "iqr": 4.805000003216264e-06,
+    "q1": 0.0001269099999944956,
+    "q3": 0.00013171499999771187,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.0001241550000031566,
+    "hd15iqr": 0.0001330450000068595,
+    "ops": 7668.907692116963,
+    "total": 0.0011735699999690043,
+    "iterations": 1,
+    "data": [
+     0.00014069999999719585,
+     0.0001330450000068595,
+     0.00013156999998500395,
+     0.0001289450000058423,
+     0.00013171499999771187,
+     0.0001269099999944956,
+     0.00012597499999174034,
+     0.00013055499998699817,
+     0.0001241550000031566
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_pc",
+   "name": "A.T.astype f32 int8:262144x1 file allt[op=A.T.astype f32 int8:262144x1 file allt]",
+   "fullname": "stream_family_map_turned_pc::stream_family_map_turned_pc::A.T.astype f32 int8:262144x1 file allt[op=A.T.astype f32 int8:262144x1 file allt]",
+   "params": {
+    "op": "A.T.astype f32 int8:262144x1 file allt"
+   },
+   "param": "A.T.astype f32 int8:262144x1 file allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 734330880,
+    "numpy": true,
+    "digest": "ae5115149c195279",
+    "numpy_seconds": 0.0002589550000038798
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 7.006999999248364e-05,
+    "max": 7.354499998655229e-05,
+    "mean": 7.163666666403717e-05,
+    "stddev": 1.2726031391230838e-06,
+    "rounds": 9,
+    "median": 7.109000000582455e-05,
+    "iqr": 2.170000016121776e-06,
+    "q1": 7.05100000004677e-05,
+    "q3": 7.268000001658947e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 7.006999999248364e-05,
+    "hd15iqr": 7.354499998655229e-05,
+    "ops": 13959.331813829594,
+    "total": 0.0006447299999763345,
+    "iterations": 1,
+    "data": [
+     7.259999999860156e-05,
+     7.038999999622319e-05,
+     7.109000000582455e-05,
+     7.103999998889777e-05,
+     7.354499998655229e-05,
+     7.006999999248364e-05,
+     7.280499999069434e-05,
+     7.05100000004677e-05,
+     7.268000001658947e-05
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_pc",
+   "name": "A.T.copy float64:65536x4 file allt[op=A.T.copy float64:65536x4 file allt]",
+   "fullname": "stream_family_map_turned_pc::stream_family_map_turned_pc::A.T.copy float64:65536x4 file allt[op=A.T.copy float64:65536x4 file allt]",
+   "params": {
+    "op": "A.T.copy float64:65536x4 file allt"
+   },
+   "param": "A.T.copy float64:65536x4 file allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 734330880,
+    "numpy": true,
+    "digest": "54e14c600d080155",
+    "numpy_seconds": 0.00045225999999729536
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0002239349999854312,
+    "max": 0.00025703999999677763,
+    "mean": 0.00024254111110622034,
+    "stddev": 9.938716841346634e-06,
+    "rounds": 9,
+    "median": 0.00024166999999124527,
+    "iqr": 5.144999977346726e-06,
+    "q1": 0.00023960000000897708,
+    "q3": 0.0002447449999863238,
+    "iqr_outliers": 3,
+    "stddev_outliers": 3,
+    "outliers": "3;3",
+    "ld15iqr": 0.00023569999998471758,
+    "hd15iqr": 0.0002447449999863238,
+    "ops": 4123.012364539108,
+    "total": 0.002182869999955983,
+    "iterations": 1,
+    "data": [
+     0.0002409199999874545,
+     0.00023960000000897708,
+     0.0002447449999863238,
+     0.0002555300000040006,
+     0.00023569999998471758,
+     0.0002437300000110554,
+     0.00025703999999677763,
+     0.0002239349999854312,
+     0.00024166999999124527
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_pc",
+   "name": "A.T+1 float64:65536x4 file allt[op=A.T+1 float64:65536x4 file allt]",
+   "fullname": "stream_family_map_turned_pc::stream_family_map_turned_pc::A.T+1 float64:65536x4 file allt[op=A.T+1 float64:65536x4 file allt]",
+   "params": {
+    "op": "A.T+1 float64:65536x4 file allt"
+   },
+   "param": "A.T+1 float64:65536x4 file allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 734580736,
+    "numpy": true,
+    "digest": "4d2d7ed20ca89aa3",
+    "numpy_seconds": 0.0003766299999824696
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0003287250000084896,
+    "max": 0.00034468500000457426,
+    "mean": 0.0003374194444480357,
+    "stddev": 4.406542325018191e-06,
+    "rounds": 9,
+    "median": 0.0003373349999947095,
+    "iqr": 3.679999986161398e-06,
+    "q1": 0.00033553000000665636,
+    "q3": 0.00033920999999281776,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.0003347150000081456,
+    "hd15iqr": 0.00034468500000457426,
+    "ops": 2963.6703410375185,
+    "total": 0.003036775000032321,
+    "iterations": 1,
+    "data": [
+     0.0003347150000081456,
+     0.0003373349999947095,
+     0.0003287250000084896,
+     0.00033553000000665636,
+     0.00034468500000457426,
+     0.0003369300000031217,
+     0.0003405550000024959,
+     0.0003390900000113106,
+     0.00033920999999281776
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_pc",
+   "name": "A.T.astype f32 float64:65536x4 file allt[op=A.T.astype f32 float64:65536x4 file allt]",
+   "fullname": "stream_family_map_turned_pc::stream_family_map_turned_pc::A.T.astype f32 float64:65536x4 file allt[op=A.T.astype f32 float64:65536x4 file allt]",
+   "params": {
+    "op": "A.T.astype f32 float64:65536x4 file allt"
+   },
+   "param": "A.T.astype f32 float64:65536x4 file allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 734597120,
+    "numpy": true,
+    "digest": "e4cc88e4eb7937b8",
+    "numpy_seconds": 0.00025307000000793776
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00019486500000311934,
+    "max": 0.0002348149999988891,
+    "mean": 0.000212289444440709,
+    "stddev": 1.4829595289875209e-05,
+    "rounds": 9,
+    "median": 0.00020819000001210953,
+    "iqr": 1.830999999583583e-05,
+    "q1": 0.00020122999999330204,
+    "q3": 0.00021953999998913787,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.00019486500000311934,
+    "hd15iqr": 0.0002348149999988891,
+    "ops": 4710.549799753671,
+    "total": 0.001910604999966381,
+    "iterations": 1,
+    "data": [
+     0.0002331599999934042,
+     0.00021792999998524465,
+     0.00019486500000311934,
+     0.00020819000001210953,
+     0.00020122999999330204,
+     0.00021953999998913787,
+     0.000202474999991864,
+     0.00019839999999931023,
+     0.0002348149999988891
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_pc",
+   "name": "A.T.copy int8:65536x4 file allt[op=A.T.copy int8:65536x4 file allt]",
+   "fullname": "stream_family_map_turned_pc::stream_family_map_turned_pc::A.T.copy int8:65536x4 file allt[op=A.T.copy int8:65536x4 file allt]",
+   "params": {
+    "op": "A.T.copy int8:65536x4 file allt"
+   },
+   "param": "A.T.copy int8:65536x4 file allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 734597120,
+    "numpy": true,
+    "digest": "3167ec0fc41e807c",
+    "numpy_seconds": 8.674499999870023e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0001017250000131753,
+    "max": 0.0001087750000124288,
+    "mean": 0.00010426777778068046,
+    "stddev": 2.2934541520720913e-06,
+    "rounds": 9,
+    "median": 0.00010416999998597021,
+    "iqr": 1.8750000208456077e-06,
+    "q1": 0.00010285999999268825,
+    "q3": 0.00010473500001353386,
+    "iqr_outliers": 1,
+    "stddev_outliers": 4,
+    "outliers": "4;1",
+    "ld15iqr": 0.0001017250000131753,
+    "hd15iqr": 0.00010671000000002095,
+    "ops": 9590.69063602205,
+    "total": 0.0009384100000261242,
+    "iterations": 1,
+    "data": [
+     0.00010192500001267035,
+     0.00010300999999799388,
+     0.00010449999999764258,
+     0.0001017250000131753,
+     0.00010671000000002095,
+     0.00010473500001353386,
+     0.0001087750000124288,
+     0.00010416999998597021,
+     0.00010285999999268825
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_pc",
+   "name": "A.T+1 int8:65536x4 file allt[op=A.T+1 int8:65536x4 file allt]",
+   "fullname": "stream_family_map_turned_pc::stream_family_map_turned_pc::A.T+1 int8:65536x4 file allt[op=A.T+1 int8:65536x4 file allt]",
+   "params": {
+    "op": "A.T+1 int8:65536x4 file allt"
+   },
+   "param": "A.T+1 int8:65536x4 file allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 734597120,
+    "numpy": true,
+    "digest": "8f86639263a6e6bc",
+    "numpy_seconds": 8.52800000075149e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.000219504999995479,
+    "max": 0.0002681749999965177,
+    "mean": 0.0002485705555525581,
+    "stddev": 1.2840786931236952e-05,
+    "rounds": 9,
+    "median": 0.0002503100000012637,
+    "iqr": 7.314999993468529e-06,
+    "q1": 0.00024666500000876114,
+    "q3": 0.00025398000000222967,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.00024501499999587397,
+    "hd15iqr": 0.00025400499998795567,
+    "ops": 4023.0026351152383,
+    "total": 0.002237134999973023,
+    "iterations": 1,
+    "data": [
+     0.0002681749999965177,
+     0.00025398000000222967,
+     0.0002518749999808279,
+     0.00025400499998795567,
+     0.00024501499999587397,
+     0.00024760500000411414,
+     0.000219504999995479,
+     0.0002503100000012637,
+     0.00024666500000876114
+    ]
+   }
+  },
+  {
+   "group": "stream_family_map_turned_pc",
+   "name": "A.T.astype f32 int8:65536x4 file allt[op=A.T.astype f32 int8:65536x4 file allt]",
+   "fullname": "stream_family_map_turned_pc::stream_family_map_turned_pc::A.T.astype f32 int8:65536x4 file allt[op=A.T.astype f32 int8:65536x4 file allt]",
+   "params": {
+    "op": "A.T.astype f32 int8:65536x4 file allt"
+   },
+   "param": "A.T.astype f32 int8:65536x4 file allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 734597120,
+    "numpy": true,
+    "digest": "c45f8173dc602ca7",
+    "numpy_seconds": 0.0002543500000001586
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00013278000001264444,
+    "max": 0.00018384999998488638,
+    "mean": 0.00014566222222230053,
+    "stddev": 1.691307465816334e-05,
+    "rounds": 9,
+    "median": 0.0001381849999916085,
+    "iqr": 1.1210000002392912e-05,
+    "q1": 0.0001355950000061057,
+    "q3": 0.00014680500000849861,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.00013278000001264444,
+    "hd15iqr": 0.00016194000002087706,
+    "ops": 6865.198022819279,
+    "total": 0.0013109600000007049,
+    "iterations": 1,
+    "data": [
+     0.0001355950000061057,
+     0.0001360649999924135,
+     0.00016194000002087706,
+     0.00013418999999430524,
+     0.0001381849999916085,
+     0.00018384999998488638,
+     0.00014680500000849861,
+     0.00013278000001264444,
+     0.00014154999998936547
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-31T11:44:18.715378+00:00",
+ "version": "5.1.0",
+ "suite": "stream_family_map_turned_pc",
+ "argv": [
+  "d31"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "pr1119-683f2910, MSVC 19.51",
+  "pycauset": "C:\\scratch\\pr1119_683f2910",
+  "script": "p15_op.py turn, symexp, narrow",
+  "sample": "median of one process",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.243
+}

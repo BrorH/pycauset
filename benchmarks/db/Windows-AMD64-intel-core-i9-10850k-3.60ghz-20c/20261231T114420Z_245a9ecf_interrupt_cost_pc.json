@@ -1,0 +1,2339 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "245a9ecf61d35e0acf70b9e03558a6491b01b321",
+  "time": "2026-12-31T11:30:40Z",
+  "author_time": "2026-12-31T12:30:40+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-j3vg45",
+  "subject": "CI: the read gate and the test suites on more machines (#1161)"
+ },
+ "benchmarks": [
+  {
+   "group": "interrupt_cost_pc",
+   "name": "A+1:1024 1t[op=A+1:1024 1t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::A+1:1024 1t[op=A+1:1024 1t]",
+   "params": {
+    "op": "A+1:1024 1t"
+   },
+   "param": "A+1:1024 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 772886528,
+    "numpy": true,
+    "digest": "98b75d6dbd99ed6e",
+    "numpy_seconds": 0.0013745999999628111
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00045402999994621497,
+    "max": 0.0004927700000735058,
+    "mean": 0.000467203333331175,
+    "stddev": 1.3030463367551803e-05,
+    "rounds": 9,
+    "median": 0.000460430000021006,
+    "iqr": 1.702999998087762e-05,
+    "q1": 0.0004579299999932118,
+    "q3": 0.00047495999997408943,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.00045402999994621497,
+    "hd15iqr": 0.0004927700000735058,
+    "ops": 2140.3956878260424,
+    "total": 0.004204829999980575,
+    "iterations": 1,
+    "data": [
+     0.0004579299999932118,
+     0.00045402999994621497,
+     0.00047495999997408943,
+     0.0004927700000735058,
+     0.0004710700000032375,
+     0.000460430000021006,
+     0.00045590999998239566,
+     0.0004590900000039255,
+     0.00047863999998298823
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "A+A.T:1024 1t[op=A+A.T:1024 1t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::A+A.T:1024 1t[op=A+A.T:1024 1t]",
+   "params": {
+    "op": "A+A.T:1024 1t"
+   },
+   "param": "A+A.T:1024 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 814993408,
+    "numpy": true,
+    "digest": "6ef1c9f76f9f5b3f",
+    "numpy_seconds": 0.002746870000009949
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0012322699999458564,
+    "max": 0.0013008300000365125,
+    "mean": 0.0012708166666723425,
+    "stddev": 2.6012531607556235e-05,
+    "rounds": 9,
+    "median": 0.0012815499999305757,
+    "iqr": 4.7749999976076695e-05,
+    "q1": 0.0012433200000486976,
+    "q3": 0.0012910700000247743,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 0.0012322699999458564,
+    "hd15iqr": 0.0013008300000365125,
+    "ops": 786.8955658399719,
+    "total": 0.011437350000051083,
+    "iterations": 1,
+    "data": [
+     0.0012433200000486976,
+     0.0012322699999458564,
+     0.0013008300000365125,
+     0.001242739999997866,
+     0.001288520000071003,
+     0.0012947199999871373,
+     0.00126233000000866,
+     0.0012815499999305757,
+     0.0012910700000247743
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "A.T.copy:1024 1t[op=A.T.copy:1024 1t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::A.T.copy:1024 1t[op=A.T.copy:1024 1t]",
+   "params": {
+    "op": "A.T.copy:1024 1t"
+   },
+   "param": "A.T.copy:1024 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 814993408,
+    "numpy": true,
+    "digest": "4f0ef8d0c092ea72",
+    "numpy_seconds": 0.002499919999991107
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0009062799999810522,
+    "max": 0.0009585300000253483,
+    "mean": 0.000933148888877137,
+    "stddev": 1.5668136805302157e-05,
+    "rounds": 9,
+    "median": 0.0009364800000184915,
+    "iqr": 2.1409999953903112e-05,
+    "q1": 0.0009204500000123516,
+    "q3": 0.0009418599999662547,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0009062799999810522,
+    "hd15iqr": 0.0009585300000253483,
+    "ops": 1071.6403479870241,
+    "total": 0.008398339999894233,
+    "iterations": 1,
+    "data": [
+     0.0009196500000143715,
+     0.0009364800000184915,
+     0.0009418599999662547,
+     0.0009585300000253483,
+     0.00093114000001151,
+     0.0009062799999810522,
+     0.0009439099999326572,
+     0.0009204500000123516,
+     0.0009400399999321962
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "exp A:1024 1t[op=exp A:1024 1t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::exp A:1024 1t[op=exp A:1024 1t]",
+   "params": {
+    "op": "exp A:1024 1t"
+   },
+   "param": "exp A:1024 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 817348608,
+    "numpy": true,
+    "digest": "3e13cea99c589160",
+    "numpy_seconds": 0.0049178300000676245
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.004018089999954099,
+    "max": 0.004164980000041396,
+    "mean": 0.004065580000001824,
+    "stddev": 5.474595694477667e-05,
+    "rounds": 9,
+    "median": 0.004027370000039809,
+    "iqr": 8.293000000776304e-05,
+    "q1": 0.004022619999977906,
+    "q3": 0.004105549999985669,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.004018089999954099,
+    "hd15iqr": 0.004164980000041396,
+    "ops": 245.9673650498948,
+    "total": 0.03659022000001642,
+    "iterations": 1,
+    "data": [
+     0.004022619999977906,
+     0.004024739999931626,
+     0.004105549999985669,
+     0.004027370000039809,
+     0.004164980000041396,
+     0.004022320000058244,
+     0.004018089999954099,
+     0.004121060000034049,
+     0.004083489999993617
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "sum A ax0:1024 1t[op=sum A ax0:1024 1t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::sum A ax0:1024 1t[op=sum A ax0:1024 1t]",
+   "params": {
+    "op": "sum A ax0:1024 1t"
+   },
+   "param": "sum A ax0:1024 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 817369088,
+    "numpy": true,
+    "digest": "bb899c0ec839cbad",
+    "numpy_seconds": 0.00018732999997155274
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00026766000000861824,
+    "max": 0.00028773999993063625,
+    "mean": 0.00027998666666664775,
+    "stddev": 7.336272879458229e-06,
+    "rounds": 9,
+    "median": 0.0002831700000569981,
+    "iqr": 1.2249999963387414e-05,
+    "q1": 0.0002731300000050396,
+    "q3": 0.000285379999968427,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.00026766000000861824,
+    "hd15iqr": 0.00028773999993063625,
+    "ops": 3571.5986475548866,
+    "total": 0.00251987999999983,
+    "iterations": 1,
+    "data": [
+     0.00026766000000861824,
+     0.0002871200000299723,
+     0.0002731300000050396,
+     0.0002831700000569981,
+     0.0002852099999472557,
+     0.00027312000001984417,
+     0.000285379999968427,
+     0.00027735000003303867,
+     0.00028773999993063625
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "sum A ax1:1024 1t[op=sum A ax1:1024 1t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::sum A ax1:1024 1t[op=sum A ax1:1024 1t]",
+   "params": {
+    "op": "sum A ax1:1024 1t"
+   },
+   "param": "sum A ax1:1024 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 817369088,
+    "numpy": true,
+    "digest": "42b29fa1bb12fd28",
+    "numpy_seconds": 0.0002884300000005169
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0003267500000220025,
+    "max": 0.0003976599999987229,
+    "mean": 0.0003429688888799218,
+    "stddev": 2.224545821111672e-05,
+    "rounds": 9,
+    "median": 0.00033717999995133143,
+    "iqr": 1.2929999957123084e-05,
+    "q1": 0.0003280200000517652,
+    "q3": 0.0003409500000088883,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0003267500000220025,
+    "hd15iqr": 0.0003544399999555026,
+    "ops": 2915.7163591888184,
+    "total": 0.003086719999919296,
+    "iterations": 1,
+    "data": [
+     0.0003280200000517652,
+     0.0003386800000043877,
+     0.0003267500000220025,
+     0.00033717999995133143,
+     0.0003354899999976624,
+     0.00032754999992903324,
+     0.0003409500000088883,
+     0.0003976599999987229,
+     0.0003544399999555026
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "var A ax0:1024 1t[op=var A ax0:1024 1t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::var A ax0:1024 1t[op=var A ax0:1024 1t]",
+   "params": {
+    "op": "var A ax0:1024 1t"
+   },
+   "param": "var A ax0:1024 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 817369088,
+    "numpy": true,
+    "digest": "c704804369a3120c",
+    "numpy_seconds": 0.002544910000051459
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.001239050000003772,
+    "max": 0.001274950000060926,
+    "mean": 0.0012569022222224803,
+    "stddev": 1.1071923715398026e-05,
+    "rounds": 9,
+    "median": 0.001258120000056806,
+    "iqr": 1.3630000012199162e-05,
+    "q1": 0.0012513499999840861,
+    "q3": 0.0012649799999962853,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.001239050000003772,
+    "hd15iqr": 0.001274950000060926,
+    "ops": 795.6068358537703,
+    "total": 0.011312120000002323,
+    "iterations": 1,
+    "data": [
+     0.001259939999999915,
+     0.001253279999946244,
+     0.0012449599999854398,
+     0.001258120000056806,
+     0.0012513499999840861,
+     0.001239050000003772,
+     0.0012654899999688495,
+     0.0012649799999962853,
+     0.001274950000060926
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "cumsum A ax0:1024 1t[op=cumsum A ax0:1024 1t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::cumsum A ax0:1024 1t[op=cumsum A ax0:1024 1t]",
+   "params": {
+    "op": "cumsum A ax0:1024 1t"
+   },
+   "param": "cumsum A ax0:1024 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 817369088,
+    "numpy": true,
+    "digest": "f110a70508ed0145",
+    "numpy_seconds": 0.012418669999988197
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0006914599999618076,
+    "max": 0.0009382400000504277,
+    "mean": 0.0007397133333648122,
+    "stddev": 7.543246517129308e-05,
+    "rounds": 9,
+    "median": 0.0007193600000391598,
+    "iqr": 1.4050000027054899e-05,
+    "q1": 0.0007129100000383915,
+    "q3": 0.0007269600000654464,
+    "iqr_outliers": 2,
+    "stddev_outliers": 1,
+    "outliers": "1;2",
+    "ld15iqr": 0.0007019300000138173,
+    "hd15iqr": 0.0007313800000702031,
+    "ops": 1351.8750506377846,
+    "total": 0.00665742000028331,
+    "iterations": 1,
+    "data": [
+     0.0006914599999618076,
+     0.0007129100000383915,
+     0.0007193600000391598,
+     0.0007269600000654464,
+     0.0007313800000702031,
+     0.0007019300000138173,
+     0.0007195900000624533,
+     0.0007155899999816029,
+     0.0009382400000504277
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "A@A:1024 1t[op=A@A:1024 1t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::A@A:1024 1t[op=A@A:1024 1t]",
+   "params": {
+    "op": "A@A:1024 1t"
+   },
+   "param": "A@A:1024 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 817704960,
+    "numpy": true,
+    "digest": "2d6360a91511b190",
+    "numpy_seconds": 0.006331680000039341
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.032968149999942395,
+    "max": 0.03325819000001502,
+    "mean": 0.033084016666644955,
+    "stddev": 0.00010257340154154678,
+    "rounds": 9,
+    "median": 0.03304991999993945,
+    "iqr": 0.0001240900000993861,
+    "q1": 0.033008029999928114,
+    "q3": 0.0331321200000275,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.032968149999942395,
+    "hd15iqr": 0.03325819000001502,
+    "ops": 30.226075934975334,
+    "total": 0.2977561499998046,
+    "iterations": 1,
+    "data": [
+     0.03304991999993945,
+     0.03325819000001502,
+     0.032968149999942395,
+     0.0331321200000275,
+     0.03303562000000966,
+     0.03309847999998965,
+     0.033220929999970394,
+     0.032984709999982445,
+     0.033008029999928114
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "sum C ax0:1024 1t[op=sum C ax0:1024 1t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::sum C ax0:1024 1t[op=sum C ax0:1024 1t]",
+   "params": {
+    "op": "sum C ax0:1024 1t"
+   },
+   "param": "sum C ax0:1024 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 851582976,
+    "numpy": true,
+    "digest": "b53f10bdb3bee5c9",
+    "numpy_seconds": 0.0008889800000360992
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00010042000003522844,
+    "max": 0.0001044499999807158,
+    "mean": 0.00010235777777375512,
+    "stddev": 1.1644717423798416e-06,
+    "rounds": 9,
+    "median": 0.00010205999997197069,
+    "iqr": 9.20000002224686e-07,
+    "q1": 0.00010185999999521301,
+    "q3": 0.0001027799999974377,
+    "iqr_outliers": 2,
+    "stddev_outliers": 3,
+    "outliers": "3;2",
+    "ld15iqr": 0.00010168999997404172,
+    "hd15iqr": 0.00010361000004195375,
+    "ops": 9769.653286244002,
+    "total": 0.000921219999963796,
+    "iterations": 1,
+    "data": [
+     0.00010192999998253072,
+     0.00010361000004195375,
+     0.00010168999997404172,
+     0.0001027799999974377,
+     0.0001044499999807158,
+     0.00010205999997197069,
+     0.0001024199999847042,
+     0.00010185999999521301,
+     0.00010042000003522844
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "sum C ax1:1024 1t[op=sum C ax1:1024 1t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::sum C ax1:1024 1t[op=sum C ax1:1024 1t]",
+   "params": {
+    "op": "sum C ax1:1024 1t"
+   },
+   "param": "sum C ax1:1024 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 851582976,
+    "numpy": true,
+    "digest": "3e1bd03ecb9b0a57",
+    "numpy_seconds": 0.0006079400000089663
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.602999997587176e-05,
+    "max": 4.788999995071208e-05,
+    "mean": 4.6667777779576786e-05,
+    "stddev": 5.749082005347741e-07,
+    "rounds": 9,
+    "median": 4.659000005631242e-05,
+    "iqr": 6.600000233447672e-07,
+    "q1": 4.6269999984360766e-05,
+    "q3": 4.693000000770553e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 4.602999997587176e-05,
+    "hd15iqr": 4.788999995071208e-05,
+    "ops": 21428.061235811187,
+    "total": 0.00042001000001619105,
+    "iterations": 1,
+    "data": [
+     4.788999995071208e-05,
+     4.684000004999689e-05,
+     4.602999997587176e-05,
+     4.699000000982778e-05,
+     4.6199999997043054e-05,
+     4.6269999984360766e-05,
+     4.693000000770553e-05,
+     4.6269999984360766e-05,
+     4.659000005631242e-05
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "C@C:1024 1t[op=C@C:1024 1t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::C@C:1024 1t[op=C@C:1024 1t]",
+   "params": {
+    "op": "C@C:1024 1t"
+   },
+   "param": "C@C:1024 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 851582976,
+    "digest": "cc70e99dd64bb7e5"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.011041049999948881,
+    "max": 0.011121789999924659,
+    "mean": 0.011071595555535572,
+    "stddev": 2.936386430597818e-05,
+    "rounds": 9,
+    "median": 0.011063849999936792,
+    "iqr": 3.315999992992147e-05,
+    "q1": 0.011051250000036816,
+    "q3": 0.011084409999966738,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 0.011041049999948881,
+    "hd15iqr": 0.011121789999924659,
+    "ops": 90.32121838121338,
+    "total": 0.09964435999982016,
+    "iterations": 1,
+    "data": [
+     0.011051250000036816,
+     0.011053369999990537,
+     0.011084409999966738,
+     0.011121789999924659,
+     0.01107547000001432,
+     0.011041870000008202,
+     0.011063849999936792,
+     0.011041049999948881,
+     0.011111299999993208
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "var tri ax0:1024 1t[op=var tri ax0:1024 1t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::var tri ax0:1024 1t[op=var tri ax0:1024 1t]",
+   "params": {
+    "op": "var tri ax0:1024 1t"
+   },
+   "param": "var tri ax0:1024 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 851582976,
+    "numpy": true,
+    "digest": "10c59020e010495e",
+    "numpy_seconds": 0.0025194499999997787
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0017119100000854814,
+    "max": 0.00178992000001017,
+    "mean": 0.0017416622222400392,
+    "stddev": 2.5651527111217104e-05,
+    "rounds": 9,
+    "median": 0.0017331900000499445,
+    "iqr": 3.6449999970500314e-05,
+    "q1": 0.0017228400000021793,
+    "q3": 0.0017592899999726796,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0017119100000854814,
+    "hd15iqr": 0.00178992000001017,
+    "ops": 574.1641445916246,
+    "total": 0.015674960000160353,
+    "iterations": 1,
+    "data": [
+     0.0017331900000499445,
+     0.0017592899999726796,
+     0.0017228400000021793,
+     0.00178992000001017,
+     0.0017171500000586093,
+     0.0017119100000854814,
+     0.0017600799999854643,
+     0.0017538799999783806,
+     0.0017267000000174449
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "solve tri:1024 1t[op=solve tri:1024 1t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::solve tri:1024 1t[op=solve tri:1024 1t]",
+   "params": {
+    "op": "solve tri:1024 1t"
+   },
+   "param": "solve tri:1024 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 851582976,
+    "digest": "faf97418ca88842f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03048533999999563,
+    "max": 0.03145119999999224,
+    "mean": 0.031186648888878052,
+    "stddev": 0.00034010793997825216,
+    "rounds": 9,
+    "median": 0.031308119999994236,
+    "iqr": 0.00010064999996757529,
+    "q1": 0.03127942000000985,
+    "q3": 0.031380069999977424,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.03127942000000985,
+    "hd15iqr": 0.03145119999999224,
+    "ops": 32.06500331481993,
+    "total": 0.2806798399999025,
+    "iterations": 1,
+    "data": [
+     0.03127942000000985,
+     0.031302940000023226,
+     0.0307207699999708,
+     0.03145119999999224,
+     0.031308119999994236,
+     0.0313597800000025,
+     0.031380069999977424,
+     0.03139219999993657,
+     0.03048533999999563
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "A+1:1024 6t[op=A+1:1024 6t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::A+1:1024 6t[op=A+1:1024 6t]",
+   "params": {
+    "op": "A+1:1024 6t"
+   },
+   "param": "A+1:1024 6t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 773255168,
+    "numpy": true,
+    "digest": "98b75d6dbd99ed6e",
+    "numpy_seconds": 0.0014238500000828935
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0002362600000196835,
+    "max": 0.00030898000004526694,
+    "mean": 0.0002556611111281705,
+    "stddev": 2.536375240827011e-05,
+    "rounds": 9,
+    "median": 0.0002438599999550206,
+    "iqr": 1.6869999944901787e-05,
+    "q1": 0.000237710000055813,
+    "q3": 0.0002545800000007148,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.0002362600000196835,
+    "hd15iqr": 0.0002545800000007148,
+    "ops": 3911.427888219849,
+    "total": 0.0023009500001535343,
+    "iterations": 1,
+    "data": [
+     0.0002545800000007148,
+     0.00023646000008739065,
+     0.000237710000055813,
+     0.0002362600000196835,
+     0.0002536099999815633,
+     0.0002438599999550206,
+     0.00030898000004526694,
+     0.0002862700000150653,
+     0.00024321999999301624
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "A+A.T:1024 6t[op=A+A.T:1024 6t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::A+A.T:1024 6t[op=A+A.T:1024 6t]",
+   "params": {
+    "op": "A+A.T:1024 6t"
+   },
+   "param": "A+A.T:1024 6t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 815341568,
+    "numpy": true,
+    "digest": "6ef1c9f76f9f5b3f",
+    "numpy_seconds": 0.0027602000000115368
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0012544299999717623,
+    "max": 0.0013330599999790138,
+    "mean": 0.0012928011111297464,
+    "stddev": 2.7021707682730573e-05,
+    "rounds": 9,
+    "median": 0.0012972000000445404,
+    "iqr": 3.35800000357267e-05,
+    "q1": 0.0012720200000330805,
+    "q3": 0.0013056000000688072,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 0.0012544299999717623,
+    "hd15iqr": 0.0013330599999790138,
+    "ops": 773.5141866687638,
+    "total": 0.011635210000167717,
+    "iterations": 1,
+    "data": [
+     0.001256660000035481,
+     0.0012720200000330805,
+     0.0013203100000282574,
+     0.0013056000000688072,
+     0.0013008799999624898,
+     0.0012544299999717623,
+     0.0012972000000445404,
+     0.0013330599999790138,
+     0.0012950500000442843
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "A.T.copy:1024 6t[op=A.T.copy:1024 6t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::A.T.copy:1024 6t[op=A.T.copy:1024 6t]",
+   "params": {
+    "op": "A.T.copy:1024 6t"
+   },
+   "param": "A.T.copy:1024 6t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 815341568,
+    "numpy": true,
+    "digest": "4f0ef8d0c092ea72",
+    "numpy_seconds": 0.002468270000008488
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0009344600000076753,
+    "max": 0.0010211400000116554,
+    "mean": 0.0009746722222290474,
+    "stddev": 2.6022453183559783e-05,
+    "rounds": 9,
+    "median": 0.0009742600000208768,
+    "iqr": 1.4079999982641355e-05,
+    "q1": 0.0009667799999988347,
+    "q3": 0.000980859999981476,
+    "iqr_outliers": 2,
+    "stddev_outliers": 4,
+    "outliers": "4;2",
+    "ld15iqr": 0.0009474100000261387,
+    "hd15iqr": 0.0010017000000516418,
+    "ops": 1025.9859439853828,
+    "total": 0.008772050000061427,
+    "iterations": 1,
+    "data": [
+     0.0009781499999917287,
+     0.0009667799999988347,
+     0.0009474100000261387,
+     0.0009672899999713991,
+     0.0009742600000208768,
+     0.000980859999981476,
+     0.0010211400000116554,
+     0.0010017000000516418,
+     0.0009344600000076753
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "exp A:1024 6t[op=exp A:1024 6t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::exp A:1024 6t[op=exp A:1024 6t]",
+   "params": {
+    "op": "exp A:1024 6t"
+   },
+   "param": "exp A:1024 6t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 819007488,
+    "numpy": true,
+    "digest": "3e13cea99c589160",
+    "numpy_seconds": 0.005088090000026568
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0007523599999331055,
+    "max": 0.0009257900000193331,
+    "mean": 0.0007946511110983718,
+    "stddev": 6.549969188442155e-05,
+    "rounds": 9,
+    "median": 0.0007613900000251305,
+    "iqr": 1.5420000090671216e-05,
+    "q1": 0.0007594899999276095,
+    "q3": 0.0007749100000182807,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.0007523599999331055,
+    "hd15iqr": 0.0007749100000182807,
+    "ops": 1258.4138951467564,
+    "total": 0.007151859999885346,
+    "iterations": 1,
+    "data": [
+     0.0007613900000251305,
+     0.0007594899999276095,
+     0.000771950000034849,
+     0.0007749100000182807,
+     0.0008911199999602105,
+     0.0009257900000193331,
+     0.0007551599999715108,
+     0.0007523599999331055,
+     0.0007596899999953166
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "sum A ax0:1024 6t[op=sum A ax0:1024 6t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::sum A ax0:1024 6t[op=sum A ax0:1024 6t]",
+   "params": {
+    "op": "sum A ax0:1024 6t"
+   },
+   "param": "sum A ax0:1024 6t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 819040256,
+    "numpy": true,
+    "digest": "bb899c0ec839cbad",
+    "numpy_seconds": 0.00017671000005066163
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0001016400000480644,
+    "max": 0.00011965000003328896,
+    "mean": 0.00010767444446173612,
+    "stddev": 6.7451521873752e-06,
+    "rounds": 9,
+    "median": 0.00010480000000825384,
+    "iqr": 2.18000004679198e-06,
+    "q1": 0.0001044499999807158,
+    "q3": 0.00010663000002750778,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.0001016400000480644,
+    "hd15iqr": 0.00010663000002750778,
+    "ops": 9287.254789184135,
+    "total": 0.0009690700001556251,
+    "iterations": 1,
+    "data": [
+     0.00011883000006491784,
+     0.0001023699999677774,
+     0.0001044499999807158,
+     0.00010480000000825384,
+     0.00010463999997227802,
+     0.0001016400000480644,
+     0.00010606000005282112,
+     0.00011965000003328896,
+     0.00010663000002750778
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "sum A ax1:1024 6t[op=sum A ax1:1024 6t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::sum A ax1:1024 6t[op=sum A ax1:1024 6t]",
+   "params": {
+    "op": "sum A ax1:1024 6t"
+   },
+   "param": "sum A ax1:1024 6t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 819040256,
+    "numpy": true,
+    "digest": "42b29fa1bb12fd28",
+    "numpy_seconds": 0.000303520000034041
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 8.933999997680075e-05,
+    "max": 0.00010099000000991509,
+    "mean": 9.316666666765943e-05,
+    "stddev": 3.5248191490764502e-06,
+    "rounds": 9,
+    "median": 9.218999994118349e-05,
+    "iqr": 2.0700000277429435e-06,
+    "q1": 9.114000004046829e-05,
+    "q3": 9.321000006821123e-05,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 8.933999997680075e-05,
+    "hd15iqr": 9.626000000935164e-05,
+    "ops": 10733.452593803337,
+    "total": 0.0008385000000089349,
+    "iterations": 1,
+    "data": [
+     0.00010099000000991509,
+     9.321000006821123e-05,
+     9.065000003829481e-05,
+     9.114000004046829e-05,
+     9.315999996033497e-05,
+     9.155999996437458e-05,
+     9.626000000935164e-05,
+     9.218999994118349e-05,
+     8.933999997680075e-05
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "var A ax0:1024 6t[op=var A ax0:1024 6t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::var A ax0:1024 6t[op=var A ax0:1024 6t]",
+   "params": {
+    "op": "var A ax0:1024 6t"
+   },
+   "param": "var A ax0:1024 6t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 819040256,
+    "numpy": true,
+    "digest": "c704804369a3120c",
+    "numpy_seconds": 0.0025395199999366015
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00032330000003639726,
+    "max": 0.0003322100000332284,
+    "mean": 0.00032853444445208875,
+    "stddev": 3.2843991480892185e-06,
+    "rounds": 9,
+    "median": 0.00032905999996728496,
+    "iqr": 4.230000013194502e-06,
+    "q1": 0.0003265100000135135,
+    "q3": 0.000330740000026708,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 0.00032330000003639726,
+    "hd15iqr": 0.0003322100000332284,
+    "ops": 3043.820874452734,
+    "total": 0.002956810000068799,
+    "iterations": 1,
+    "data": [
+     0.000330740000026708,
+     0.00032400999998571933,
+     0.0003319999999803258,
+     0.0003322100000332284,
+     0.0003265100000135135,
+     0.00032905999996728496,
+     0.00032330000003639726,
+     0.00032853000002432966,
+     0.0003304500000012922
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "cumsum A ax0:1024 6t[op=cumsum A ax0:1024 6t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::cumsum A ax0:1024 6t[op=cumsum A ax0:1024 6t]",
+   "params": {
+    "op": "cumsum A ax0:1024 6t"
+   },
+   "param": "cumsum A ax0:1024 6t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 819040256,
+    "numpy": true,
+    "digest": "f110a70508ed0145",
+    "numpy_seconds": 0.012402969999948254
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0006895699999404315,
+    "max": 0.0007208499999251216,
+    "mean": 0.000702228888884646,
+    "stddev": 9.585181835786175e-06,
+    "rounds": 9,
+    "median": 0.0006993099999817787,
+    "iqr": 8.160000015777747e-06,
+    "q1": 0.0006968800000322517,
+    "q3": 0.0007050400000480295,
+    "iqr_outliers": 1,
+    "stddev_outliers": 3,
+    "outliers": "3;1",
+    "ld15iqr": 0.0006895699999404315,
+    "hd15iqr": 0.000713369999994029,
+    "ops": 1424.0371135803107,
+    "total": 0.006320059999961813,
+    "iterations": 1,
+    "data": [
+     0.0007208499999251216,
+     0.0006968800000322517,
+     0.0006993099999817787,
+     0.0006967400000576163,
+     0.0006895699999404315,
+     0.0006969400000343739,
+     0.000713369999994029,
+     0.0007013599999481813,
+     0.0007050400000480295
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "A@A:1024 6t[op=A@A:1024 6t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::A@A:1024 6t[op=A@A:1024 6t]",
+   "params": {
+    "op": "A@A:1024 6t"
+   },
+   "param": "A@A:1024 6t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1449984000,
+    "numpy": true,
+    "digest": "2d6360a91511b190",
+    "numpy_seconds": 0.006136320000041451
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.006676140000035957,
+    "max": 0.006769570000051317,
+    "mean": 0.006713136666682355,
+    "stddev": 3.239414530291399e-05,
+    "rounds": 9,
+    "median": 0.006701419999990322,
+    "iqr": 3.8790000053268506e-05,
+    "q1": 0.006688099999973929,
+    "q3": 0.006726890000027197,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.006676140000035957,
+    "hd15iqr": 0.006769570000051317,
+    "ops": 148.96166272959283,
+    "total": 0.060418230000141196,
+    "iterations": 1,
+    "data": [
+     0.006723770000007789,
+     0.006726890000027197,
+     0.006686470000022382,
+     0.006688099999973929,
+     0.006701419999990322,
+     0.006676140000035957,
+     0.006753529999969032,
+     0.006692340000063269,
+     0.006769570000051317
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "sum C ax0:1024 6t[op=sum C ax0:1024 6t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::sum C ax0:1024 6t[op=sum C ax0:1024 6t]",
+   "params": {
+    "op": "sum C ax0:1024 6t"
+   },
+   "param": "sum C ax0:1024 6t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1492242432,
+    "numpy": true,
+    "digest": "b53f10bdb3bee5c9",
+    "numpy_seconds": 0.0008887299999514653
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00010202999992543482,
+    "max": 0.00010511999998925603,
+    "mean": 0.00010362999999213369,
+    "stddev": 9.611971885067925e-07,
+    "rounds": 9,
+    "median": 0.00010339999998905114,
+    "iqr": 4.900000021734768e-07,
+    "q1": 0.00010339000000385568,
+    "q3": 0.00010388000000602915,
+    "iqr_outliers": 3,
+    "stddev_outliers": 3,
+    "outliers": "3;3",
+    "ld15iqr": 0.0001027799999974377,
+    "hd15iqr": 0.00010388000000602915,
+    "ops": 9649.715334130153,
+    "total": 0.0009326699999292031,
+    "iterations": 1,
+    "data": [
+     0.00010339000000385568,
+     0.00010388000000602915,
+     0.0001027799999974377,
+     0.00010339000000385568,
+     0.00010491000002730289,
+     0.00010511999998925603,
+     0.00010339999998905114,
+     0.0001037699999869801,
+     0.00010202999992543482
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "sum C ax1:1024 6t[op=sum C ax1:1024 6t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::sum C ax1:1024 6t[op=sum C ax1:1024 6t]",
+   "params": {
+    "op": "sum C ax1:1024 6t"
+   },
+   "param": "sum C ax1:1024 6t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1492242432,
+    "numpy": true,
+    "digest": "3e1bd03ecb9b0a57",
+    "numpy_seconds": 0.00061876999998276
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.6079999992798545e-05,
+    "max": 5.019000000174856e-05,
+    "mean": 4.735555552947012e-05,
+    "stddev": 1.508708974002713e-06,
+    "rounds": 9,
+    "median": 4.698999991887831e-05,
+    "iqr": 2.390000008745123e-06,
+    "q1": 4.608999997799401e-05,
+    "q3": 4.8479999986739133e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 4.6079999992798545e-05,
+    "hd15iqr": 5.019000000174856e-05,
+    "ops": 21116.846562547114,
+    "total": 0.00042619999976523104,
+    "iterations": 1,
+    "data": [
+     5.019000000174856e-05,
+     4.8479999986739133e-05,
+     4.6079999992798545e-05,
+     4.608999997799401e-05,
+     4.619000001184759e-05,
+     4.7139999969658676e-05,
+     4.608999997799401e-05,
+     4.698999991887831e-05,
+     4.894999992757221e-05
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "C@C:1024 6t[op=C@C:1024 6t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::C@C:1024 6t[op=C@C:1024 6t]",
+   "params": {
+    "op": "C@C:1024 6t"
+   },
+   "param": "C@C:1024 6t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1492242432,
+    "digest": "cc70e99dd64bb7e5"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0020764199999575793,
+    "max": 0.0020951900000000024,
+    "mean": 0.002085481111114657,
+    "stddev": 5.5471376581476775e-06,
+    "rounds": 9,
+    "median": 0.0020837099999880594,
+    "iqr": 5.93999993725447e-06,
+    "q1": 0.002083130000028177,
+    "q3": 0.0020890699999654315,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0020764199999575793,
+    "hd15iqr": 0.0020951900000000024,
+    "ops": 479.50566162908837,
+    "total": 0.018769330000031913,
+    "iterations": 1,
+    "data": [
+     0.0020764199999575793,
+     0.0020890699999654315,
+     0.0020951900000000024,
+     0.0020893900000373833,
+     0.0020836099999542055,
+     0.002083130000028177,
+     0.002080720000049041,
+     0.0020880900000520342,
+     0.0020837099999880594
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "var tri ax0:1024 6t[op=var tri ax0:1024 6t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::var tri ax0:1024 6t[op=var tri ax0:1024 6t]",
+   "params": {
+    "op": "var tri ax0:1024 6t"
+   },
+   "param": "var tri ax0:1024 6t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1492242432,
+    "numpy": true,
+    "digest": "10c59020e010495e",
+    "numpy_seconds": 0.0025494299999991197
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0004101999999875261,
+    "max": 0.0004188599999906728,
+    "mean": 0.0004137977777948739,
+    "stddev": 2.9536451144141563e-06,
+    "rounds": 9,
+    "median": 0.00041367000003447176,
+    "iqr": 4.649999937100802e-06,
+    "q1": 0.0004110000000764558,
+    "q3": 0.0004156500000135566,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.0004101999999875261,
+    "hd15iqr": 0.0004188599999906728,
+    "ops": 2416.6393674924852,
+    "total": 0.003724180000153865,
+    "iterations": 1,
+    "data": [
+     0.0004110000000764558,
+     0.0004188599999906728,
+     0.0004170900000644906,
+     0.0004139499999837426,
+     0.0004101999999875261,
+     0.0004128100000343693,
+     0.0004109499999685795,
+     0.00041367000003447176,
+     0.0004156500000135566
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "solve tri:1024 6t[op=solve tri:1024 6t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::solve tri:1024 6t[op=solve tri:1024 6t]",
+   "params": {
+    "op": "solve tri:1024 6t"
+   },
+   "param": "solve tri:1024 6t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1492242432,
+    "digest": "faf97418ca88842f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.011882779999996273,
+    "max": 0.012409039999965898,
+    "mean": 0.012075522222221479,
+    "stddev": 0.00015298534109699918,
+    "rounds": 9,
+    "median": 0.012044839999998658,
+    "iqr": 0.00013242999993963098,
+    "q1": 0.011993450000045414,
+    "q3": 0.012125879999985045,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.011882779999996273,
+    "hd15iqr": 0.012185589999990042,
+    "ops": 82.81215351165447,
+    "total": 0.10867969999999331,
+    "iterations": 1,
+    "data": [
+     0.012185589999990042,
+     0.011882779999996273,
+     0.012019119999968098,
+     0.012125879999985045,
+     0.011993450000045414,
+     0.012044839999998658,
+     0.012409039999965898,
+     0.011961410000003525,
+     0.012057590000040364
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "A+1:1024 20t[op=A+1:1024 20t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::A+1:1024 20t[op=A+1:1024 20t]",
+   "params": {
+    "op": "A+1:1024 20t"
+   },
+   "param": "A+1:1024 20t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 773414912,
+    "numpy": true,
+    "digest": "98b75d6dbd99ed6e",
+    "numpy_seconds": 0.0014228400000320107
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.000291670000024169,
+    "max": 0.0003248400000302354,
+    "mean": 0.0002981644444642168,
+    "stddev": 1.024331014963626e-05,
+    "rounds": 9,
+    "median": 0.00029603000002680345,
+    "iqr": 4.269999953976388e-06,
+    "q1": 0.0002930200000264449,
+    "q3": 0.0002972899999804213,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.000291670000024169,
+    "hd15iqr": 0.0002978900000016438,
+    "ops": 3353.853950617548,
+    "total": 0.002683480000177951,
+    "iterations": 1,
+    "data": [
+     0.000291670000024169,
+     0.0003248400000302354,
+     0.0002965100000437815,
+     0.0002930200000264449,
+     0.0002978900000016438,
+     0.00029296000002432265,
+     0.0002932700000201294,
+     0.00029603000002680345,
+     0.0002972899999804213
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "A+A.T:1024 20t[op=A+A.T:1024 20t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::A+A.T:1024 20t[op=A+A.T:1024 20t]",
+   "params": {
+    "op": "A+A.T:1024 20t"
+   },
+   "param": "A+A.T:1024 20t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 815529984,
+    "numpy": true,
+    "digest": "6ef1c9f76f9f5b3f",
+    "numpy_seconds": 0.0027760299999499694
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0012917400000333145,
+    "max": 0.001379369999995106,
+    "mean": 0.001327910000014122,
+    "stddev": 3.2211640735576765e-05,
+    "rounds": 9,
+    "median": 0.0013276500000756642,
+    "iqr": 5.746999995608353e-05,
+    "q1": 0.0012980100000277162,
+    "q3": 0.0013554799999837997,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 0.0012917400000333145,
+    "hd15iqr": 0.001379369999995106,
+    "ops": 753.0630840865459,
+    "total": 0.011951190000127098,
+    "iterations": 1,
+    "data": [
+     0.0013554799999837997,
+     0.0012980100000277162,
+     0.0013097900000502705,
+     0.0013601499999822408,
+     0.0012925600000016856,
+     0.0013276500000756642,
+     0.0012917400000333145,
+     0.0013364399999773013,
+     0.001379369999995106
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "A.T.copy:1024 20t[op=A.T.copy:1024 20t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::A.T.copy:1024 20t[op=A.T.copy:1024 20t]",
+   "params": {
+    "op": "A.T.copy:1024 20t"
+   },
+   "param": "A.T.copy:1024 20t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 815529984,
+    "numpy": true,
+    "digest": "4f0ef8d0c092ea72",
+    "numpy_seconds": 0.0025338499999634223
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0009744800000589749,
+    "max": 0.0011150799999995798,
+    "mean": 0.0010178122222189107,
+    "stddev": 4.187978413827419e-05,
+    "rounds": 9,
+    "median": 0.000997819999975036,
+    "iqr": 3.8210000002436746e-05,
+    "q1": 0.0009950800000297021,
+    "q3": 0.0010332900000321389,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.0009744800000589749,
+    "hd15iqr": 0.0010401900000033492,
+    "ops": 982.4995005659505,
+    "total": 0.009160309999970195,
+    "iterations": 1,
+    "data": [
+     0.000997819999975036,
+     0.0010332900000321389,
+     0.0009948099999746774,
+     0.000995639999928244,
+     0.0010401900000033492,
+     0.0009950800000297021,
+     0.0010139199999684933,
+     0.0009744800000589749,
+     0.0011150799999995798
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "exp A:1024 20t[op=exp A:1024 20t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::exp A:1024 20t[op=exp A:1024 20t]",
+   "params": {
+    "op": "exp A:1024 20t"
+   },
+   "param": "exp A:1024 20t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 823017472,
+    "numpy": true,
+    "digest": "3e13cea99c589160",
+    "numpy_seconds": 0.005105999999977939
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0004944399999658345,
+    "max": 0.0005553599999984727,
+    "mean": 0.0005116133333508009,
+    "stddev": 2.197822444844053e-05,
+    "rounds": 9,
+    "median": 0.0005038700000113749,
+    "iqr": 7.1800000114308205e-06,
+    "q1": 0.0004981900000530004,
+    "q3": 0.0005053700000644312,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.0004944399999658345,
+    "hd15iqr": 0.0005053700000644312,
+    "ops": 1954.601130995787,
+    "total": 0.004604520000157208,
+    "iterations": 1,
+    "data": [
+     0.0005015200000343612,
+     0.0004981900000530004,
+     0.000504079999973328,
+     0.0005053700000644312,
+     0.0005038700000113749,
+     0.0004979600000297069,
+     0.0005437300000266987,
+     0.0004944399999658345,
+     0.0005553599999984727
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "sum A ax0:1024 20t[op=sum A ax0:1024 20t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::sum A ax0:1024 20t[op=sum A ax0:1024 20t]",
+   "params": {
+    "op": "sum A ax0:1024 20t"
+   },
+   "param": "sum A ax0:1024 20t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 823017472,
+    "numpy": true,
+    "digest": "bb899c0ec839cbad",
+    "numpy_seconds": 0.00018452000003890134
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00011070000000472646,
+    "max": 0.00012454999996407422,
+    "mean": 0.00011596555555620903,
+    "stddev": 3.994346347767572e-06,
+    "rounds": 9,
+    "median": 0.00011448999994172482,
+    "iqr": 3.3000001167238224e-06,
+    "q1": 0.00011387999993530684,
+    "q3": 0.00011718000005203066,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.00011070000000472646,
+    "hd15iqr": 0.00011861000002681976,
+    "ops": 8623.25019876523,
+    "total": 0.0010436900000058813,
+    "iterations": 1,
+    "data": [
+     0.00011436000004323432,
+     0.00011448999994172482,
+     0.00011718000005203066,
+     0.00011387999993530684,
+     0.00011314000003039836,
+     0.00011861000002681976,
+     0.00011678000000756584,
+     0.00011070000000472646,
+     0.00012454999996407422
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "sum A ax1:1024 20t[op=sum A ax1:1024 20t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::sum A ax1:1024 20t[op=sum A ax1:1024 20t]",
+   "params": {
+    "op": "sum A ax1:1024 20t"
+   },
+   "param": "sum A ax1:1024 20t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 823017472,
+    "numpy": true,
+    "digest": "42b29fa1bb12fd28",
+    "numpy_seconds": 0.0002971099999740545
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 9.538999993310426e-05,
+    "max": 0.00010489999995115795,
+    "mean": 9.993444441028663e-05,
+    "stddev": 2.9277598593404678e-06,
+    "rounds": 9,
+    "median": 9.95199999124452e-05,
+    "iqr": 3.7800000427523628e-06,
+    "q1": 9.826999994402285e-05,
+    "q3": 0.00010204999998677521,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 9.538999993310426e-05,
+    "hd15iqr": 0.00010489999995115795,
+    "ops": 10006.559859325802,
+    "total": 0.0008994099996925797,
+    "iterations": 1,
+    "data": [
+     0.00010229999998045969,
+     0.00010489999995115795,
+     0.00010204999998677521,
+     9.95199999124452e-05,
+     9.826999994402285e-05,
+     9.940999998434564e-05,
+     9.687000001576962e-05,
+     9.538999993310426e-05,
+     0.0001006999999844993
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "var A ax0:1024 20t[op=var A ax0:1024 20t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::var A ax0:1024 20t[op=var A ax0:1024 20t]",
+   "params": {
+    "op": "var A ax0:1024 20t"
+   },
+   "param": "var A ax0:1024 20t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 823017472,
+    "numpy": true,
+    "digest": "c704804369a3120c",
+    "numpy_seconds": 0.0025932999999895403
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0002835400000549271,
+    "max": 0.0003384600000572391,
+    "mean": 0.00029567333336267946,
+    "stddev": 1.6489030456511707e-05,
+    "rounds": 9,
+    "median": 0.00029039999999440623,
+    "iqr": 5.4800000725663375e-06,
+    "q1": 0.0002880600000025879,
+    "q3": 0.00029354000007515425,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0002835400000549271,
+    "hd15iqr": 0.00029664000003322145,
+    "ops": 3382.1108878066384,
+    "total": 0.002661060000264115,
+    "iterations": 1,
+    "data": [
+     0.0002835400000549271,
+     0.0002930700000433717,
+     0.00029664000003322145,
+     0.00029354000007515425,
+     0.0002880600000025879,
+     0.00028945000003659515,
+     0.0002878999999666121,
+     0.00029039999999440623,
+     0.0003384600000572391
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "cumsum A ax0:1024 20t[op=cumsum A ax0:1024 20t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::cumsum A ax0:1024 20t[op=cumsum A ax0:1024 20t]",
+   "params": {
+    "op": "cumsum A ax0:1024 20t"
+   },
+   "param": "cumsum A ax0:1024 20t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 823017472,
+    "numpy": true,
+    "digest": "f110a70508ed0145",
+    "numpy_seconds": 0.012464139999974578
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0006699100000332692,
+    "max": 0.0007771100000354636,
+    "mean": 0.0007217344444446402,
+    "stddev": 3.6523616728514194e-05,
+    "rounds": 9,
+    "median": 0.0007279800000105751,
+    "iqr": 4.997000005459997e-05,
+    "q1": 0.0006956499999432708,
+    "q3": 0.0007456199999978707,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.0006699100000332692,
+    "hd15iqr": 0.0007771100000354636,
+    "ops": 1385.5511645553781,
+    "total": 0.006495610000001761,
+    "iterations": 1,
+    "data": [
+     0.0007533699999839882,
+     0.0006761499999811349,
+     0.0006699100000332692,
+     0.0007456199999978707,
+     0.0006956499999432708,
+     0.0007412000000840635,
+     0.0007279800000105751,
+     0.0007086199999321252,
+     0.0007771100000354636
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "A@A:1024 20t[op=A@A:1024 20t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::A@A:1024 20t[op=A@A:1024 20t]",
+   "params": {
+    "op": "A@A:1024 20t"
+   },
+   "param": "A@A:1024 20t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1454157824,
+    "numpy": true,
+    "digest": "2d6360a91511b190",
+    "numpy_seconds": 0.006149029999960476
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.004772130000037578,
+    "max": 0.007260949999999866,
+    "mean": 0.005261395555559527,
+    "stddev": 0.0007577648612842726,
+    "rounds": 9,
+    "median": 0.005012679999981629,
+    "iqr": 0.00013748999999734206,
+    "q1": 0.0049911799999790675,
+    "q3": 0.00512866999997641,
+    "iqr_outliers": 2,
+    "stddev_outliers": 1,
+    "outliers": "1;2",
+    "ld15iqr": 0.004977810000036697,
+    "hd15iqr": 0.005160049999994953,
+    "ops": 190.06364175438893,
+    "total": 0.04735256000003574,
+    "iterations": 1,
+    "data": [
+     0.00512866999997641,
+     0.004772130000037578,
+     0.0049911799999790675,
+     0.005043010000008508,
+     0.004977810000036697,
+     0.00500608000002103,
+     0.005012679999981629,
+     0.005160049999994953,
+     0.007260949999999866
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "sum C ax0:1024 20t[op=sum C ax0:1024 20t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::sum C ax0:1024 20t[op=sum C ax0:1024 20t]",
+   "params": {
+    "op": "sum C ax0:1024 20t"
+   },
+   "param": "sum C ax0:1024 20t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1496408064,
+    "numpy": true,
+    "digest": "b53f10bdb3bee5c9",
+    "numpy_seconds": 0.0008944300000621296
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00010306000003765803,
+    "max": 0.00010627000001477427,
+    "mean": 0.00010503222223026873,
+    "stddev": 1.0122842590404416e-06,
+    "rounds": 9,
+    "median": 0.00010525999996389147,
+    "iqr": 7.699999514443388e-07,
+    "q1": 0.00010480000000825384,
+    "q3": 0.00010556999995969818,
+    "iqr_outliers": 1,
+    "stddev_outliers": 3,
+    "outliers": "3;1",
+    "ld15iqr": 0.00010380000003351597,
+    "hd15iqr": 0.00010627000001477427,
+    "ops": 9520.887769161327,
+    "total": 0.0009452900000724185,
+    "iterations": 1,
+    "data": [
+     0.00010523999999350054,
+     0.00010583000002952758,
+     0.00010627000001477427,
+     0.00010525999996389147,
+     0.00010306000003765803,
+     0.00010556999995969818,
+     0.00010480000000825384,
+     0.00010380000003351597,
+     0.00010546000003159861
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "sum C ax1:1024 20t[op=sum C ax1:1024 20t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::sum C ax1:1024 20t[op=sum C ax1:1024 20t]",
+   "params": {
+    "op": "sum C ax1:1024 20t"
+   },
+   "param": "sum C ax1:1024 20t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1496408064,
+    "numpy": true,
+    "digest": "3e1bd03ecb9b0a57",
+    "numpy_seconds": 0.0006152999999358144
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.6300000030896625e-05,
+    "max": 4.871000001003267e-05,
+    "mean": 4.74055555666079e-05,
+    "stddev": 9.683505473674526e-07,
+    "rounds": 9,
+    "median": 4.7189999986585465e-05,
+    "iqr": 1.5400000847876072e-06,
+    "q1": 4.650999999284977e-05,
+    "q3": 4.8050000077637375e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 4.6300000030896625e-05,
+    "hd15iqr": 4.871000001003267e-05,
+    "ops": 21094.574001879057,
+    "total": 0.0004266500000994711,
+    "iterations": 1,
+    "data": [
+     4.6300000030896625e-05,
+     4.796000002897927e-05,
+     4.6949999978096456e-05,
+     4.631000001609209e-05,
+     4.650999999284977e-05,
+     4.8050000077637375e-05,
+     4.7189999986585465e-05,
+     4.871000001003267e-05,
+     4.866999997830135e-05
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "C@C:1024 20t[op=C@C:1024 20t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::C@C:1024 20t[op=C@C:1024 20t]",
+   "params": {
+    "op": "C@C:1024 20t"
+   },
+   "param": "C@C:1024 20t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1496408064,
+    "digest": "cc70e99dd64bb7e5"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0012012000000140687,
+    "max": 0.001260889999957726,
+    "mean": 0.0012184844444467066,
+    "stddev": 1.7454855406300957e-05,
+    "rounds": 9,
+    "median": 0.0012139100000240432,
+    "iqr": 1.1699999959091656e-05,
+    "q1": 0.0012094499999875552,
+    "q3": 0.001221149999946647,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0012012000000140687,
+    "hd15iqr": 0.0012222100000144564,
+    "ops": 820.6916424395416,
+    "total": 0.010966360000020358,
+    "iterations": 1,
+    "data": [
+     0.0012139100000240432,
+     0.0012201100000311272,
+     0.0012094499999875552,
+     0.001221149999946647,
+     0.0012222100000144564,
+     0.0012121500000830566,
+     0.0012012000000140687,
+     0.0012052899999616784,
+     0.001260889999957726
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "var tri ax0:1024 20t[op=var tri ax0:1024 20t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::var tri ax0:1024 20t[op=var tri ax0:1024 20t]",
+   "params": {
+    "op": "var tri ax0:1024 20t"
+   },
+   "param": "var tri ax0:1024 20t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1496408064,
+    "numpy": true,
+    "digest": "10c59020e010495e",
+    "numpy_seconds": 0.002567659999931493
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00037731999991592603,
+    "max": 0.0004188599999906728,
+    "mean": 0.00038992222219652226,
+    "stddev": 1.2008207384188246e-05,
+    "rounds": 9,
+    "median": 0.00038832999998703597,
+    "iqr": 8.350000007340008e-06,
+    "q1": 0.00038386999995054794,
+    "q3": 0.00039221999995788794,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.00037731999991592603,
+    "hd15iqr": 0.0003936399999474816,
+    "ops": 2564.6140257581837,
+    "total": 0.0035092999997687,
+    "iterations": 1,
+    "data": [
+     0.00038832999998703597,
+     0.00037731999991592603,
+     0.0003936399999474816,
+     0.00038894999997864945,
+     0.00039221999995788794,
+     0.0003816700000243145,
+     0.00038444000001618405,
+     0.00038386999995054794,
+     0.0004188599999906728
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "solve tri:1024 20t[op=solve tri:1024 20t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::solve tri:1024 20t[op=solve tri:1024 20t]",
+   "params": {
+    "op": "solve tri:1024 20t"
+   },
+   "param": "solve tri:1024 20t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1496408064,
+    "digest": "faf97418ca88842f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.010231500000008964,
+    "max": 0.010425320000013016,
+    "mean": 0.010289335555555428,
+    "stddev": 5.961143433974186e-05,
+    "rounds": 9,
+    "median": 0.010278399999970133,
+    "iqr": 6.781000010960304e-05,
+    "q1": 0.010244739999961894,
+    "q3": 0.010312550000071497,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.010231500000008964,
+    "hd15iqr": 0.010313010000027134,
+    "ops": 97.18800544512119,
+    "total": 0.09260401999999886,
+    "iterations": 1,
+    "data": [
+     0.0102438599999914,
+     0.010231500000008964,
+     0.010244739999961894,
+     0.010254660000009607,
+     0.010312550000071497,
+     0.010313010000027134,
+     0.010299979999945207,
+     0.010278399999970133,
+     0.010425320000013016
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "var tri ax0:4000 6t[op=var tri ax0:4000 6t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::var tri ax0:4000 6t[op=var tri ax0:4000 6t]",
+   "params": {
+    "op": "var tri ax0:4000 6t"
+   },
+   "param": "var tri ax0:4000 6t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1048195072,
+    "numpy": true,
+    "digest": "de53dac0e9f75b36",
+    "numpy_seconds": 0.04411600000003091
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.004977800000233401,
+    "max": 0.005230799999480951,
+    "mean": 0.0050554555555208935,
+    "stddev": 8.637939711278136e-05,
+    "rounds": 9,
+    "median": 0.005025599999498809,
+    "iqr": 2.4500000108673703e-05,
+    "q1": 0.005014800000026298,
+    "q3": 0.005039300000134972,
+    "iqr_outliers": 3,
+    "stddev_outliers": 2,
+    "outliers": "2;3",
+    "ld15iqr": 0.004987000000255648,
+    "hd15iqr": 0.005039300000134972,
+    "ops": 197.8061104518926,
+    "total": 0.04549909999968804,
+    "iterations": 1,
+    "data": [
+     0.005171499999960361,
+     0.005230799999480951,
+     0.0050152000003436115,
+     0.005037099999753991,
+     0.004987000000255648,
+     0.005025599999498809,
+     0.004977800000233401,
+     0.005039300000134972,
+     0.005014800000026298
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "prod tri ax0:4000 6t[op=prod tri ax0:4000 6t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::prod tri ax0:4000 6t[op=prod tri ax0:4000 6t]",
+   "params": {
+    "op": "prod tri ax0:4000 6t"
+   },
+   "param": "prod tri ax0:4000 6t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1176506368,
+    "numpy": true,
+    "digest": "eee18df9f019f5f3",
+    "numpy_seconds": 0.007849500000702392
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0029746999998678803,
+    "max": 0.004897599999821978,
+    "mean": 0.0032495777776502008,
+    "stddev": 0.0006226619282601131,
+    "rounds": 9,
+    "median": 0.0030421999999816762,
+    "iqr": 0.00014039999950909987,
+    "q1": 0.002985400000397931,
+    "q3": 0.0031257999999070307,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0029746999998678803,
+    "hd15iqr": 0.00320099999953527,
+    "ops": 307.7322865997407,
+    "total": 0.029246199998851807,
+    "iterations": 1,
+    "data": [
+     0.00320099999953527,
+     0.0031257999999070307,
+     0.0030459999998129206,
+     0.0030421999999816762,
+     0.0029918000000179745,
+     0.0029746999998678803,
+     0.004897599999821978,
+     0.002985400000397931,
+     0.0029816999995091464
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "var tri ax0:4000 20t[op=var tri ax0:4000 20t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::var tri ax0:4000 20t[op=var tri ax0:4000 20t]",
+   "params": {
+    "op": "var tri ax0:4000 20t"
+   },
+   "param": "var tri ax0:4000 20t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1054433280,
+    "numpy": true,
+    "digest": "de53dac0e9f75b36",
+    "numpy_seconds": 0.04414270000052056
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0038309000001390814,
+    "max": 0.0039574000002176035,
+    "mean": 0.003916488888838406,
+    "stddev": 3.924456803363442e-05,
+    "rounds": 9,
+    "median": 0.003929499999685504,
+    "iqr": 4.739999985758914e-05,
+    "q1": 0.003893999999490916,
+    "q3": 0.003941399999348505,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0038309000001390814,
+    "hd15iqr": 0.0039574000002176035,
+    "ops": 255.33073841978668,
+    "total": 0.035248399999545654,
+    "iterations": 1,
+    "data": [
+     0.003941399999348505,
+     0.003929499999685504,
+     0.003937899999982619,
+     0.003927700000531331,
+     0.003941600000871404,
+     0.0038879999992786907,
+     0.0038309000001390814,
+     0.003893999999490916,
+     0.0039574000002176035
+    ]
+   }
+  },
+  {
+   "group": "interrupt_cost_pc",
+   "name": "prod tri ax0:4000 20t[op=prod tri ax0:4000 20t]",
+   "fullname": "interrupt_cost_pc::interrupt_cost_pc::prod tri ax0:4000 20t[op=prod tri ax0:4000 20t]",
+   "params": {
+    "op": "prod tri ax0:4000 20t"
+   },
+   "param": "prod tri ax0:4000 20t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1182736384,
+    "numpy": true,
+    "digest": "eee18df9f019f5f3",
+    "numpy_seconds": 0.007786699999996927
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.002362899999752699,
+    "max": 0.0024096999995890656,
+    "mean": 0.0023873111112051345,
+    "stddev": 1.6529703820974003e-05,
+    "rounds": 9,
+    "median": 0.002389200000834535,
+    "iqr": 2.6400000024295878e-05,
+    "q1": 0.002373799999986659,
+    "q3": 0.0024002000000109547,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.002362899999752699,
+    "hd15iqr": 0.0024096999995890656,
+    "ops": 418.8813076378603,
+    "total": 0.02148580000084621,
+    "iterations": 1,
+    "data": [
+     0.0023757000008117757,
+     0.0024096999995890656,
+     0.0024002000000109547,
+     0.0023725999999442138,
+     0.002362899999752699,
+     0.002373799999986659,
+     0.002389200000834535,
+     0.0023977999999260646,
+     0.0024038999999902444
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-31T11:44:19.328699+00:00",
+ "version": "5.1.0",
+ "suite": "interrupt_cost_pc",
+ "argv": [
+  "d31"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "pr1143-d870926c, MSVC 19.51",
+  "pycauset": "C:\\scratch\\pr1143_d870926c",
+  "script": "p15_op.py at, tricol",
+  "sample": "median of one process",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.158
+}

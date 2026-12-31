@@ -417,7 +417,7 @@ its writers reported, the resident parts). A background thread reads it every 20
   pressure). The matrix products into a file (the RAM route's panels, the tiled GEMM's) report
   each panel of the result they finish;
 - **pauses** kernels between chunks (ParallelFor), and every other long loop at its progress
-  tick (`long_run_tick`: the product panels, the tiled GEMM, save), while the level is high and PyCauset grew in the
+  tick (`core::LoopProgress`: the product panels, the tiled GEMM, save), while the level is high and PyCauset grew in the
   last interval (64 MB of private memory or reported bytes, or the machine's unwritten data while
   it holds writable files), and only while the pause can give something back: unwritten data (its
   writers' reported bytes, or the machine's growing) or a resident part. Private memory growing with
@@ -476,12 +476,17 @@ operators, the export and lazy computations). **Watched calls.** The bindings' o
 more through `core::run_watched`: the work on the calling thread, which watches it; only a
 blocking step of 0.5 s or more (`cpu::blocking`) runs on a thread of its own.
 Every 100 ms the watcher asks the registered poll function (Python's signals) for Ctrl-C; on one
-it raises the operation's stop flag and shows a notice. **Checks.** `long_run_tick` (ParallelFor
-after each piece; pieces of a chunk double while under 10 ms, so items of very different cost
-stay interruptible) and `long_run_check_interrupt` (other loops, the LU's recursion, the panels
-of large ?gemm / ?trsm / ?trmm calls) throw `pycauset::interrupted` once the flag is up; a
-pool worker leaves its chunk at its next piece once the loop has failed; ParallelFor's calling
-thread keeps checking while it waits for the workers. One LAPACK routine (?syevd / ?heevd,
+it raises the operation's stop flag and shows a notice. **The promise.** A call says it is stopping
+within 1 s of Ctrl-C and has stopped within 5 s. **Checks.** One function, `core::check_interrupt`, throws
+`pycauset::interrupted` on any thread: the calling thread asks Python (at most every 100 ms), a pool
+worker reads its loop's flag, raised when the calling thread or any chunk threw. It is called on every
+path of the pool, also for a few items, on one thread and inside a worker (pieces grow while they are
+short, so items of very different cost stay interruptible), in every walk over stored rows (between pieces,
+or once per 4 MiB where a cursor hands out small ones),
+and inside one item that can last (a path-count row, the blocks of an interval count). Steps outside both
+(the LU's recursion, the panels of large ?gemm / ?trsm / ?trmm calls) call it between them. ParallelFor's
+calling thread keeps checking while it waits for the workers. A stopped call that writes into an existing
+matrix (`out=A`) leaves it part new, part old: undoing it would take a second copy. One LAPACK routine (?syevd / ?heevd,
 ?geev, ?gesdd, ?geqrf / ?orgqr, ?gelsd, ?potrf) runs to its end; the notice says so, with its
 estimated time left. (`compute_k`'s one ?trtri, n <= 16,384, also runs to its end; it declares
 no estimate, so the notice is the plain one.) **Progress.** Loops report
