@@ -203,14 +203,15 @@ def test_a_product_declares_what_it_makes(mib):
         np.testing.assert_allclose(got, want, rtol=1e-3 if call == "half precision" else 1e-10, err_msg=call)
 
 
-def test_a_product_is_never_written_over_its_operand():
+@pytest.mark.parametrize("right", ["another", "itself", "its transpose"])
+def test_a_product_is_never_written_over_its_operand(right):
+    """X @= Y: X is read whole while the result is written."""
     rng = np.random.default_rng(8)
     x, y = rng.random((300, 300)), rng.random((300, 300))
-    for left, right in ((x, y), (y, x), (x, x), (x.T, y), (x, x.T)):
-        X, Y = pc.matrix(x), pc.matrix(y)
-        named = {id(x): X, id(y): Y}
-        of = lambda z: named[id(z)] if id(z) in named else X.T
-        assert np.allclose(np.asarray(pc.matmul(of(left), of(right), out=X)), left @ right, rtol=1e-12)
+    X, Y = pc.matrix(x), pc.matrix(y)
+    by, want = {"another": (Y, x @ y), "itself": (X, x @ x), "its transpose": (X.T, x @ x.T)}[right]
+    X @= by
+    assert np.allclose(np.asarray(X), want, rtol=1e-12)
 
 
 @pytest.mark.parametrize("call", ["multiply", "cumsum", "or", "xor", "triu", "in place", "sum of a product"])

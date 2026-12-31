@@ -62,13 +62,18 @@ core::Plan entry_plan(const EntryCost& cost);
 std::unique_ptr<MatrixBase> made_matrix(const core::Shape& shape, core::How how);
 std::unique_ptr<VectorBase> made_vector(uint64_t n, DataType dtype, core::How how);
 
+template <typename T>
+std::unique_ptr<VectorBase> made_vector(uint64_t n, core::How how) {
+    return made_vector(n, MatrixTraits<T>::data_type, how);
+}
+
 // A result that is all zeros, whatever it reads.
 inline std::unique_ptr<MatrixBase> zeros(const core::Shape& shape) { return made_matrix(shape, core::How::Placed); }
 
 // A vector of n values, f(i) each (an operand or a result made from values already in memory).
 template <typename T, typename F>
 std::unique_ptr<VectorBase> vector_of(uint64_t n, const F& f) {
-    auto out = made_vector(n, MatrixTraits<T>::data_type, core::How::Once);
+    auto out = made_vector<T>(n, core::How::Once);
     cls::expect<DenseVector<T>>(*out).fill(f);
     return out;
 }

@@ -26,6 +26,7 @@
 #include <span>
 #include <vector>
 
+#include "pycauset/core/MatrixTraits.hpp"
 #include "pycauset/core/Types.hpp"
 
 class MemoryMapper;
@@ -97,6 +98,13 @@ struct Shape {
     Structure structure = Structure::DENSE;
     bool has_diagonal = false;
     static Shape vector(uint64_t n, DataType dtype) { return {n, 1, dtype, Structure::VECTOR, false}; }
+    // The same for a kernel's own element type T.
+    template <typename T>
+    static Shape of(uint64_t rows, uint64_t cols, Structure structure = Structure::DENSE, bool has_diagonal = false) {
+        return {rows, cols, MatrixTraits<T>::data_type, structure, has_diagonal};
+    }
+    template <typename T>
+    static Shape vector(uint64_t n) { return vector(n, MatrixTraits<T>::data_type); }
 };
 
 // A storage declared in a cost, asked of its plan (Plan::make).
@@ -143,7 +151,7 @@ public:
     template <typename T>
     StoreId block(const char* name, uint64_t rows, uint64_t cols, How how, Sweeps past = {1, 1}) {
         static_assert(sizeof(T) % sizeof(int64_t) == 0);
-        return temp(name, {rows, cols * (sizeof(T) / sizeof(int64_t)), DataType::INT64}, how, past);
+        return temp(name, Shape::of<int64_t>(rows, cols * (sizeof(T) / sizeof(int64_t))), how, past);
     }
     int stores() const { return n_; }
     const Declared& store(int i) const { return at_[i]; }

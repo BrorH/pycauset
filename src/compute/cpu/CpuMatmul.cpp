@@ -239,7 +239,7 @@ namespace {
     std::unique_ptr<MatrixBase> bit_transpose_rows(const DenseMatrix<bool>& b) {
         const MatrixBase* in[] = {&b};
         EntryCost cost(in);
-        const core::StoreId id = cost.temp("B^T's bits", {b.cols(), b.rows(), DataType::BIT}, core::How::Placed);
+        const core::StoreId id = cost.temp("B^T's bits", core::Shape::of<bool>(b.cols(), b.rows()), core::How::Placed);
         core::Plan plan = entry_plan(cost);
         auto bt = plan.make(id);
         values::bit_words(*b.transposed_clone(), cls::expect<DenseMatrix<bool>>(*bt));
@@ -554,8 +554,8 @@ cpu::IntDigits cpu::declare_int_digits(core::Cost& cost, uint64_t m, uint64_t k,
     if (m == 0 || n == 0 || k == 0) d.p = 0;
     if (d.p == 0) return d;
     const double p = d.p;
-    d.a = cost.temp("A's digits", {m, d.p * k, DataType::FLOAT64}, core::How::Once, {p, 1});
-    d.b = cost.temp("B's digits", {k, d.p * n, DataType::FLOAT64}, core::How::Once, {p, 1});
+    d.a = cost.temp("A's digits", core::Shape::of<double>(m, d.p * k), core::How::Once, {p, 1});
+    d.b = cost.temp("B's digits", core::Shape::of<double>(k, d.p * n), core::How::Once, {p, 1});
     d.product = cost.block<double>("a digit product", m, n, core::How::Once, {p * p, p * p});
     d.sums = cost.block<int128>("128-bit sums", m, n, core::How::Placed, {p * p, p * p});
     return d;

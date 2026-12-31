@@ -28,9 +28,9 @@ static std::unique_ptr<VectorBase> bool_symmetric_counts(const SymmetricMatrix<b
     const uint64_t n = sb.rows();
     const MatrixBase* in[] = {&sb};
     EntryCost cost(in);
-    const core::StoreId bits = cost.temp("S's upper bits", {n, n, DataType::BIT, Structure::TRIANGULAR, true}, core::How::Placed);
-    const core::StoreId sums = cost.result(core::Shape::vector(n, DataType::INT64), core::How::Placed, in);
-    const core::StoreId part = cost.temp("U^T x", core::Shape::vector(n, DataType::INT64), core::How::Placed);
+    const core::StoreId bits = cost.temp("S's upper bits", core::Shape::of<bool>(n, n, Structure::TRIANGULAR, true), core::How::Placed);
+    const core::StoreId sums = cost.result(core::Shape::vector<int64_t>(n), core::How::Placed, in);
+    const core::StoreId part = cost.temp("U^T x", core::Shape::vector<int64_t>(n), core::How::Placed);
     core::Plan plan = entry_plan(cost);
     const auto held = plan.make(bits);
     auto* U = &cls::expect<TriangularMatrix<bool>>(*held);
@@ -260,8 +260,8 @@ static std::unique_ptr<VectorBase> closure_int_matvec(const MatrixBase& m, const
     const uint64_t n = m.rows();
     const MatrixBase* in[] = {&cl->bits()};
     EntryCost cost(in);
-    const core::StoreId sums = cost.result(core::Shape::vector(n, DataType::INT64), core::How::Placed, in);
-    const core::StoreId part = cost.temp("C^T x", core::Shape::vector(n, DataType::INT64), core::How::Placed);
+    const core::StoreId sums = cost.result(core::Shape::vector<int64_t>(n), core::How::Placed, in);
+    const core::StoreId part = cost.temp("C^T x", core::Shape::vector<int64_t>(n), core::How::Placed);
     core::Plan plan = entry_plan(cost);
     auto up = plan.make_vector(sums), down = plan.make_vector(part);
     cpu::matrix_vector_multiply(cl->bits(), v, *up);
@@ -443,7 +443,7 @@ static std::unique_ptr<VectorBase> int_matvec_rule(const MatrixBase& m, const Ve
     // product first, the extremes measured on its row read (dense rows, or a packed kind's stored rows: 587); exact if the bound they give is below
     // 2^53 (the common case), else the exact kernel (a second pass, only for huge values).
     auto float_product = [&] {
-        auto w = made_vector(m.rows(), DataType::FLOAT64, core::How::Placed);
+        auto w = made_vector<double>(m.rows(), core::How::Placed);
         cpu::matrix_vector_multiply(m, v, *w);
         return w;
     };
@@ -951,7 +951,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
         const bool real_v = vt != DataType::COMPLEX64 && vt != DataType::COMPLEX128;
         if (real_v && k && std::abs(*k) < 1073741824.0 &&
             promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, m.get_data_type(), vt).result_dtype == DataType::FLOAT64) {
-            auto out = made_vector(m.rows(), DataType::FLOAT64, core::How::Placed);
+            auto out = made_vector<double>(m.rows(), core::How::Placed);
             cpu::matrix_vector_multiply(m, v, *out);
             return out;
         }
@@ -999,7 +999,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
             is_integer_or_bit(m.get_data_type()) && st != Structure::DENSE &&
             m.get_scalar().imag() == 0.0 && std::isfinite(m.get_scalar().real()) && !view_leaves_range(m) &&
             cls::closure(m) == nullptr) {
-            auto wide = made_vector(m.rows(), DataType::COMPLEX128, core::How::Placed);
+            auto wide = made_vector<std::complex<double>>(m.rows(), core::How::Placed);
             cpu::matrix_vector_multiply(m, v, *wide);
             auto out = as_vector(convert(*as_row_matrix(*wide), rd));
             debug_trace::set_last("cpu.matvec.bit_complex64");
@@ -1028,7 +1028,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
                 auto w = convert(m, m.get_data_type(), Keep::Structure);
                 return matrix_vector_multiply(factor_not_finite(*w) ? *write_out(m) : *w, v);
             }
-            auto wide = made_vector(m.rows(), DataType::FLOAT64, core::How::Placed);
+            auto wide = made_vector<double>(m.rows(), core::How::Placed);
             cpu::matrix_vector_multiply(m, v, *wide);
             auto out = as_vector(convert(*as_row_matrix(*wide), rd));
             debug_trace::set_last("cpu.matvec.rows_half");
