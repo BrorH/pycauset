@@ -10,13 +10,14 @@ permissions:
   actions: read
 jobs:
   watch:
-    name: Arnoldi hang ${{ matrix.engine }} ${{ matrix.n }}
+    name: Arnoldi hang fix ${{ matrix.start }} ${{ matrix.n }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        engine: ["52846667672", "52831040198"]  # r2 at fb5380e8 (hung), at 59ac7ac2 (before PR 1110)
+        engine: ["52883206569"]  # PR 1151 at 319e251c (the fix)
+        start: [as-installed, unwritten-data]  # the second: 1.3 GB written and not synced just before the first run
         n: [1, 2, 3, 4, 5, 6]
     env:
       PYTHONHASHSEED: "0"
@@ -39,6 +40,7 @@ jobs:
       - name: The step's command, five times
         run: |
           for i in 1 2 3 4 5; do
+            [ ${{ matrix.start }} = unwritten-data ] && dd if=/dev/zero of=/tmp/unwritten bs=1M count=1300 conv=notrunc 2> /dev/null
             export WATCH_LOG=$PWD/watch.$i
             PYTHONPATH=diag python -m pytest -p arnoldi_watch -o pythonpath= -o faulthandler_timeout=120 -v --tb=short -rfEsxX --durations=10 tests/scale/test_no_quadratic_ram.py > run.$i 2>&1 && rc=0 || rc=$?
             echo "RUN $i rc=$rc $(grep -c 'PASSED\|XFAIL' run.$i) cases; $(grep -E 'call .*(arnoldi|A.T @ A|\[A @ A)' run.$i | tr '\n' ' ')"
