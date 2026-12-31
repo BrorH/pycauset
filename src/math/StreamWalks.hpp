@@ -424,11 +424,7 @@ void mirror_pieces(const Step& step, const Side<C>& S, const MatrixBase& out, io
             if (!place || x != place + i0 * n + a) step.rows(v, {b - a}, i1 - i0, b - a, o, n);  // (else in place, as above)
             if (plain) put_rows(dst, o, i0, i1, a, b, n);
         };
-        struct Both : decltype(row), decltype(rows_at_once) {
-            using decltype(row)::operator();
-            using decltype(rows_at_once)::operator();
-        };
-        S.r.piece(p.g, p.p, Both{row, rows_at_once}, place ? place + p.g.i0 * n : nullptr);
+        S.r.piece(p.g, p.p, access::Overloaded{row, rows_at_once}, place ? place + p.g.i0 * n : nullptr);
     });
 }
 

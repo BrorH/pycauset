@@ -802,11 +802,7 @@ private:
             if (plain && kind == Structure::DENSE) return sink.rows(sink.ctx, i0, i1, j0, j1, reinterpret_cast<const C*>(run));
             for (uint64_t i = i0; i < i1; ++i) row(i, j0, j1, run + (i - i0) * (j1 - j0), true);
         };
-        struct Runs : decltype(row), decltype(rows) {
-            using decltype(row)::operator();
-            using decltype(rows)::operator();
-        };
-        access::read<In>(r.layout_, g, p, scratch, Runs{row, rows}, into, true, held.held ? held.runs() : nullptr);
+        access::read<In>(r.layout_, g, p, scratch, access::Overloaded{row, rows}, into, true, held.held ? held.runs() : nullptr);
     }
 
     // Mirror piece p of a transposed dense bit storage (the only piece its plan has): stored row r

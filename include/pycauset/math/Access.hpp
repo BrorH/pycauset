@@ -357,6 +357,14 @@ inline void ask_piece(const Layout& L, const Region& g, const Piece& p) {
     core::read_soon_runs(starts, sizes, count);
 }
 
+// Several callables as one, by their arguments (a row, or rows side by side).
+template <typename... F>
+struct Overloaded : F... {
+    using F::operator()...;
+};
+template <typename... F>
+Overloaded(F...) -> Overloaded<F...>;
+
 // Piece p of g: f(i, j0, j1, run, mirrored) for each logical row i with values in it, run[j - j0]
 // the stored value of (i, j) (mirrored: of (j, i)); a triangle's structural zeros as null runs
 // (direct) or In{} in the scratch (mirror: its rows over the piece's stored rows whole). A direct run is the storage itself; a mirror

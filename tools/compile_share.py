@@ -23,9 +23,10 @@ JOBS = int(os.environ.get("CMAKE_BUILD_PARALLEL_LEVEL", "4"))
 # balance depends on it: a unit that is not here counts as OTHER, and every run prints the real times.
 OTHER = 15
 SECONDS = {
-    "ValuesInt": 170, "CpuMatvecPacked": 135, "ValuesUInt": 111, "Scans": 128, "ValuesComplex": 85, "StreamWalksInt": 84,
-    "Gather": 83, "ValuesReal": 80, "Reductions": 70, "matrix_indexing": 69, "StreamWalksUInt": 59, "StreamWalksReal": 40,
-    "StreamWalksComplex": 35, "ScalarOps": 32, "ElementwiseMath": 30, "ZipCompare": 24,
+    "ValuesInt": 170, "CpuMatvecPacked": 135, "Scans": 128, "ValuesUInt": 111, "ValuesComplex": 85,
+    "StreamWalksInt": 84, "Gather": 83, "ValuesReal": 80, "Reductions": 70, "matrix_indexing": 69,
+    "StreamWalksUInt": 59, "StreamWalksReal": 40, "StreamWalksComplex": 35, "ScalarOps": 32,
+    "ElementwiseMath": 30, "ZipCompare": 24,
     **{f"Reduce{t}{bits}": 75 for t, sizes in (("Int", (8, 16, 32, 64)), ("UInt", (8, 16, 32, 64)), ("Float", (32, 64)),
                                                ("Complex", (64, 128))) for bits in sizes},
 }
