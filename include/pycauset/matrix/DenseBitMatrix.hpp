@@ -79,13 +79,10 @@ public:
     // Fill all logical entries with a value.
     void fill(bool value);
 
-    // Factory method for random matrices
-    static std::unique_ptr<DenseMatrix<bool>> random(uint64_t rows, uint64_t cols, double density,
-                                                const std::string& backing_file = "",
-                                                std::optional<uint64_t> seed = std::nullopt);
+    // Each entry 1 with probability `density`; the seed used is recorded.
+    void fill_random(double density, std::optional<uint64_t> seed = std::nullopt);
 
 private:
-    void fill_random(double density, std::optional<uint64_t> seed = std::nullopt);
     void calculate_stride();
     uint64_t stride_bytes_ = 0;
 };

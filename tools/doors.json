@@ -42,7 +42,6 @@
   "src/math/Gather.cpp | points_dense | data | waits: Part B, in-memory handle: operand": 1,
   "src/math/Gather.cpp | points_pieces | data | waits: Part B, in-memory handle: result": 1,
   "src/math/Gather.cpp | points_rows | data | waits: Part B, in-memory handle: result": 1,
-  "src/math/Gather.cpp | reshaped | data | waits: Part B, in-memory handle: result": 1,
   "src/math/Gather.cpp | rows_matrix | data | waits: Part B, in-memory handle: result": 1,
   "src/math/Gather.cpp | rows_vector | data | waits: Part B, in-memory handle: result": 1,
   "src/math/Gather.cpp | scatter_t | data | waits: Part B, in-memory handle: result": 2,

@@ -730,8 +730,9 @@ def test_a_refused_call_first_gets_back_the_resident_part_of_a_written_operand()
         # file, then leaves less than the slab LU's route needs, as at n = 16,000 under 1 GB.)
         pc.set_memory_limit(native._memory_pressure()["process_private"] + 352 * MIB)
         A = pc.zeros((n, n), dtype=pc.float64, storage="disk")
-        for r0 in range(0, n, 1000):
-            A[r0:r0 + 1000, :] = M[r0:r0 + 1000]
+        # (20 rows, under 1 MiB: a larger piece's import asks a plan, which takes the resident part for it.)
+        for r0 in range(0, n, 20):
+            A[r0:r0 + 20, :] = M[r0:r0 + 20]
         held = native._memory_pressure()["held_resident"]
         assert held >= 200 * MIB, held  # (the case: the operand's resident part holds the room)
         room = native._memory_budget()[0]

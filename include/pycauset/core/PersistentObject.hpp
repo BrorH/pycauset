@@ -148,6 +148,9 @@ public:
     // Access to IO Accelerator
     pycauset::core::IOAccelerator* get_accelerator() const;
 
+    // Refuses a shape past 2^63 bytes, as NumPy does (a plan asks it with the size: ObjectFactory::storage_bytes).
+    static void refuse_too_big(pycauset::Structure structure, pycauset::DataType data_type, uint64_t rows, uint64_t cols);
+
 protected:
     // Default constructor for subclasses that initialize later
     PersistentObject();

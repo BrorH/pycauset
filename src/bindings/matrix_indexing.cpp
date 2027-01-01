@@ -17,6 +17,7 @@
 #include "pycauset/math/Bitwise.hpp"
 #include "pycauset/math/BlockOps.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include <cmath>
 #include <limits>
 #include "bindings_common.hpp"
@@ -496,7 +497,8 @@ inline AssignmentValue<T> normalize_assignment_value(const py::object& value_in,
             if (target.basic && target.line && arr.ndim() > 1)
                 throw py::value_error("setting an array element with a sequence: the target has one dimension");
             py::list flat = np.attr("asarray")(value, py::arg("dtype") = "object").attr("ravel")().attr("tolist")();
-            auto m = std::make_shared<DenseMatrix<T>>(rows, cols);
+            auto made = new_matrix(core::Shape::of<T>(rows, cols), core::How::Placed);
+            std::shared_ptr m = as_class<DenseMatrix<T>>(std::move(made.out));
             for (uint64_t k = 0; k < rows * cols; ++k) m->set(k / cols, k % cols, py_to_element<T>(flat[k]));
             if (arr.ndim() == 0) {
                 out.scalar = m->get(0, 0);
@@ -536,12 +538,8 @@ inline AssignmentValue<T> normalize_assignment_value(const py::object& value_in,
             maybe_warn_assignment_cast<T>(src_dtype);
             auto converted = arr_t.request();
             const Wire* src = static_cast<const Wire*>(converted.ptr);  // C-ordered (c_style)
-            std::shared_ptr<DenseMatrix<T>> m;
-            {
-                std::optional<UninitializedStorage> u;  // every element is written below
-                if constexpr (!pycauset::rules::Rules<T>::is_bool) u.emplace();  // (bits: the rows' padding stays zeroed)
-                m = std::make_shared<DenseMatrix<T>>(rows, cols, std::string());
-            }
+            auto made = new_matrix(core::Shape::of<T>(rows, cols), every_value(MatrixTraits<T>::data_type));
+            std::shared_ptr m = as_class<DenseMatrix<T>>(std::move(made.out));
             fill_from_numpy(src, static_cast<ptrdiff_t>(cols), 1, rows, cols, m->get_data_type(), *m);
             out.is_scalar = false;
             out.mat = std::move(m);
@@ -1114,8 +1112,10 @@ inline py::object gather(const MatrixBase& mat, const Selection& sel) {
             else out_m = pycauset::gather_rows(mat, sel.rows, sel.cols);
             if (out_v || out_m) return out;
         }
-        if (sel.one_d) out_v = pycauset::ObjectFactory::create_vector(n, dt, pycauset::Structure::VECTOR);
-        else out_m = pycauset::ObjectFactory::create_matrix(sel.rows.size(), sel.cols.size(), dt, pycauset::Structure::DENSE);
+        pycauset::core::Plan plan;  // (the result's, while it is written; a few elements of mat are read)
+        const auto made = [&](auto&& m, auto& to) { plan = std::move(m.plan), to = std::move(m.out); };
+        if (sel.one_d) made(pycauset::new_vector(n, dt, pycauset::every_value(dt)), out_v);
+        else made(pycauset::new_matrix({sel.rows.size(), sel.cols.size(), dt}, pycauset::every_value(dt)), out_m);
         if (n == 0) return out;
         ValueChunk chunk;
         const auto each_chunk = [&](const auto& write) {

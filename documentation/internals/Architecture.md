@@ -370,7 +370,7 @@ progress ticks), **Lazy** (deferred or cached).
 | whole reductions (EW) | yes | n/a | reduce | yes (flat route through StoredRows) | yes (`"reduce"`) | own | n/a | yes | `sum`, `trace` cached; others not |
 | axis reductions (EW) | yes | n/a | reduce (`each_row`, `each_column`: the once-through loop's `line_totals`) | yes (band walk on the row parts) | **no** | own | yes (`Plan::make`) | yes | pending product: Python `ones @ A` |
 | scans (EW) | part: `dtype=` by NumPy in Python | yes | scan | yes (band walk) | yes | own (4 MB bands) | yes (`Plan::make`) | yes | no |
-| gathers, shapes, `triu` / `tril` (EW) | a's dtype | no: dense; `triu` / `tril` triangular by a Python rule | own loops | own row reader, Layout, StoredRows | gathers yes, scatters and `index_positions` no | part: private `Plan::step` copy | part: `reshape` by `make_unique`, band zeroing and scatters raw | yes | selections pending |
+| gathers, shapes, `triu` / `tril` (EW) | a's dtype | no: dense; `triu` / `tril` triangular by a Python rule | own loops | own row reader, Layout, StoredRows | gathers yes, results made by it (`gathered`; `positions_of` counts first); scatters no | part: private `Plan::step` copy | part: band zeroing and scatters raw | yes | selections pending |
 | structure checks, `kron`, `outer`, `dot`, `cross`, `diagonal` (EW) | part: `kron_dtype`, local mixed rules | no: dense | own | `read_rows` | structure checks, `kron`, `outer` yes; `dot` **no** | own | raw (`kron`, `outer`), `make_unique` (`dot`) | part | no cache |
 | dense `A @ B` (RAM, tiled, thin) ([[internals/engine-map/Linear algebra|LA]]) | yes | yes | `gemm_watched`, `tiled_gemm`, `panel_gemm` | mapping; StoredRows on the tiled route | yes (`matmul_cost`; result and digits by `Plan::make`) | part: `tiled_work` only on `ooc.tiled_gemm` | private writer; the digits' sums raw | yes | pending product |
 | integer products (LA) | yes + bounds | yes | `int_product_panels` | yes | yes | **yes** (`working()`) | yes | yes | yes |
@@ -389,8 +389,8 @@ progress ticks), **Lazy** (deferred or cached).
 | views, windows, bit views ([[internals/engine-map/Objects, lazy and derived values|OB]]) | yes | yes | n/a (O(1)) | n/a | n/a; a bit view's materialization none | n/a | materialization raw | no | derived by the algebra |
 | copy on write, `A.copy()`, unpickle (OB, [[internals/engine-map/Memory and IO|MI]]) | given | given | `ParallelCopy`, `copy_into` | mapping | trivial plan by design | own | mapping by design; `copy_into` sink | part | version bumped |
 | block matrices (OB) | part: two grid-dtype rules | grid | each leaf's entry | leaf's | leaf's | leaf's | leaf's | leaf's | cache per object |
-| NumPy import and export ([[internals/engine-map/Bindings|BI]]) | yes (one table) | dense | own copies | export: mapping | import no; export the guard | own | import raw | part: from 2^18 | export realizes |
-| indexing in the binding: `gather`, view fold, scatters (BI) | part: values cast by NumPy | part: own stored-position table | own | element `get` | **no** | own (16, 2^16) | raw, class `set` | **no** (GIL held) | windows pending |
+| NumPy import and export ([[internals/engine-map/Bindings|BI]]) | yes (one table) | dense | own copies | export: mapping | import yes (`new_matrix`, `new_vector`); export the guard | own | import raw | part: from 2^18 | export realizes |
+| indexing in the binding: `gather`, view fold, scatters (BI) | part: values cast by NumPy | part: own stored-position table | own | element `get` | part: what it makes (`new_matrix`) | own (16, 2^16) | raw, class `set` | **no** (GIL held) | windows pending |
 | `pc.save`, `pc.load` (BI, [[internals/engine-map/Python package|PY]]) | n/a | n/a | own hash and copy | StoredRows + `choose_read_route` | `_save_pending` yes, `_write_payload` no | own | sink; `save_npy` fallback raw | yes | pending saved; derived values saved |
 | values composed in Python: `mean`, `var`, `std`, `ptp`, `matrix_power`, `multi_dot`, `diff`, `cond` (PY) | part: Python tables | yes | part: engine passes plus Python | yes | per engine call | yes | yes | yes | via engine calls |
 | causal-set lines, layers, validation, plots (PY) | n/a | n/a | part: engine family then NumPy | part: exported lines | no | own | n/a | yes | `layers` recomputed |
@@ -1065,16 +1065,18 @@ date.
 - `src/math/VectorProducts.cpp`
 - `src/matrix/BlockMatrix.cpp`
 
-**`dtype.dispatch`**: runtime dtype and class to a C++ type (core/DTypeDispatch, core/ClassQuestions); 48 files outside its own.
+**`dtype.dispatch`**: runtime dtype and class to a C++ type (core/DTypeDispatch, core/ClassQuestions); 50 files outside its own.
 
 - `include/pycauset/math/DerivedAlgebra.hpp`
 - `include/pycauset/math/EntryPlan.hpp`
 - `include/pycauset/math/ScalarOps.hpp`
 - `src/bindings/bind_matrix.cpp`
+- `src/bindings/bind_order.cpp`
 - `src/bindings/bind_vector.cpp`
 - `src/bindings/bindings_common.hpp`
 - `src/bindings/matrix_indexing.cpp`
 - `src/bindings/numpy_import.hpp`
+- `src/bindings/operand.hpp`
 - `src/compute/cpu/CpuBlockKrylov.cpp`
 - `src/compute/cpu/CpuIterative.cpp`
 - `src/compute/cpu/CpuLinalg.cpp`

@@ -344,6 +344,97 @@ def test_a_step_that_writes_its_own_temporary_is_not_refused_past_the_memory(cal
     np.testing.assert_allclose(np.asarray(got), want, rtol=1e-12)
 
 
+def _indexing_cases():
+    """Indexing, masks, nonzero, imports and the constructors: what each makes is 1 MiB or more."""
+    n = 1100
+    rng = np.random.default_rng(12)
+    a, b = rng.integers(0, 90, (n, n)).astype(float), rng.random((n, n)) < 0.4
+    t, u = np.triu(a), np.triu(b, 1)
+    p, q = rng.permutation(n), rng.permutation(n)
+    rows, cols = rng.integers(0, n, 3 * n * 60), rng.integers(0, n, 3 * n * 60)
+    A, B, T, U = pc.matrix(a), pc.matrix(b), pc.triu(pc.matrix(a)), pc.triu(pc.matrix(b), 1)
+
+    def assigned(index, values):
+        x = a.copy()
+        x[index] = values
+        return x
+
+    def assign(index, values):
+        x = pc.matrix(a)
+        x[index] = values
+        return x
+
+    return {
+        "rows": (lambda: A[p], a[p]),
+        "columns": (lambda: A[:, q], a[:, q]),
+        "a grid": (lambda: A[np.ix_(p, q)], a[np.ix_(p, q)]),
+        "a triangle's rows": (lambda: T[p], t[p]),
+        "steps": (lambda: A[::-1, 1:], a[::-1, 1:]),
+        "a flip": (lambda: pc.flip(T, 0), t[::-1]),
+        "points": (lambda: A[rows, cols], a[rows, cols]),
+        "a bool matrix's points": (lambda: U[rows, cols], u[rows, cols]),
+        "a mask": (lambda: A[B], a[b]),
+        "a NumPy mask": (lambda: A[b], a[b]),
+        "nonzero": (lambda: pc.nonzero(B), np.nonzero(b)),
+        "argwhere": (lambda: pc.argwhere(U), np.argwhere(u)),
+        "flat positions": (lambda: pc.flatnonzero(A), np.flatnonzero(a)),
+        "a reshape": (lambda: A.reshape(n // 2, 2 * n), a.reshape(n // 2, 2 * n)),
+        "an import": (lambda: pc.matrix(a[::-1]), a[::-1]),
+        "a vector's import": (lambda: pc.vector(a[:, ::2].ravel()), a[:, ::2].ravel()),
+        "a list for an operand": (lambda: A + a.T, a + a.T),
+        "zeros": (lambda: pc.zeros((n, n)), np.zeros((n, n))),
+        "ones": (lambda: pc.ones((n, n)), np.ones((n, n))),
+        "set rows": (lambda: assign(p, a[::-1]), assigned(p, a[::-1])),
+        "set a mask": (lambda: assign(b, a[b] + 1), assigned(b, a[b] + 1)),
+    }
+
+
+@pytest.mark.parametrize("mib", [1, 20, None])
+def test_indexing_imports_and_constructors_make_what_their_plans_declare(mib):
+    """In memory and past it: nothing refused, and (the I/O check) nothing made beside the plans."""
+    limit = pc.get_memory_limit()
+    for call, (fn, want) in _indexing_cases().items():
+        if mib is not None:
+            pc.set_memory_limit(mib << 20)
+        try:
+            got = fn()
+            got = [pc.materialize(x) for x in got] if isinstance(got, tuple) else pc.materialize(got)
+        finally:
+            pc.set_memory_limit(limit)
+        for g, w in zip(got, want, strict=True) if isinstance(want, tuple) else [(got, want)]:
+            np.testing.assert_array_equal(np.asarray(g), w, err_msg=call)
+
+
+def test_nonzero_declares_exactly_what_it_found():
+    """Counted first, under a plan of its own; then two vectors of that many positions, no more."""
+    b = np.zeros((1500, 1500), bool)
+    b[::3] = True
+    found, plans = _plans(lambda: pc.nonzero(pc.matrix(b)))
+    assert [len(f) for f in found] == [b.sum()] * 2
+    assert plans[-1] == 2 * 8 * b.sum() and sum(plans[1:-1]) == 0  # (the import, the count, the results)
+
+
+def test_a_masks_count_and_its_values_each_name_the_mask():
+    """The mask is read twice, so both plans have it as an operand; the values' plan has the matrix too."""
+    n = 3000
+    a, mask = pc.ones((n, n)), pc.matrix(np.ones((n, n), bool))
+    nat._debug_kernel_log_start()
+    try:
+        picked = a[mask]
+    finally:
+        log = nat._debug_kernel_log_stop()
+    operands = [re.findall(r"operand (\d+) MB", line) for line in log if line.startswith("plan:")]
+    assert len(picked) == n * n and operands == [["1"], ["72", "1"]], log
+
+
+@pytest.mark.parametrize("make", [lambda: nat.TriangularMatrix(2**45, dtype="bool"),
+                                  lambda: nat.DenseVector(2**63 - 1, dtype="int8"), lambda: pc.zeros((2**62, 4))])
+def test_a_shape_past_what_can_be_addressed_is_refused_as_too_big(make):
+    """Its byte count wraps in 64 bits: the one size rule refuses it before the plan reads the number."""
+    with pytest.raises(ValueError, match="too big"):
+        make()
+
+
 @pytest.mark.parametrize("room", [40, 100, 200, 346])
 def test_a_file_multiplied_again_and_again_is_not_read_again_while_it_fits(tmp_path, room):
     """A 128 MB file times a vector and times four columns, over and over: each call reads it at most once (its plan's

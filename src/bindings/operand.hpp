@@ -144,9 +144,9 @@ inline std::unique_ptr<pycauset::MatrixBase> huge_int_compare(const pycauset::Ma
     using C = pycauset::CompareOp;
     const bool above = o.scalar.f > 0;  // k above every element
     const bool truth = above ? (op == C::Ne || op == C::Lt || op == C::Le) : (op == C::Ne || op == C::Gt || op == C::Ge);
-    auto out = std::make_unique<pycauset::DenseMatrix<bool>>(a.rows(), a.cols(), std::string());
-    if (truth) out->fill(true);
-    return out;
+    auto made = pycauset::new_matrix(pycauset::core::Shape::of<bool>(a.rows(), a.cols()), pycauset::core::How::Placed);
+    if (truth) pycauset::cls::expect<pycauset::DenseMatrix<bool>>(*made.out).fill(true);
+    return std::move(made.out);
 }
 
 // The other operand of `a & other` (| ^) as NumPy 2 reads it. A Python int (weak) takes an integer
