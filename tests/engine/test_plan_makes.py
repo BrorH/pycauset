@@ -631,23 +631,25 @@ class TestAnAssignmentsStorage:
         the new file's mapping (a 23 GB copy read 37 GB and wrote 40 on Windows); only the window is."""
         nat._set_explicit_reads(1, 1 << 20)
         try:
-            with pinned_room(1 << 20):
+            with pinned_room(4 << 20):
                 a = pc.matrix(self.X)
-                held, old, size = a.T, nat._storage_key(a), self.X.nbytes
+                held, old, size = a.T, nat._storage_key(a)[0], self.X.nbytes
 
                 def write():
                     a[3:9] = -1.0
 
-                plan = nat._plan_preview(write, 1 << 20)
+                plan = nat._plan_preview(write, 4 << 20)
                 slot = nat._io_ledger_start()
                 write()
                 entries = {e["key"]: e for e in nat._io_ledger_stop(slot)}
-                source, own = entries[old], entries[nat._storage_key(a)]
+                source, own = entries[old], entries[nat._storage_key(a)[0]]
                 print(plan["text"], source, own, sep="\n")
                 assert plan["read"] == plan["write"] == size
-                assert source["read"] == size and source["mapped_read"] == 0 and source["put"] == 0
+                assert size <= source["read"] <= size + 9 * 4096  # (eight pieces, a page at the edge of each)
+                assert source["mapped_read"] == source["put"] == 0
                 window = own["mapped_written"]
-                assert own["written"] == size and 6 * self.X[0].nbytes <= window <= 6 * self.X[0].nbytes + 2 * 4096
+                assert own["written"] + 4096 >= size  # (the page shared with the file's header goes through the mapping)
+                assert 6 * self.X[0].nbytes <= window <= 6 * self.X[0].nbytes + 2 * 4096
                 want = self.X.copy()
                 want[3:9] = -1.0
                 np.testing.assert_array_equal(np.asarray(a), want)

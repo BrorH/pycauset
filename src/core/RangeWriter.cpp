@@ -139,6 +139,10 @@ WriteRoute choose_write_route(MemoryMapper& m, bool whole, bool scattered) {
     return r;
 }
 
+// A file's piece: an eighth of a small one (the stored-rows source reads no wider pieces explicitly).
+static uint64_t copy_piece(uint64_t bytes) { return std::clamp<uint64_t>(bytes / 8, 1, io::kStreamPieceBytes); }
+uint64_t copy_held(uint64_t bytes) { return 2 * copy_piece(bytes); }
+
 // m's bytes [0, bytes) from `from`, up the file a piece at a time on the pool's threads (a new Windows file's first
 // write far up fills the file below it with zeros, which are written, read back and written again). `src`: the storage
 // `from` is the first byte of, none for memory of no storage: its pieces come from the stored-rows source, on its read route.
@@ -149,7 +153,7 @@ static void copy_pieces(MemoryMapper& m, const char* from, size_t bytes, const M
     const ReadRoute route = file ? choose_read_route(*src) : ReadRoute{};
     const access::Layout L = io::pitched_rows(from, bytes, 1, file);
     const uint64_t a = w.route().file_offset;
-    io::StoredRows(L, io::pieces_by_bytes(L, 0, bytes, 1, io::kStreamPieceBytes), io::Passes::once, {},
+    io::StoredRows(L, io::pieces_by_bytes(L, 0, bytes, 1, file ? copy_piece(bytes) : io::kStreamPieceBytes), io::Passes::once, {},
                    route.explicit_route() ? &route : nullptr).for_each([&](const io::RowPiece& q) {
         if (!w.explicit_route()) {
             char* const to = w.get(q.r0, q.r1 - q.r0);

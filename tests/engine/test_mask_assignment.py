@@ -199,7 +199,7 @@ def test_a_mask_writes_plan_and_report_are_the_pages_it_writes(which, dtype, tur
 
 @pytest.mark.parametrize("target", ["another matrix", "the mask's own storage"])
 def test_a_turned_mask_of_more_than_one_band(target):
-    """Its bits are read 32 MiB at a time, after the binding's own view of it is gone: the second band crashed Python."""
+    """Its bits are read 32 MiB at a time, when the binding has let its view go: the second band crashed Python."""
     n = 17000
     b = pc.zeros((n, n), dtype="bool")
     b[:, 3] = True

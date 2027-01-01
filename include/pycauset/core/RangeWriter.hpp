@@ -121,6 +121,8 @@ WriteRoute choose_write_route(MemoryMapper& m, bool whole, bool scattered = fals
 void copy_into(MemoryMapper& m, const void* src, size_t bytes);
 // (All of m's bytes, from the first of src's, read as the stored-rows source reads a storage once.)
 void copy_into(MemoryMapper& m, const MemoryMapper& src);
+// What that reading holds of a file of `bytes`, its caller's plan's to declare: a piece being written and the next one.
+uint64_t copy_held(uint64_t bytes);
 
 class RangeWriter {
 public:
