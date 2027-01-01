@@ -1865,7 +1865,7 @@ WriteRun lines_run(const DenseMatrix<T>& d, uint64_t lo, uint64_t hi, uint64_t n
     uint64_t line, l0 = 0;
     if constexpr (rules::Rules<T>::is_bool) line = d.stride_bytes();
     else line = d.base_cols() * sizeof(T), l0 = d.row_offset();
-    return {(l0 + lo) * line + part.first, part.second - part.first, n > 1 ? (hi - lo) * line / (n - 1) : line, n};
+    return {(l0 + lo) * line + part.first, part.second - part.first, n > 1 ? (hi - lo) * line / (n - 1) : std::max(line, part.second - part.first), n};
 }
 
 // The plan of a scatter into d, its write gate opened under it (PersistentObject::open_write), for the bytes it
@@ -2043,7 +2043,7 @@ bool scatter_t(MatrixBase& a, const Targets& to, const ScatterValues& values) {
             const double share = anywhere ? std::min(1.0, pages / static_cast<double>(count)) : 1.0;
             const auto places = [&](uint64_t k) { return share < 1.0 ? static_cast<uint64_t>(static_cast<double>(k) * share) : k; };
             WriteRun r = lines_run(*d, lo, lo, 1, part);
-            r.bytes += (hi - 1 - lo) * width * sizeof(W);
+            r.bytes += (hi - 1 - lo) * width * sizeof(W), r.stride = 0;  // (one run over the lines)
             out.wrote(r, places(k1) - places(k0));
         };
         const auto line_of = line_part(*d, Positions::run(0, t ? d->rows() : d->cols()));
