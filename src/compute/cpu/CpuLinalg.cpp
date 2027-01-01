@@ -101,6 +101,16 @@ core::Cost cpu::lapack_cost(const char* label, DataType dt, double held, std::in
     return c;
 }
 
+// OpenBLAS's working buffers, a share for each thread, touched by the process's first blocked call and kept after: up to
+// 34.4 MiB on the maintainer's PC with 20 threads (inv of 1,500; solve of 3,000 27.0; 1 January 2027), 1-9 MB at n = 800-2,000
+// on a cloud machine (each call in a process of its own, beside its arrays and workspace). Counted for a copy of at least
+// 12 MiB; a smaller call's share stays within the reserve. (It was 32 MiB, of which 24 were the speed probe's three blocks:
+// WorkEstimate.cpp claims its own.)
+double cpu::blas_buffers(double copy_bytes) {
+    constexpr double kMiB = double(uint64_t{1} << 20);
+    return copy_bytes >= 12 * kMiB ? std::max(12.0, 1.75 * static_cast<double>(ThreadPool::get_num_threads())) * kMiB : 0.0;
+}
+
 namespace {
 // The bytes a dense factorization holds while the routine runs: its own buffers (`held` elements of `dt`) and the
 // workspace LAPACK's query asks for (blas::*_workspace, which LAPACKE allocates around the call); `kept` elements of
@@ -112,14 +122,8 @@ struct Held {
         const double width = rules::element_bits(dt) / 8, real = width / (is_complex_dtype(dt) ? 2 : 1);
         bytes = (held + ws.work) * width + ws.rwork * real + ws.iwork * sizeof(lapack_int);
         writing = kept * width;
-        // And OpenBLAS's working buffers, a share for each thread, touched by the process's first blocked call and kept
-        // after: up to 34.4 MiB on the maintainer's PC with 20 threads (inv of 1,500; solve of 3,000 27.0; 1 January 2027),
-        // 1-9 MB at n = 800-2,000 on a cloud machine (each call in a process of its own, beside its arrays and workspace).
-        // Counted for a copy of at least 12 MiB; a smaller call's share stays within the reserve. (It was 32 MiB, of which
-        // 24 were the speed probe's three blocks: WorkEstimate.cpp claims its own.)
-        constexpr double kMiB = double(uint64_t{1} << 20);
-        const double buffers = std::max(12.0, 1.75 * static_cast<double>(ThreadPool::get_num_threads())) * kMiB;
-        if (held * width >= 12 * kMiB) bytes += buffers, writing += buffers;
+        const double buffers = cpu::blas_buffers(held * width);
+        bytes += buffers, writing += buffers;
     }
 };
 

@@ -18,7 +18,6 @@
 #include "pycauset/core/Stored.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/Load.hpp"
-#include "pycauset/math/ScalarOps.hpp"  // is_plain
 #include "pycauset/matrix/DenseMatrix.hpp"
 
 #include "CpuKernelsCommon.hpp"
@@ -843,28 +842,21 @@ SchurFunction schur_function_typed(const MatrixBase& in, bool log, bool upper, c
     return res;
 }
 
-template <typename F>
-void with_blas_type(const MatrixBase& m, const char* op, F&& f) {
-    if (m.get_structure() != Structure::DENSE || !is_plain(m) || m.rows() != m.cols() ||
-        !visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(m.get_data_type(), f))
-        throw std::logic_error(std::string(op) + ": the kernel's input is a plain square dense matrix of a LAPACK dtype");
-}
-
 }  // namespace
 
 // Its scratch in memory: A and its powers (A2, A4, A6), two sums of them, U, V, the solution X and, for a full matrix,
 // the factor of V - U.
 ExpmCost expm_cost(uint64_t n, DataType dt, bool upper) {
     const double nn = static_cast<double>(n) * static_cast<double>(n) * (rules::element_bits(dt) / 8);
-    // (At the solve: A, its three powers, U, V, W and the solution; a full matrix's solve has one more.)
-    ExpmCost c{lapack_cost("expm", dt, (upper ? 8.0 : 9.0) * nn), {}};
+    // (At the solve, and not the load, whose staging is at most one more beside A: A, its three powers, U, V, W and the solution; a full matrix's solve has one more.)
+    ExpmCost c{lapack_cost("expm", dt, (upper ? 8.0 : 9.0) * nn + blas_buffers(nn)), {}};
     c.out = c.returned("result", {n, n, dt, upper ? Structure::TRIANGULAR : Structure::DENSE, upper}, core::How::Once);
     return c;
 }
 
-std::unique_ptr<MatrixBase> expm(const MatrixBase& a, bool upper, core::Plan& plan, const ExpmCost& stores) {
+std::unique_ptr<MatrixBase> expm(const MatrixBase& a, DataType dt, bool upper, core::Plan& plan, const ExpmCost& stores) {
     auto out = plan.make(stores.out);
-    with_blas_type(a, "expm", [&](auto tag) { expm_typed<typename decltype(tag)::type>(a, *out, upper); });
+    visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) { expm_typed<typename decltype(tag)::type>(a, *out, upper); });
     return out;
 }
 
@@ -875,17 +867,17 @@ std::unique_ptr<MatrixBase> expm(const MatrixBase& a, bool upper, core::Plan& pl
 SchurCost schur_cost(uint64_t n, DataType dt, bool log, bool upper) {
     const double nn = static_cast<double>(n) * static_cast<double>(n) * (rules::element_bits(dt) / 8);
     const bool real = !is_complex_dtype(dt);
-    SchurCost c{lapack_cost(log ? "logm" : "sqrtm", dt, (log ? (real ? 14.0 : 7.0) : real ? 6.0 : 4.0) * nn), {}};
+    SchurCost c{lapack_cost(log ? "logm" : "sqrtm", dt, (log ? (real ? 14.0 : 7.0) : real ? 6.0 : 4.0) * nn + blas_buffers(nn)), {}};
     const Structure st = upper ? Structure::TRIANGULAR : Structure::DENSE;
     c.complex = c.returned("result", {n, n, promotion::resolve_complex(dt), st, upper}, core::How::Once);
     if (real) c.real = c.returned("real result", {n, n, dt, st, upper}, core::How::Once);
     return c;
 }
 
-SchurFunction schur_function(const MatrixBase& a, bool log, bool upper, core::Plan& plan, const SchurCost& stores) {
+SchurFunction schur_function(const MatrixBase& a, DataType dt, bool log, bool upper, core::Plan& plan, const SchurCost& stores) {
     SchurFunction res;
-    with_blas_type(a, log ? "logm" : "sqrtm",
-                   [&](auto tag) { res = schur_function_typed<typename decltype(tag)::type>(a, log, upper, plan, stores); });
+    visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(
+        dt, [&](auto tag) { res = schur_function_typed<typename decltype(tag)::type>(a, log, upper, plan, stores); });
     return res;
 }
 

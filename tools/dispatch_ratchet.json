@@ -93,7 +93,6 @@
     "src/bindings/bind_vector.cpp": 1,
     "src/bindings/bindings_common.hpp": 1,
     "src/compute/cpu/CpuMatmul.cpp": 7,
-    "src/compute/cpu/CpuMatrixFunctions.cpp": 1,
     "src/compute/cpu/CpuMatvecHalf.cpp": 1,
     "src/compute/cpu/CpuMatvecPacked.cpp": 3,
     "src/compute/cpu/CpuProductPanels.cpp": 2,

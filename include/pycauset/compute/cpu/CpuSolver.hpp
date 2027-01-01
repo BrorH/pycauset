@@ -110,6 +110,8 @@ std::unique_ptr<MatrixBase> compute_k_matrix(const TriangularMatrix<bool>& C, do
 // nothing and names the numbers; the kernels do not check again.
 core::Cost lapack_cost(const char* label, DataType dt, double held, std::initializer_list<const MatrixBase*> loaded = {},
                        double writing = -1);
+// What OpenBLAS's own buffers take beside a routine whose copy of a matrix is `copy_bytes`: part of `held` and `writing`.
+double blas_buffers(double copy_bytes);
 // ?heevd and ?geev of an n x n operand, with or without the vectors. (Past the memory their refusals point to the
 // top-k solvers, which work out of core.)
 struct EigenStores {
@@ -165,8 +167,7 @@ std::unique_ptr<MatrixBase> structured_inverse(const MatrixBase& A, DataType dt,
 
 // Matrix functions (CpuMatrixFunctions.cpp; the entries are math/MatrixFunctions.cpp).
 // e^A by Pade approximation with scaling and squaring (Al-Mohy & Higham 2009, as scipy.linalg's
-// expm). Contract: `a` a plain square DenseMatrix<T> (T float32 / float64 / complex64 /
-// complex128), `out` a DenseMatrix<T> of its size. `upper`: a's class is an upper triangle
+// expm) in `dt`, a LAPACK dtype. `a`: any square matrix, read straight into the routine's copy (math/Load.hpp). `upper`: a's class is an upper triangle
 // (products and the solve triangular, the diagonal and superdiagonal formed directly at each
 // squaring); the result is then a packed upper triangle too. Its plan, of an expm_cost, makes the result
 // and grants the square matrices it works on.
@@ -175,11 +176,11 @@ struct ExpmStores {
 };
 using ExpmCost = core::CostOf<ExpmStores>;
 ExpmCost expm_cost(uint64_t n, DataType dt, bool upper);
-std::unique_ptr<MatrixBase> expm(const MatrixBase& a, bool upper, core::Plan& plan, const ExpmCost& stores);
+std::unique_ptr<MatrixBase> expm(const MatrixBase& a, DataType dt, bool upper, core::Plan& plan, const ExpmCost& stores);
 // The principal square root (log = false) or logarithm (log = true) through a Schur form A =
 // Z T Z^H (?gees; `upper`: a is upper triangular and is its own Schur form), as scipy.linalg's
-// sqrtm / logm. Contract: `a` a plain square DenseMatrix<T> of a LAPACK dtype, finite (else
-// std::invalid_argument). The value is new, of a's dtype when real input has a real result (no
+// sqrtm / logm, in `dt`, a LAPACK dtype. `a`: any square matrix, finite (the caller's check), read straight
+// into the routine's copy. The value is new, of `dt` when real input has a real result (no
 // eigenvalue on the negative real axis; logm's imaginary rounding is dropped then), else of its
 // complex dtype; a packed triangle when `upper`. logm of a singular matrix raises linalg_error.
 struct SchurFunction {
@@ -194,7 +195,7 @@ struct SchurStores {
 };
 using SchurCost = core::CostOf<SchurStores>;
 SchurCost schur_cost(uint64_t n, DataType dt, bool log, bool upper);
-SchurFunction schur_function(const MatrixBase& a, bool log, bool upper, core::Plan& plan, const SchurCost& stores);
+SchurFunction schur_function(const MatrixBase& a, DataType dt, bool log, bool upper, core::Plan& plan, const SchurCost& stores);
 
 // Eigen Solvers. `not_finite`: a std::runtime_error with this message for an inf or nan element (null: LAPACK's, NumPy's).
 // Hermitian/Symmetric (Real eigenvalues)

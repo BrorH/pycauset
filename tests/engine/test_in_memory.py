@@ -150,3 +150,16 @@ def test_the_row_order_in_a_file_is_in_the_plan():
     assert file
     assert plan["over"] == 0 and plan["peak"] >= 8 * m, plan
     assert np.array_equal(np.sort(to_np(p)), np.arange(m))
+
+
+@pytest.mark.parametrize("f", ["expm", "sqrtm", "logm"])
+@pytest.mark.parametrize("make", [lambda m: m, lambda m: m.T, pc.triu], ids=["plain", "transposed", "triangle"])
+@pytest.mark.parametrize("dtype", ["int32", "float64"])
+def test_a_matrix_function_reads_its_operand_into_one_copy(f, make, dtype):
+    """It was written out dense in the LAPACK dtype first, and that matrix copied: a square more than its plan claimed
+    (805 MB held for an expm of 3,000; found on the PC with PR 1203)."""
+    a = make(pc.matrix((np.eye(60) * 9 + np.arange(3600).reshape(60, 60) % 2).astype(dtype)))
+    nat._debug_kernel_log_start()
+    getattr(pc, f)(a)
+    log = nat._debug_kernel_log_stop()
+    assert any(k.startswith(f"cpu.{f}") for k in log) and "convert.map" not in log

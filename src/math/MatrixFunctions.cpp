@@ -113,23 +113,23 @@ std::unique_ptr<MatrixBase> symmetric_fn(const MatrixBase& a, Fn f) {
     return pack_as(*r, cplx || !hermitian_input ? Structure::SYMMETRIC : Structure::HERMITIAN);
 }
 
-// f of a plain matrix or an upper triangle (`upper`; its value one too) by its dense kernel: `a` written out dense
-// in `dt`, after the kernel's plan (its RAM claimed for the call; before anything is written: CpuSolver.hpp).
+// f of a plain matrix or an upper triangle (`upper`; its value one too) by its dense kernel, which reads `a` into its
+// own copy in `dt` under its plan (CpuSolver.hpp).
 MatrixFunctionResult by_kernel(const MatrixBase& a, DataType dt, Fn f, bool upper) {
     const auto run = [&](auto cost, const auto& kernel) {
         core::Plan plan = entry_plan({&a}, std::move(cost));
         order::build_planned(a);  // a causal matrix of points builds its bits here (RelationMatrix.hpp)
-        return kernel(*convert(a, dt), plan, cost);
+        return kernel(plan, cost);
     };
     MatrixFunctionResult res;
     if (f == Fn::Exp) {
-        res.value = run(cpu::expm_cost(a.rows(), dt, upper), [&](const MatrixBase& d, core::Plan& plan, const cpu::ExpmCost& c) {
-            return cpu::expm(d, upper, plan, c);
+        res.value = run(cpu::expm_cost(a.rows(), dt, upper), [&](core::Plan& plan, const cpu::ExpmCost& c) {
+            return cpu::expm(a, dt, upper, plan, c);
         });
         return res;
     }
-    auto r = run(cpu::schur_cost(a.rows(), dt, f == Fn::Log, upper), [&](const MatrixBase& d, core::Plan& plan, const cpu::SchurCost& c) {
-        return cpu::schur_function(d, f == Fn::Log, upper, plan, c);
+    auto r = run(cpu::schur_cost(a.rows(), dt, f == Fn::Log, upper), [&](core::Plan& plan, const cpu::SchurCost& c) {
+        return cpu::schur_function(a, dt, f == Fn::Log, upper, plan, c);
     });
     res.value = std::move(r.value);
     res.singular = r.singular;
