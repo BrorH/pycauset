@@ -13,6 +13,7 @@
 #include "pycauset/core/MatrixTraits.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/Types.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/vector/DenseVector.hpp"
 
 namespace pycauset {
@@ -56,6 +57,30 @@ struct EntryCost : core::Stores {
     Work need;
 };
 core::Plan entry_plan(const EntryCost& cost);
+
+// A new storage its caller fills while `plan` lives: a gather's result, an array read in, zeros. Never the open
+// destination's (an operand may be read in while it is open: made_matrix for a result that may go there).
+template <class M>
+struct Made {
+    core::Plan plan;
+    std::unique_ptr<M> out;
+};
+// `reads`: the matrices read whole while it is filled.
+Made<MatrixBase> new_matrix(const core::Shape& shape, core::How how, std::span<const MatrixBase* const> reads = {});
+Made<VectorBase> new_vector(uint64_t n, DataType dtype, core::How how, std::span<const MatrixBase* const> reads = {});
+template <typename T>
+Made<VectorBase> new_vector(uint64_t n, core::How how) {
+    return new_vector(n, MatrixTraits<T>::data_type, how);
+}
+// A new storage as the class it was made of.
+template <class C, class M>
+std::unique_ptr<C> as_class(std::unique_ptr<M> made) {
+    C& typed = cls::expect<C>(*made);
+    made.release();
+    return std::unique_ptr<C>(&typed);
+}
+// How a caller that writes every value of a dense matrix or a vector fills it: bits among zeros (a row's padding).
+inline core::How every_value(DataType dtype) { return rules::element_bits(dtype) < 8 ? core::How::Placed : core::How::Once; }
 
 // The one storage of a step below a call's entry, where its class or dtype is known only there (a product's route
 // picks it): made by a plan of its own, inside the call's. A matrix may be the call's result (Destination.hpp).

@@ -43,16 +43,20 @@ uint64_t ObjectFactory::storage_bytes(uint64_t rows, uint64_t cols, DataType dty
 }
 
 uint64_t ObjectFactory::storage_bytes(const core::Shape& s) {
+    const auto sized = [&](uint64_t bytes) {
+        PersistentObject::refuse_too_big(s.structure, s.dtype, s.rows, s.cols);
+        return bytes;
+    };
     if (s.structure == Structure::VECTOR)
-        return visit_dtype(s.dtype, [&](auto tag) { return DenseVectorOf<typename decltype(tag)::type>::type::storage_bytes(s.rows); });
-    return visit_structure(s.structure, [&](auto st) -> uint64_t {
+        return sized(visit_dtype(s.dtype, [&](auto tag) { return DenseVectorOf<typename decltype(tag)::type>::type::storage_bytes(s.rows); }));
+    return sized(visit_structure(s.structure, [&](auto st) -> uint64_t {
         constexpr Structure S = decltype(st)::value;
         return visit_dtype(s.dtype, [&](auto tag) -> uint64_t {
             using T = typename decltype(tag)::type;
             if constexpr (!offered<S, T>()) throw_unsupported(S, s.dtype);
             else return ClassOf<S, T>::type::storage_bytes(s.rows, s.cols, s.has_diagonal);
         });
-    });
+    }));
 }
 
 std::unique_ptr<MatrixBase> ObjectFactory::make(const core::Shape& s, core::How how) {

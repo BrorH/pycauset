@@ -142,6 +142,29 @@ void PersistentObject::copy_storage_now(bool bytes) {
     accelerator_.reset();
 }
 
+// The byte counts are 64-bit products, which wrapped for shapes past 2^64 bytes
+// (pc.zeros((2**61,)) allocated 0 bytes; reads were garbage, a write crashed). The stored elements
+// times their size, in double (ample at this bound), stay below NumPy's limit, 2^63 bytes, or the
+// shape is refused with NumPy's ValueError.
+void PersistentObject::refuse_too_big(pycauset::Structure structure, pycauset::DataType data_type, uint64_t rows, uint64_t cols) {
+    using S = pycauset::Structure;
+    using D = pycauset::DataType;
+    // The rulebook's element width; a storage of no dtype (UNKNOWN: a grid's) counts as 64 bits.
+    const int width = pycauset::rules::element_bits(data_type);
+    if (width == 0 && data_type != D::UNKNOWN)
+        throw std::logic_error(std::string("no element width for dtype ") + pycauset::dtype_name(data_type));
+    const double bits = width == 0 ? 64 : width;
+    const double r = static_cast<double>(rows), c = static_cast<double>(cols);
+    double elements = r * c;
+    if (structure == S::IDENTITY) elements = 0;
+    else if (structure == S::DIAGONAL) elements = r < c ? r : c;
+    else if (structure == S::TRIANGULAR || structure == S::SYMMETRIC || structure == S::ANTISYMMETRIC ||
+             structure == S::HERMITIAN || structure == S::SKEW_HERMITIAN) elements = r * r / 2;
+    if (elements * bits / 8 >= 9223372036854775808.0)
+        throw std::invalid_argument(
+            "array is too big; `arr.size * arr.dtype.itemsize` is larger than the maximum possible size.");
+}
+
 void PersistentObject::initialize_storage(uint64_t size_in_bytes,
                                    const std::string& backing_file,
                                    const std::string& fallback_prefix,
@@ -152,29 +175,7 @@ void PersistentObject::initialize_storage(uint64_t size_in_bytes,
                                    uint64_t cols,
                                    size_t offset,
                                    bool create_new) {
-    // The callers' byte counts are 64-bit products, which wrapped for shapes past
-    // 2^64 bytes (pc.zeros((2**61,)) allocated 0 bytes; reads were garbage, a write crashed).
-    // The stored elements times their size, in double (ample at this bound), stay below
-    // NumPy's limit, 2^63 bytes, or the shape is refused with NumPy's ValueError.
-    if (create_new) {
-        using S = pycauset::Structure;
-        using D = pycauset::DataType;
-        // The rulebook's element width; a storage of no dtype (UNKNOWN: a grid's) counts as 64 bits.
-        const int width = pycauset::rules::element_bits(data_type);
-        if (width == 0 && data_type != D::UNKNOWN)
-            throw std::logic_error(std::string("no element width for dtype ") + pycauset::dtype_name(data_type));
-        const double bits = width == 0 ? 64 : width;
-        const double r = static_cast<double>(rows), c = static_cast<double>(cols);
-        double elements = r * c;
-        if (structure == S::IDENTITY) elements = 0;
-        else if (structure == S::DIAGONAL) elements = r < c ? r : c;
-        else if (structure == S::TRIANGULAR || structure == S::SYMMETRIC || structure == S::ANTISYMMETRIC ||
-                 structure == S::HERMITIAN || structure == S::SKEW_HERMITIAN) elements = r * r / 2;
-        if (elements * bits / 8 >= 9223372036854775808.0) {
-            throw std::invalid_argument(
-                "array is too big; `arr.size * arr.dtype.itemsize` is larger than the maximum possible size.");
-        }
-    }
+    if (create_new) refuse_too_big(structure, data_type, rows, cols);
     uint64_t final_size = size_in_bytes;
     if (final_size < min_size_bytes) {
         final_size = min_size_bytes;

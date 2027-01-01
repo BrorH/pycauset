@@ -318,13 +318,13 @@ void bind_order(py::module_& m) {
         "_points_matrix",
         [](const order::EmbeddedPoints& p) -> std::shared_ptr<MatrixBase> {
             const uint64_t n = p.rows(), d = static_cast<uint64_t>(p.space().dimension());
-            auto out = std::make_shared<DenseMatrix<double>>(n, d);
+            auto made = pycauset::new_matrix(pycauset::core::Shape::of<double>(n, d), pycauset::core::How::Once);
             const double* c = p.coords();
-            pycauset::io::write_rows<double>(*out, d, [&](uint64_t k0, uint64_t k1, double* o) {
+            pycauset::io::write_rows<double>(cls::expect<DenseMatrix<double>>(*made.out), d, [&](uint64_t k0, uint64_t k1, double* o) {
                 for (uint64_t k = k0; k < k1; ++k)
                     for (uint64_t a = 0; a < d; ++a) o[(k - k0) * d + a] = c[a * n + k];
             });
-            return out;
+            return std::move(made.out);
         },
         py::arg("points"));
     // Builds a causal matrix's bits now, as asked (no notice): a no-op once built or for stored bits.

@@ -34,7 +34,6 @@
 #include "pycauset/core/IOAccelerator.hpp"  // runs_ahead
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
-#include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/Stored.hpp"
 #include "pycauset/core/StoredRows.hpp"
@@ -166,16 +165,11 @@ PYCAUSET_NOINLINE void transposed_rows(const T* base, uint64_t bc, Positions rp,
 // get(i, j) reads storage (row_offset + i, col_offset + j), swapped when transposed: base points
 // at (row_offset, col_offset), `bc` storage columns a row.
 template <typename T>
-std::unique_ptr<MatrixBase> grid_dense(const DenseMatrix<T>& a, Positions rows, Positions cols, LoopRunner run) {
+void grid_dense(const DenseMatrix<T>& a, Positions rows, Positions cols, LoopRunner run, DenseMatrix<T>& out) {
     const uint64_t nr = rows.size(), nc = cols.size();
-    std::unique_ptr<DenseMatrix<T>> out;
-    {
-        UninitializedStorage u;  // every element is written below
-        out = std::make_unique<DenseMatrix<T>>(nr, nc, std::string());
-    }
-    out->set_scalar(a.get_scalar());
-    out->set_conjugated(a.is_conjugated());
-    if (nr == 0 || nc == 0) return out;
+    out.set_scalar(a.get_scalar());
+    out.set_conjugated(a.is_conjugated());
+    if (nr == 0 || nc == 0) return;
     const auto pin = a.shared_mapper();  // the storage stays alive while the loop runs
     const uint64_t bc = a.base_cols();
     const T* base = a.data(PYCAUSET_READ) + a.row_offset() * bc + a.col_offset();
@@ -189,7 +183,7 @@ std::unique_ptr<MatrixBase> grid_dense(const DenseMatrix<T>& a, Positions rows, 
         // 2,048 went to the pool as 2^17 elements: 90 us, NumPy's single-threaded copy 22).
         const uint64_t work = contiguous ? (nc * sizeof(T) + 7) / 8 : nc;
         run_loop(run, nr * nc, [&] {
-            io::write_rows<T>(*out, work, [&](uint64_t i0, uint64_t i1, T* dst) {
+            io::write_rows<T>(out, work, [&](uint64_t i0, uint64_t i1, T* dst) {
                 for (uint64_t r = i0; r < i1; ++r) {
                     const T* __restrict s = base + rp[r] * bc;
                     T* __restrict d = dst + (r - i0) * nc;
@@ -222,11 +216,11 @@ std::unique_ptr<MatrixBase> grid_dense(const DenseMatrix<T>& a, Positions rows, 
             // least, or a stored row's line was read a band of rows at a time).
             constexpr uint64_t kTile = 32;
             run_loop(run, nr * nc, [&] {
-                io::write_rows<T>(*out, nc, kTile, [&](uint64_t i0, uint64_t i1, T* dst) {
+                io::write_rows<T>(out, nc, kTile, [&](uint64_t i0, uint64_t i1, T* dst) {
                     transposed_rows<T>(base, bc, rows.from(i0), i1 - i0, cols, dst);
                 });
             });
-            return out;
+            return;
         }
         // Rows out of order (A.T[p], p a permutation), or a source read by pieces. In selection
         // order a band read a value of every stored row's page a row, each value its own page walk
@@ -243,7 +237,7 @@ std::unique_ptr<MatrixBase> grid_dense(const DenseMatrix<T>& a, Positions rows, 
         const uint64_t row = nc * sizeof(T);
         constexpr uint64_t kHeld = uint64_t{64} << 20;
         run_loop(run, nr * nc, [&] {
-            io::Stored s(*out, /*whole=*/true);
+            io::Stored s(out, /*whole=*/true);
             access::Bands band{0, core::Plan()};
             uint64_t held = kHeld;
             if (s.layout().file && nr * row > kHeld) {
@@ -290,7 +284,6 @@ std::unique_ptr<MatrixBase> grid_dense(const DenseMatrix<T>& a, Positions rows, 
             s.finish();
         });
     }
-    return out;
 }
 
 // f(tag) with the dtype tag of a dense storage `a` (f then takes it as its DenseMatrix<T>:
@@ -300,51 +293,57 @@ void dense_typed(const MatrixBase& a, F&& f) {
     if (a.get_structure() == Structure::DENSE) visit_dtype(a.get_data_type(), f);
 }
 
-// The call's plan of a gather entry (E4 site 31): a's record and a rows x cols result
-// of a's dtype (pycauset::entry_plan). gathered() makes it before its kernel; the mask gather once
-// it has counted its values.
-inline core::Plan gather_plan(const MatrixBase& a, uint64_t rows, uint64_t cols) {
+// A gather's result, a dense matrix of rows x cols or a vector of rows * cols values of a's dtype, and the call's plan.
+template <class M>
+Made<M> gather_result(const MatrixBase& a, uint64_t rows, uint64_t cols) {
     const MatrixBase* const in[] = {&a};
+    const DataType dt = a.get_data_type();
     work::add(double(rows) * double(cols), work::Route::gather);  // (the values gathered: core/WorkCount.hpp)
-    return entry_plan(in, result_bytes_of(rows, cols, a.get_data_type(), Structure::DENSE));
+    if constexpr (std::is_base_of_v<VectorBase, M>) return new_vector(rows * cols, dt, every_value(dt), in);
+    else return new_matrix({rows, cols, dt}, every_value(dt), in);
+}
+
+// The one front of the gather entries (E4 site 31): the result, then kernel(tag, out) for a's element type, which writes
+// every value of it.
+template <class M, typename F>
+std::unique_ptr<M> gathered(const MatrixBase& a, uint64_t rows, uint64_t cols, F&& kernel) {
+    Made<M> made = gather_result<M>(a, rows, cols);
+    visit_dtype(a.get_data_type(), [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        kernel(tag, cls::expect<std::conditional_t<std::is_same_v<M, VectorBase>, DenseVector<T>, DenseMatrix<T>>>(*made.out));
+    });
+    return std::move(made.out);
 }
 
 // ---------------------------------------------------------------- dense points (1-D results)
 
-// A new uninitialised dense vector of `count` values gathered from `a`, a's view kept on it, or
-// with the integer factor `k` returned for the caller to fold in (k != 1: folded_int_factor).
+// a's view kept on `out`, the values gathered from it, or the integer factor returned for the caller to fold in
+// (not 1: folded_int_factor).
 template <typename T>
-std::unique_ptr<DenseVector<T>> points_out(const DenseMatrix<T>& a, uint64_t count, int64_t& k) {
-    std::unique_ptr<DenseVector<T>> out;
-    {
-        UninitializedStorage u;  // every element is written by the caller
-        out = std::make_unique<DenseVector<T>>(count, std::string());
-    }
-    k = folded_int_factor<T>(a);
+int64_t keep_view(const DenseMatrix<T>& a, DenseVector<T>& out) {
+    const int64_t k = folded_int_factor<T>(a);
     if (k == 1) {
-        out->set_scalar(a.get_scalar());
-        out->set_conjugated(a.is_conjugated());
+        out.set_scalar(a.get_scalar());
+        out.set_conjugated(a.is_conjugated());
     }
-    return out;
+    return k;
 }
 
 template <typename T>
-std::unique_ptr<VectorBase> points_dense(const DenseMatrix<T>& a, Positions rows, Positions cols, uint64_t count,
-                                         LoopRunner run) {
+void points_dense(const DenseMatrix<T>& a, Positions rows, Positions cols, uint64_t count, LoopRunner run,
+                  DenseVector<T>& out) {
     const uint64_t rs = rows.size() == 1 ? 0 : 1, cs = cols.size() == 1 ? 0 : 1;
     const uint64_t* const rp = rows.pair_axis();
     const uint64_t* const cp = cols.pair_axis();
     const bool t = a.is_transposed();
     if constexpr (rules::Rules<T>::is_bool) {
-        auto out = std::make_unique<DenseVector<bool>>(count, std::string());  // zeroed
-        out->set_scalar(a.get_scalar());  // kept as the vector's view, as every dense dtype's
-        out->set_conjugated(a.is_conjugated());
-        if (count == 0) return out;
+        keep_view(a, out);
+        if (count == 0) return;
         if (a.is_subview()) throw std::logic_error("gather_dense_points: a bit matrix window");
         const auto pin = a.shared_mapper();
         const uint64_t* sw = a.data(PYCAUSET_READ);
         const uint64_t ss = a.stride_bytes() / 8;
-        uint64_t* ow = out->data(PYCAUSET_RAW);
+        uint64_t* ow = out.data(PYCAUSET_RAW);
         const uint64_t words = words_of(count);
         run_loop(run, count, [&] {
             // One fixed stored row read at varying positions (a vector, a row of a matrix, a
@@ -376,11 +375,9 @@ std::unique_ptr<VectorBase> points_dense(const DenseMatrix<T>& a, Positions rows
                 }
             });
         });
-        return out;
     } else {
-        int64_t k = 1;
-        auto out = points_out(a, count, k);
-        if (count == 0) return out;
+        const int64_t k = keep_view(a, out);
+        if (count == 0) return;
         const auto pin = a.shared_mapper();
         const uint64_t bc = a.base_cols();
         const T* base = a.data(PYCAUSET_READ) + a.row_offset() * bc + a.col_offset();
@@ -399,7 +396,7 @@ std::unique_ptr<VectorBase> points_dense(const DenseMatrix<T>& a, Positions rows
         };
         // The values in bands through the shared band writer (io::write_rows).
         run_loop(run, count, [&] {
-            io::write_rows<T>(*out, 1, [&](uint64_t k0, uint64_t k1, T* dst) {
+            io::write_rows<T>(out, 1, [&](uint64_t k0, uint64_t k1, T* dst) {
                 T* __restrict d = dst;
                 if (run_from) std::memcpy(d, run_from + k0, (k1 - k0) * sizeof(T));
                 else
@@ -410,16 +407,14 @@ std::unique_ptr<VectorBase> points_dense(const DenseMatrix<T>& a, Positions rows
                     for (uint64_t q = 0; q < k1 - k0; ++q) d[q] = scalar::wrap_scale(d[q], k);
             });
         });
-        return out;
     }
 }
 
 template <typename T>
-std::unique_ptr<VectorBase> line_dense(const DenseMatrix<T>& a, bool row_fixed, uint64_t fixed, int64_t start,
-                                       int64_t step, uint64_t count, LoopRunner run) {
-    int64_t k = 1;
-    auto out = points_out(a, count, k);
-    if (count == 0) return out;
+void line_dense(const DenseMatrix<T>& a, bool row_fixed, uint64_t fixed, int64_t start, int64_t step, uint64_t count,
+                LoopRunner run, DenseVector<T>& out) {
+    const int64_t k = keep_view(a, out);
+    if (count == 0) return;
     const auto pin = a.shared_mapper();
     const int64_t bc = static_cast<int64_t>(a.base_cols());
     const T* base = a.data(PYCAUSET_READ) + a.row_offset() * a.base_cols() + a.col_offset();
@@ -430,7 +425,7 @@ std::unique_ptr<VectorBase> line_dense(const DenseMatrix<T>& a, bool row_fixed, 
     const int64_t first = t ? j0 * bc + i0 : i0 * bc + j0;
     const int64_t delta = step * ((row_fixed != t) ? 1 : bc);
     run_loop(run, count, [&] {
-        io::write_rows<T>(*out, 1, [&](uint64_t q0, uint64_t q1, T* dst) {
+        io::write_rows<T>(out, 1, [&](uint64_t q0, uint64_t q1, T* dst) {
             T* __restrict d = dst;
             if (delta == 1) {
                 std::memcpy(d, base + first + static_cast<int64_t>(q0), (q1 - q0) * sizeof(T));
@@ -444,24 +439,21 @@ std::unique_ptr<VectorBase> line_dense(const DenseMatrix<T>& a, bool row_fixed, 
                 for (uint64_t q = 0; q < q1 - q0; ++q) d[q] = scalar::wrap_scale(d[q], k);
         });
     });
-    return out;
 }
 
 // The same for bits: storage row `fixed` at storage columns start + q * step, or storage column
 // `fixed` of storage rows start + q * step, 64 bits into each output word. Bit lines went through
 // a position list and the points kernel (v[::-1] of 10^7 bools: 46 ms, an 80 MB list).
-std::unique_ptr<VectorBase> line_bits(const DenseMatrix<bool>& a, bool row_fixed, uint64_t fixed, int64_t start,
-                                      int64_t step, uint64_t count, LoopRunner run) {
+void line_bits(const DenseMatrix<bool>& a, bool row_fixed, uint64_t fixed, int64_t start, int64_t step, uint64_t count,
+               LoopRunner run, DenseVector<bool>& out) {
     if (a.is_subview()) throw std::logic_error("gather_dense_line: a bit matrix window");
-    auto out = std::make_unique<DenseVector<bool>>(count, std::string());  // zeroed
-    out->set_scalar(a.get_scalar());
-    out->set_conjugated(a.is_conjugated());
-    if (count == 0) return out;
+    keep_view(a, out);
+    if (count == 0) return;
     const auto pin = a.shared_mapper();
     const uint64_t* sw = a.data(PYCAUSET_READ);
     const uint64_t ss = a.stride_bytes() / 8;
     const bool along_row = row_fixed != a.is_transposed();  // the moving axis is a storage row's bits
-    uint64_t* ow = out->data(PYCAUSET_RAW);
+    uint64_t* ow = out.data(PYCAUSET_RAW);
     const uint64_t words = words_of(count);
     // Across the stored rows of a file, each chunk's words asked for first (core::runs_ahead): a
     // fault reads 128 KB around it, so a column of a 2.8 GB bit file (18.75 KB rows) read all of it
@@ -487,7 +479,6 @@ std::unique_ptr<VectorBase> line_bits(const DenseMatrix<bool>& a, bool row_fixed
             });
         });
     });
-    return out;
 }
 
 // ---------------------------------------------------------------- any class, by rows
@@ -1208,24 +1199,22 @@ void bits_into(const MatrixBase& a, Positions rows, Positions cols, const BitSin
 // Bits: (i, j) is bit j of storage row i, bit i of storage row j when transposed (a bit matrix has
 // no windows). The factor and conjugation are kept on the copy, as for every dense dtype; a plain
 // one's contiguous columns as whole words shifted into place (values::bit_words).
-std::unique_ptr<MatrixBase> grid_bits(const DenseMatrix<bool>& a, Positions rows, Positions cols, LoopRunner run) {
+void grid_bits(const DenseMatrix<bool>& a, Positions rows, Positions cols, LoopRunner run, DenseMatrix<bool>& out) {
     const uint64_t nr = rows.size(), nc = cols.size();
     if (a.is_subview()) throw std::logic_error("gather_dense: a bit matrix window");
     // (A transpose's runs either way: its 64 x 64 blocks, a stored page read once.)
     const int cs = run_step(cols);
     if (a.get_scalar() == std::complex<double>(1.0, 0.0) && !a.is_conjugated() && nr > 0 && (cs > 0 || (cs < 0 && a.is_transposed()))) {
-        auto out = std::make_unique<DenseMatrix<bool>>(nr, nc, std::string());  // zeroed
-        bits_into(a, rows, cols, BitSink{out->data(PYCAUSET_RAW), out->stride_bytes() / 8, nc});  // whole words shifted into place
-        return out;
+        bits_into(a, rows, cols, BitSink{out.data(PYCAUSET_RAW), out.stride_bytes() / 8, nc});  // whole words shifted into place
+        return;
     }
-    auto out = std::make_unique<DenseMatrix<bool>>(nr, nc, std::string());  // zeroed
-    out->set_scalar(a.get_scalar());
-    out->set_conjugated(a.is_conjugated());
-    if (nr == 0 || nc == 0) return out;
+    out.set_scalar(a.get_scalar());
+    out.set_conjugated(a.is_conjugated());
+    if (nr == 0 || nc == 0) return;
     const auto pin = a.shared_mapper();
     const uint64_t* sw = a.data(PYCAUSET_READ);
     const uint64_t ss = a.stride_bytes() / 8;
-    io::Stored res(*out, /*whole=*/true);
+    io::Stored res(out, /*whole=*/true);
     io::Bits w = res.bits();
     const Positions rp = rows;
     const Positions cp = cols;
@@ -1273,7 +1262,6 @@ std::unique_ptr<MatrixBase> grid_bits(const DenseMatrix<bool>& a, Positions rows
         });
     }
     res.finish();
-    return out;
 }
 
 // Points (rows[k], cols[k]) of a class whose whole rows read its storage's columns (reads_by_tiles)
@@ -1282,19 +1270,19 @@ std::unique_ptr<MatrixBase> grid_bits(const DenseMatrix<bool>& a, Positions rows
 // spanning at most piece_band_rows (row_bands), each band's region read once and its points picked from the
 // pieces (A.T[A.T != 0] read its storage 16 times and more through the read gate, a row of
 // every stored row's page a point). Values through the view, rounded to T once, a band's points
-// through scratch to their places (put_points: a mask's points in order, one piece a run). Null
-// where the pieces do not apply. (One position of rows or cols: the same for every point.) A bool's
+// through scratch to their places (put_points: a mask's points in order, one piece a run). False, with
+// nothing written, where the pieces do not apply. (One position of rows or cols: the same for every point.) A bool's
 // only when it is streamed (core::Plan::of): resident, the point reader is 1.3-1.6x faster (x[x]
 // of C.T in RAM at n = 4096, 1024; of S even).
 template <typename T>
-std::unique_ptr<VectorBase> points_pieces(const MatrixBase& a, Positions rows, Positions cols, uint64_t count) {
+bool points_pieces(const MatrixBase& a, Positions rows, Positions cols, uint64_t count, DenseVector<T>& out) {
     using R = std::conditional_t<std::is_same_v<T, float16_t>, wide_t<T>, T>;
     constexpr bool bits = rules::Rules<T>::is_bool;
-    if (count == 0 || count * 64 < a.rows() * a.cols()) return nullptr;
+    if (count == 0 || count * 64 < a.rows() * a.cols()) return false;
     if (bits ? !(a.is_transposed() || reads_by_tiles<int64_t>(a)) || !a.shared_mapper() ||
                    core::Plan::of(*a.shared_mapper()) != core::Residency::Streamed
              : !reads_by_tiles<R>(a))
-        return nullptr;
+        return false;
     debug_trace::set_last("gather_points.pieces");
     const uint64_t rs = rows.size() == 1 ? 0 : 1, cs = cols.size() == 1 ? 0 : 1;
     const auto row = [&](uint64_t k) { return rows[k * rs]; };
@@ -1313,8 +1301,7 @@ std::unique_ptr<VectorBase> points_pieces(const MatrixBase& a, Positions rows, P
     if constexpr (bits) {
         // Bits: a band's rows x its points' column span gathered as a matrix (the pieces, the
         // transposed word blocks), its points' bits picked from it.
-        auto out = std::make_unique<DenseVector<bool>>(count, std::string());  // zeroed
-        const BitSink sink{out->data(PYCAUSET_RAW), 0, count};
+        const BitSink sink{out.data(PYCAUSET_RAW), 0, count};
         access::Bands band{};
         row_bands(count, [&](uint64_t q) { return row(pt(q)); }, bit_band_rows(a, band), ~uint64_t{0}, [&](uint64_t i0, uint64_t i1, const std::vector<uint64_t>& at) {
             uint64_t j0 = ~uint64_t{0}, j1 = 0;  // (a row's points by column: its first and last)
@@ -1341,14 +1328,9 @@ std::unique_ptr<VectorBase> points_pieces(const MatrixBase& a, Positions rows, P
                 }
             });
         });
-        return out;
+        return true;
     } else {
-        std::unique_ptr<DenseVector<T>> out;
-        {
-            UninitializedStorage u;  // every element is written below
-            out = std::make_unique<DenseVector<T>>(count, std::string());
-        }
-        io::Stored s(*out, /*whole=*/true, /*scattered=*/!sorted);
+        io::Stored s(out, /*whole=*/true, /*scattered=*/!sorted);
         io::Rows<T> w = s.rows<T>();
         access::Bands band{};  // (held for the bands: the scratch's memory)
         const uint64_t h = piece_band_rows<R>(a, sizeof(T), band), most = std::max<uint64_t>(1, h * a.cols());
@@ -1381,44 +1363,27 @@ std::unique_ptr<VectorBase> points_pieces(const MatrixBase& a, Positions rows, P
             }
         });
         s.finish();
-        return out;
+        return true;
+    }
+}
+
+// The values of a's rows x cols, row after row, into `out`, a dense matrix of q columns of as many elements.
+template <typename T>
+void rows_matrix(const MatrixBase& a, Positions rows, Positions cols, uint64_t q, DenseMatrix<T>& out) {
+    if (rows.empty() || cols.empty()) return;
+    if constexpr (rules::Rules<T>::is_bool) {
+        const uint64_t stride = out.stride_bytes() / 8;
+        bits_into(a, rows, cols, q == cols.size() ? BitSink{out.data(PYCAUSET_RAW), stride, q}
+                                                  : BitSink{out.data(PYCAUSET_RAW), 0, cols.size(), q, stride});
+    } else {
+        rows_into<T>(a, rows, cols, out, q);
     }
 }
 
 template <typename T>
-std::unique_ptr<DenseMatrix<T>> rows_matrix(const MatrixBase& a, Positions rows, Positions cols) {
-    const uint64_t nr = rows.size(), nc = cols.size();
-    if constexpr (rules::Rules<T>::is_bool) {
-        auto out = std::make_unique<DenseMatrix<bool>>(nr, nc, std::string());  // zeroed
-        bits_into(a, rows, cols, BitSink{out->data(PYCAUSET_RAW), out->stride_bytes() / 8, nc});
-        return out;
-    } else {
-        std::unique_ptr<DenseMatrix<T>> out;
-        {
-            UninitializedStorage u;  // every element is written below
-            out = std::make_unique<DenseMatrix<T>>(nr, nc, std::string());
-        }
-        if (nr && nc) rows_into<T>(a, rows, cols, *out, nc);
-        return out;
-    }
-}
-
-template <typename T>
-std::unique_ptr<VectorBase> rows_vector(const MatrixBase& a, Positions rows, Positions cols) {
-    const uint64_t n = rows.size() * cols.size();
-    if constexpr (rules::Rules<T>::is_bool) {
-        auto out = std::make_unique<DenseVector<bool>>(n, std::string());  // zeroed
-        bits_into(a, rows, cols, BitSink{out->data(PYCAUSET_RAW), 0, cols.size()});
-        return out;
-    } else {
-        std::unique_ptr<DenseVector<T>> out;
-        {
-            UninitializedStorage u;  // every element is written below
-            out = std::make_unique<DenseVector<T>>(n, std::string());
-        }
-        if (n) rows_into<T>(a, rows, cols, *out, 1);
-        return out;
-    }
+void rows_vector(const MatrixBase& a, Positions rows, Positions cols, DenseVector<T>& out) {
+    if constexpr (rules::Rules<T>::is_bool) bits_into(a, rows, cols, BitSink{out.data(PYCAUSET_RAW), 0, cols.size()});
+    else if (!rows.empty() && !cols.empty()) rows_into<T>(a, rows, cols, out, 1);
 }
 
 // Paired positions (rows[k], cols[k]), k < count, of any class: of each run of equal rows the columns
@@ -1426,16 +1391,9 @@ std::unique_ptr<VectorBase> rows_vector(const MatrixBase& a, Positions rows, Pos
 // of the row holding them (row_parts), and the picks taken from them. The values in bands
 // through the shared band writer; a bit result's in chunks of 4096 positions (whole words).
 template <typename T>
-std::unique_ptr<VectorBase> points_rows(const MatrixBase& a, Positions rows, Positions cols, uint64_t count) {
+void points_rows(const MatrixBase& a, Positions rows, Positions cols, uint64_t count, DenseVector<T>& out) {
     using R = wide_t<T>;
-    std::unique_ptr<DenseVector<T>> out;
-    if constexpr (rules::Rules<T>::is_bool) {
-        out = std::make_unique<DenseVector<T>>(count, std::string());  // zeroed
-    } else {
-        UninitializedStorage u;  // every element is written below
-        out = std::make_unique<DenseVector<T>>(count, std::string());
-    }
-    if (count == 0) return out;
+    if (count == 0) return;
     const uint64_t sc = a.cols();
     const RowSource<R> src(a, count, /*parts=*/true);
     // Positions [k0, k1): put(k, x) places point k's value.
@@ -1454,18 +1412,17 @@ std::unique_ptr<VectorBase> points_rows(const MatrixBase& a, Positions rows, Pos
     };
     if constexpr (rules::Rules<T>::is_bool) {
         constexpr uint64_t kChunk = 4096;  // (whole words of the bits: through the mapping)
-        auto* o = out->data(PYCAUSET_RAW);
+        auto* o = out.data(PYCAUSET_RAW);
         ParallelBlocks((count + kChunk - 1) / kChunk, kChunk * 8, [&](size_t c0, size_t c1) {
             points(c0 * kChunk, std::min(count, c1 * kChunk), [&](uint64_t k, const R& x) {
                 if (x != R(0)) set_bit(o, k);
             });
         });
     } else {
-        io::write_rows<T>(*out, 8, [&](uint64_t k0, uint64_t k1, T* d) {
+        io::write_rows<T>(out, 8, [&](uint64_t k0, uint64_t k1, T* d) {
             points(k0, k1, [&](uint64_t k, const R& x) { d[k - k0] = narrow<T>(x); });
         });
     }
-    return out;
 }
 
 // ---------------------------------------------------------------- masks
@@ -1569,7 +1526,7 @@ public:
         visit_dtype(a.get_data_type(), [&](auto tag) { set_nonzero_fill<typename decltype(tag)::type>(); });
     }
 
-    explicit MaskBits(const MaskRows& m) : rows_(m.rows), cols_(m.cols), nw_(words_of(cols_)) {
+    explicit MaskBits(const MaskRows& m) : rows_(m.rows), cols_(m.cols), nw_(words_of(cols_)), trace_("index.bytes") {
         if (rows_ == 0 || cols_ == 0) return;
         tile_rows();
         alloc_tile();
@@ -1706,7 +1663,15 @@ void row_offsets(MaskBits& src, uint64_t* off) {
     for (uint64_t i = 0; i < nr; ++i) off[i + 1] += off[i];
 }
 
-IndexResult positions_of(MaskBits& src, IndexForm form) {
+// The positions of the set bits of `mask` (a matrix, or a NumPy mask's bytes), in two steps, each with its plan: the
+// bits counted, then the results made at their exact length and written.
+template <class Mask>
+IndexResult positions_of(const Mask& mask, IndexForm form) {
+    const MatrixBase* in[] = {nullptr};
+    if constexpr (std::is_base_of_v<MatrixBase, Mask>) in[0] = &mask;
+    std::optional<core::Plan> plan(entry_plan(EntryCost(in)));
+    MaskBits src(mask);
+    debug_trace::set_last(src.trace());
     const uint64_t nr = src.rows();
     core::PoolScratch<uint64_t> offsets(nr + 1);
     const uint64_t* off = offsets.get();
@@ -1714,24 +1679,23 @@ IndexResult positions_of(MaskBits& src, IndexForm form) {
     IndexResult out;
     out.count = off[nr];
     if (form == IndexForm::Count) return out;
-    // Pass 2: the results, exactly sized (every element written below), then each row's slice.
-    auto vec = [&]() {
-        UninitializedStorage u;
-        return ObjectFactory::create_vector(out.count, promotion::kInt, Structure::VECTOR);
-    };
-    const bool any = out.count > 0;
+    plan.reset();
+    EntryCost cost(in);
+    const core::Shape line = core::Shape::vector(out.count, promotion::kInt);
+    core::StoreId first, second;
     if (form == IndexForm::Pairs) {
-        out.rows = vec(), out.cols = vec();
+        first = cost.returned("row positions", line, core::How::Once);
+        second = cost.returned("column positions", line, core::How::Once);
     } else if (form == IndexForm::Flat) {
-        out.flat = vec();
+        first = cost.returned("positions", line, core::How::Once);
     } else {
-        {
-            UninitializedStorage u;
-            out.matrix = ObjectFactory::create_matrix(out.count, form == IndexForm::Argwhere ? 2 : 1, promotion::kInt,
-                                                      Structure::DENSE);
-        }
+        first = cost.returned("positions", {out.count, form == IndexForm::Argwhere ? uint64_t{2} : 1, promotion::kInt}, core::How::Once);
     }
-    if (!any) return out;
+    plan.emplace(entry_plan(cost));
+    if (form == IndexForm::Pairs) out.rows = plan->make_vector(first), out.cols = plan->make_vector(second);
+    else if (form == IndexForm::Flat) out.flat = plan->make_vector(first);
+    else out.matrix = plan->make(first);
+    if (out.count == 0) return out;
     const auto nc = static_cast<int64_t>(src.cols());
     const auto s = [](uint64_t x) { return static_cast<int64_t>(x); };
     switch (form) {
@@ -1766,16 +1730,16 @@ std::unique_ptr<VectorBase> masked_dense(const DenseMatrix<T>& a, MaskBits& src)
         const uint64_t* off = offsets.get();
         row_offsets(src, offsets.get());
         const uint64_t count = off[nr];
-        const core::Plan plan = gather_plan(a, 1, count);
-        int64_t k = 1;
-        auto out = points_out(a, count, k);
-        if (count == 0) return out;
+        Made<VectorBase> made = gather_result<VectorBase>(a, count, 1);
+        auto& out = cls::expect<DenseVector<T>>(*made.out);
+        const int64_t k = keep_view(a, out);
+        if (count == 0) return std::move(made.out);
         const auto pin = a.shared_mapper();
         const access::Layout L = access::layout_of(a);  // (the window's rows and columns)
         const auto at = [&](uint64_t i, uint64_t j) { return *reinterpret_cast<const T*>(L.at(i, j)); };
         // Each mask row's values into its slice of the result, through the shared writer (past the
         // memory each stripe one explicit write).
-        io::Stored s(*out, /*whole=*/true);
+        io::Stored s(out, /*whole=*/true);
         auto w = s.rows<T>();
         fill_rows_by(src, off, [&](uint64_t q0, uint64_t q1, const auto& fill) {
             if (q1 == q0) return;
@@ -1786,7 +1750,7 @@ std::unique_ptr<VectorBase> masked_dense(const DenseMatrix<T>& a, MaskBits& src)
             w.put_flat(p, q0, q1 - q0);
         });
         s.finish();
-        return out;
+        return std::move(made.out);
     }
 }
 
@@ -2089,29 +2053,11 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
 
 // ---------------------------------------------------------------- shapes
 
-// a's values in C order (every row of a, in turn) as a new dense p x q matrix.
-template <typename T>
-std::unique_ptr<MatrixBase> reshaped(const MatrixBase& a, Positions rows, Positions cols, uint64_t p, uint64_t q) {
-    if constexpr (rules::Rules<T>::is_bool) {
-        auto out = std::make_unique<DenseMatrix<bool>>(p, q, std::string());  // zeroed
-        if (p && q) bits_into(a, rows, cols, BitSink{out->data(PYCAUSET_RAW), 0, cols.size(), q, out->stride_bytes() / 8});
-        return out;
-    } else {
-        std::unique_ptr<DenseMatrix<T>> out;
-        {
-            UninitializedStorage u;  // every element is written below
-            out = std::make_unique<DenseMatrix<T>>(p, q, std::string());
-        }
-        if (p && q) rows_into<T>(a, rows, cols, *out, q);  // row-major: the flat order
-        return out;
-    }
-}
-
 // a's values with the elements outside lo <= j - i <= hi set to zero (lo, hi already clamped to
-// [-rows - 1, cols + 1]), as a new dense matrix: the copy, then each row's two outer runs zeroed.
+// [-rows - 1, cols + 1]): the copy, then each row's two outer runs zeroed.
 template <typename T>
-std::unique_ptr<MatrixBase> banded(const MatrixBase& a, Positions rows, Positions cols, int64_t lo, int64_t hi) {
-    auto out = rows_matrix<T>(a, rows, cols);
+void banded(const MatrixBase& a, Positions rows, Positions cols, int64_t lo, int64_t hi, DenseMatrix<T>& out) {
+    rows_matrix<T>(a, rows, cols, cols.size(), out);
     const int64_t nc = static_cast<int64_t>(cols.size());
     auto kept = [=](size_t i, uint64_t& b, uint64_t& e) {
         const int64_t first = std::clamp<int64_t>(static_cast<int64_t>(i) + lo, 0, nc);
@@ -2120,8 +2066,8 @@ std::unique_ptr<MatrixBase> banded(const MatrixBase& a, Positions rows, Position
     };
     const uint64_t n = cols.size();
     if constexpr (rules::Rules<T>::is_bool) {
-        uint64_t* w = out->data(PYCAUSET_RAW);
-        const uint64_t stride = out->stride_bytes() / 8;
+        uint64_t* w = out.data(PYCAUSET_RAW);
+        const uint64_t stride = out.stride_bytes() / 8;
         ParallelBlocks(rows.size(), n / 64 + 1, [&](size_t r0, size_t r1) {
             for (size_t i = r0; i < r1; ++i) {
                 uint64_t b = 0, e = 0;
@@ -2131,7 +2077,7 @@ std::unique_ptr<MatrixBase> banded(const MatrixBase& a, Positions rows, Position
             }
         });
     } else {
-        T* d = out->data(PYCAUSET_RAW);
+        T* d = out.data(PYCAUSET_RAW);
         ParallelBlocks(rows.size(), n, [&](size_t r0, size_t r1) {
             for (size_t i = r0; i < r1; ++i) {
                 uint64_t b = 0, e = 0;
@@ -2141,38 +2087,22 @@ std::unique_ptr<MatrixBase> banded(const MatrixBase& a, Positions rows, Position
             }
         });
     }
-    return out;
 }
 
 }  // namespace
 
 // ---------------------------------------------------------------- entry points
 
-namespace {
-// The one front of the gather entries (E4 site 31): the call's plan (a's record, a result of
-// rows x cols elements of a's dtype, a vector as one row; pycauset::entry_plan), then kernel(tag)
-// for a's element type. (The shape, not the count: a bit matrix's rows are padded to 64 bytes, so
-// N values as N rows of one were planned 512 times their size, and a band of a 33,000 causal
-// matrix was refused at 67 GB.)
-template <typename R, typename F>
-R gathered(const MatrixBase& a, uint64_t rows, uint64_t cols, F&& kernel) {
-    const core::Plan plan = gather_plan(a, rows, cols);
-    R out;
-    visit_dtype(a.get_data_type(), [&](auto tag) { out = kernel(tag); });
-    return out;
-}
-}  // namespace
-
 std::unique_ptr<MatrixBase> gather_dense(const MatrixBase& a, Positions rows, Positions cols, LoopRunner run) {
     check_positions(rows, a.rows(), "gather_dense");
     check_positions(cols, a.cols(), "gather_dense");
     if (a.get_structure() != Structure::DENSE) return nullptr;
-    return gathered<std::unique_ptr<MatrixBase>>(a, rows.size(), cols.size(), [&](auto tag) {
+    return gathered<MatrixBase>(a, rows.size(), cols.size(), [&](auto tag, auto& out) {
         using T = typename decltype(tag)::type;
         const auto* d = &cls::expect<DenseMatrix<T>>(a);
         debug_trace::set_last("gather_dense");
-        if constexpr (rules::Rules<T>::is_bool) return grid_bits(*d, rows, cols, run);
-        else return grid_dense<T>(*d, rows, cols, run);
+        if constexpr (rules::Rules<T>::is_bool) grid_bits(*d, rows, cols, run, out);
+        else grid_dense<T>(*d, rows, cols, run, out);
     });
 }
 
@@ -2183,12 +2113,12 @@ std::unique_ptr<VectorBase> gather_dense_points(const MatrixBase& a, Positions r
     if (count > 0 && ((rows.size() != 1 && rows.size() < count) || (cols.size() != 1 && cols.size() < count)))
         throw std::invalid_argument("gather_dense_points: fewer positions than values");
     if (a.get_structure() != Structure::DENSE) return nullptr;
-    return gathered<std::unique_ptr<VectorBase>>(a, 1, count, [&](auto tag) {
+    return gathered<VectorBase>(a, 1, count, [&](auto tag, auto& out) {
         using T = typename decltype(tag)::type;
-        if (auto out = points_pieces<T>(a, rows, cols, count)) return out;
+        if (points_pieces<T>(a, rows, cols, count, out)) return;
         const auto* d = &cls::expect<DenseMatrix<T>>(a);
         debug_trace::set_last("gather_dense_points");
-        return points_dense<T>(*d, rows, cols, count, run);
+        points_dense<T>(*d, rows, cols, count, run, out);
     });
 }
 
@@ -2201,12 +2131,12 @@ std::unique_ptr<VectorBase> gather_dense_line(const MatrixBase& a, bool row_fixe
                        static_cast<uint64_t>(start + static_cast<int64_t>(count - 1) * step) >= len)))
         throw std::out_of_range("gather_dense_line: position out of range");
     if (a.get_structure() != Structure::DENSE) return nullptr;
-    return gathered<std::unique_ptr<VectorBase>>(a, 1, count, [&](auto tag) {
+    return gathered<VectorBase>(a, 1, count, [&](auto tag, auto& out) {
         using T = typename decltype(tag)::type;
         const auto* d = &cls::expect<DenseMatrix<T>>(a);
         debug_trace::set_last("gather_dense_line");
-        if constexpr (rules::Rules<T>::is_bool) return line_bits(*d, row_fixed, fixed, start, step, count, run);
-        else return line_dense<T>(*d, row_fixed, fixed, start, step, count, run);
+        if constexpr (rules::Rules<T>::is_bool) line_bits(*d, row_fixed, fixed, start, step, count, run, out);
+        else line_dense<T>(*d, row_fixed, fixed, start, step, count, run, out);
     });
 }
 
@@ -2223,9 +2153,9 @@ void bit_words(const MatrixBase& a, DenseMatrix<bool>& out) { bit_words(a, out.d
 std::unique_ptr<MatrixBase> gather_rows(const MatrixBase& a, Positions rows, Positions cols) {
     check_positions(rows, a.rows(), "gather_rows");
     check_positions(cols, a.cols(), "gather_rows");
-    return gathered<std::unique_ptr<MatrixBase>>(a, rows.size(), cols.size(), [&](auto tag) {
+    return gathered<MatrixBase>(a, rows.size(), cols.size(), [&](auto tag, auto& out) {
         debug_trace::set_last("gather_rows");
-        return rows_matrix<typename decltype(tag)::type>(a, rows, cols);
+        rows_matrix<typename decltype(tag)::type>(a, rows, cols, cols.size(), out);
     });
 }
 
@@ -2233,20 +2163,20 @@ std::unique_ptr<VectorBase> gather_rows_points(const MatrixBase& a, Positions ro
     if (rows.size() != cols.size()) throw std::invalid_argument("gather_rows_points: as many rows as columns");
     check_positions(rows, a.rows(), "gather_rows_points");
     check_positions(cols, a.cols(), "gather_rows_points");
-    return gathered<std::unique_ptr<VectorBase>>(a, 1, rows.size(), [&](auto tag) {
+    return gathered<VectorBase>(a, 1, rows.size(), [&](auto tag, auto& out) {
         using T = typename decltype(tag)::type;
-        if (auto out = points_pieces<T>(a, rows, cols, rows.size())) return out;
+        if (points_pieces<T>(a, rows, cols, rows.size(), out)) return;
         debug_trace::set_last("gather_rows_points");
-        return points_rows<T>(a, rows, cols, rows.size());
+        points_rows<T>(a, rows, cols, rows.size(), out);
     });
 }
 
 std::unique_ptr<VectorBase> gather_rows_flat(const MatrixBase& a, Positions rows, Positions cols) {
     check_positions(rows, a.rows(), "gather_rows_flat");
     check_positions(cols, a.cols(), "gather_rows_flat");
-    return gathered<std::unique_ptr<VectorBase>>(a, 1, rows.size() * cols.size(), [&](auto tag) {
+    return gathered<VectorBase>(a, 1, rows.size() * cols.size(), [&](auto tag, auto& out) {
         debug_trace::set_last("gather_rows");
-        return rows_vector<typename decltype(tag)::type>(a, rows, cols);
+        rows_vector<typename decltype(tag)::type>(a, rows, cols, out);
     });
 }
 
@@ -2257,17 +2187,8 @@ std::span<const uint64_t> IndexResult::col_positions() const {
     return {count ? reinterpret_cast<const uint64_t*>(cls::expect<DenseVector<int64_t>>(*cols).data(PYCAUSET_READ)) : nullptr, count};
 }
 
-IndexResult index_positions(const MatrixBase& a, IndexForm form) {
-    MaskBits src(a);
-    debug_trace::set_last(src.trace());
-    return positions_of(src, form);
-}
-
-IndexResult index_positions(const MaskRows& m, IndexForm form) {
-    MaskBits src(m);
-    debug_trace::set_last("index.bytes");
-    return positions_of(src, form);
-}
+IndexResult index_positions(const MatrixBase& a, IndexForm form) { return positions_of(a, form); }
+IndexResult index_positions(const MaskRows& m, IndexForm form) { return positions_of(m, form); }
 
 std::unique_ptr<VectorBase> gather_dense_masked(const MatrixBase& a, const MatrixBase& mask) {
     return masked(a, mask, mask.rows(), mask.cols());
@@ -2288,10 +2209,9 @@ bool scatter_dense(MatrixBase& a, Positions rows, Positions cols, bool paired, c
 std::unique_ptr<MatrixBase> gather_reshaped(const MatrixBase& a, uint64_t rows, uint64_t cols) {
     if (rows * cols != a.rows() * a.cols() || (rows != 0 && cols > UINT64_MAX / rows))
         throw std::invalid_argument("gather_reshaped: the new shape must hold as many elements");
-    return gathered<std::unique_ptr<MatrixBase>>(a, rows, cols, [&](auto tag) {
+    return gathered<MatrixBase>(a, rows, cols, [&](auto tag, auto& out) {
         debug_trace::set_last("gather_reshaped");
-        return reshaped<typename decltype(tag)::type>(a, Positions::run(0, a.rows()), Positions::run(0, a.cols()),
-                                                      rows, cols);
+        rows_matrix<typename decltype(tag)::type>(a, Positions::run(0, a.rows()), Positions::run(0, a.cols()), cols, out);  // (the flat order)
     });
 }
 
@@ -2299,9 +2219,9 @@ std::unique_ptr<MatrixBase> gather_band(const MatrixBase& a, int64_t lo, int64_t
     const int64_t nr = static_cast<int64_t>(a.rows()), nc = static_cast<int64_t>(a.cols());
     lo = std::clamp<int64_t>(lo, -nr - 1, nc + 1);
     hi = std::clamp<int64_t>(hi, -nr - 1, nc + 1);
-    return gathered<std::unique_ptr<MatrixBase>>(a, a.rows(), a.cols(), [&](auto tag) {
+    return gathered<MatrixBase>(a, a.rows(), a.cols(), [&](auto tag, auto& out) {
         debug_trace::set_last("gather_band");
-        return banded<typename decltype(tag)::type>(a, Positions::run(0, a.rows()), Positions::run(0, a.cols()), lo, hi);
+        banded<typename decltype(tag)::type>(a, Positions::run(0, a.rows()), Positions::run(0, a.cols()), lo, hi, out);
     });
 }
 
@@ -2331,10 +2251,12 @@ std::unique_ptr<MatrixBase> packed_principal_window(const MatrixBase& m, uint64_
         a + len > m.rows() || !m.shared_mapper() || m.shared_mapper()->is_pending())
         return nullptr;
     const auto* src = &cls::expect<TriangularMatrixBase>(m);
-    MatrixOptions opts;
-    opts.has_diagonal = cls::stored_diagonal(m);
-    auto out = ObjectFactory::create_matrix(len, len, dt, st, "", opts);
-    const bool diag = st != Structure::TRIANGULAR || opts.has_diagonal;
+    const core::Shape shape{len, len, dt, st, cls::stored_diagonal(m)};
+    EntryCost cost({});  // (m's window read, not all of it)
+    const core::StoreId id = cost.returned("result", shape, core::How::Once);  // (rows written whole, padding included)
+    core::Plan plan = entry_plan(cost);
+    auto out = plan.make(id);
+    const bool diag = st != Structure::TRIANGULAR || shape.has_diagonal;
     const uint64_t esize = visit_dtype(dt, [](auto tag) -> uint64_t { return sizeof(typename decltype(tag)::type); });
     io::Stored res(*out, /*whole=*/true);
     const access::Layout& to = res.layout();

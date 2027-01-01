@@ -228,13 +228,15 @@ void bind_persistence(py::module_& m) {
                 const pycauset::order::SparseRows* lists = *g ? (*g)->sparse() : nullptr;
                 if (!lists) continue;
                 sig = "E";
-                auto ptr = std::make_shared<pycauset::DenseVector<uint64_t>>(lists->rows + 1);
-                auto cols = std::make_shared<pycauset::DenseVector<uint32_t>>(std::max<uint64_t>(lists->edges(), 1));
+                std::shared_ptr<pycauset::VectorBase> ptr =
+                    pycauset::new_vector<uint64_t>(lists->rows + 1, pycauset::core::How::Once).out;
+                std::shared_ptr<pycauset::VectorBase> cols =
+                    pycauset::new_vector<uint32_t>(std::max<uint64_t>(lists->edges(), 1), pycauset::core::How::Placed).out;
                 pycauset::core::copy_into(*ptr->require_mapper(), lists->ptr, (lists->rows + 1) * sizeof(uint64_t));
                 // (No edges: one unused entry, a new storage's 0.)
                 pycauset::core::copy_into(*cols->require_mapper(), lists->cols, lists->edges() * sizeof(uint32_t));
-                objs.append(py::cast(std::shared_ptr<pycauset::VectorBase>(ptr)));
-                objs.append(py::cast(std::shared_ptr<pycauset::VectorBase>(cols)));
+                objs.append(py::cast(ptr));
+                objs.append(py::cast(cols));
             } else {
                 continue;  // a scalar entry: _derived_cache_export
             }

@@ -199,13 +199,13 @@ Columns: **file:line** of the binding; **engine call** (its file); **GIL**: `E` 
 | `__and__ __rand__ __or__ __ror__ __xor__ __rxor__` | `:625-630` | `bitwise` (Bitwise.cpp) | W | op, np |
 | `is_lazy`, `writeable`, `_pending`, `_order_checked` | `:631`, `:638`, `:659`, `:655` | class questions, MemoryMapper | - | |
 | `_read_only_view`, `_order_view`, `_set_order_checked` | `:641`, `:647`, `:657` | `clone`, write policy | - | |
-| `DenseMatrix(rows, cols, dtype)` | `:665-671` | `ObjectFactory::create_matrix` | - | |
+| `DenseMatrix(rows, cols, dtype)` | `:665-671` | `new_matrix` | - | |
 | `DenseMatrix.set_identity` | `:672` | class `set_identity` | **-** | |
 | `DenseMatrix.random` | `:681` | `DenseBitMatrix::random` | **-** | |
 | `TriangularMatrix(n, dtype, has_diagonal)`, `has_diagonal` | `:691-707` | `make_matrix` | - | |
 | `TriangularMatrix.random` | `:708` | `TriangularBitMatrix::random` | **-** | |
-| `DiagonalMatrix(n, dtype)`, `IdentityMatrix(rows, cols, dtype)` | `:718`, `:725` | `ObjectFactory::create_matrix` | - | |
-| `SymmetricMatrix`, `AntiSymmetricMatrix`, `HermitianMatrix`, `SkewHermitianMatrix` (`__init__`, `from_triangular`) | `:739-766` | `ObjectFactory`, `pack_as` | **-** | |
+| `DiagonalMatrix(n, dtype)`, `IdentityMatrix(rows, cols, dtype)` | `:718`, `:725` | `new_matrix` | - | |
+| `SymmetricMatrix`, `AntiSymmetricMatrix`, `HermitianMatrix`, `SkewHermitianMatrix` (`__init__`, `from_triangular`) | `:739-766` | `new_matrix`, `pack_as` | **-** | |
 | `BlockMatrix(blocks, dtype)`, `row_partitions`, `col_partitions`, `block_rows`, `block_cols`, `get_block`, `set_block`, `refine_partitions` | `bind_block.cpp:58-103` | `BlockMatrix`, `block::cut` (BlockOps.cpp) | **-** | |
 | `_open_storage` | `:788` | `open_matrix`, `DenseVector` file constructor | - | |
 | `_storage_buffer` (matrix, vector) | `:813`, `:815` | `MemoryMapper::ensure` (runner) | runner: W | np (array over the mapping) |
@@ -473,8 +473,8 @@ Columns: **file:line** of the binding; **engine call** (its file); **GIL**: `E` 
 
 - **Import writes raw into the new object's storage** (`numpy_import.hpp:204-220`, `copy_strided`
   `:118-169`, `pack_bools` `:172-201`): `ParallelCopy` / `memcpy` / tiled transposes straight into
-  `o.data()` of an object made by `ObjectFactory::create_matrix` under `UninitializedStorage`
-  (`:254-268`). The factory may place it in a file (the comment at `:256` says so), so a large
+  `o.data()` of an object made by its plan (`new_matrix`, math/EntryPlan.hpp)
+  (`:254-268`). The plan may place it in a file (the comment at `:256` says so), so a large
   import is a mapped write the write-behind never hears of: a write outside the sink.
 - Import normalises byte order, alignment and odd strides through **`numpy.ascontiguousarray`**
   (`normalize_numpy`, `:58-71`).
@@ -605,7 +605,7 @@ progress, lazy.
 
 | Routine | Dtype | Class | Kernel | Reads | Plan | Sizes | Writes | Scratch | Progress | Lazy / derived |
 |---|---|---|---|---|---|---|---|---|---|---|
-| NumPy import (`matrix_from_numpy`, `numpy_import.hpp:254`) | yes (`numpy_dtypes.hpp` table) | n/a (dense) | own (`copy_strided`, `pack_bools`) | n/a (ndarray) | no | own (1 MiB, 32 x 32 tiles, 16384 pieces) | **raw** into `data()`, mapped if file-backed | stack tile | part: watched only from 2^18 elements and 1 MiB | n/a |
+| NumPy import (`matrix_from_numpy`, `numpy_import.hpp:254`) | yes (`numpy_dtypes.hpp` table) | n/a (dense) | own (`copy_strided`, `pack_bools`) | n/a (ndarray) | yes (`new_matrix`) | own (1 MiB, 32 x 32 tiles, 16384 pieces) | **raw** into `data()`, mapped if file-backed | stack tile | part: watched only from 2^18 elements and 1 MiB | n/a |
 | NumPy export (`export_numpy`, `bind_matrix.cpp:164`) | yes (table) | n/a | own copy / `convert` / `write_out` | a causal matrix and values: the **mapping** (`stored_row().ptr`, `get_data()`); dense bits: `io::dense_rows` | part: guard only (`Plan::require_export`) | own (`kGilFreeElements`) | ndarray | n/a | part: S form, watched from 2^18 | reads pending: through the runner |
 | element read (`element_get`, `matrix_indexing.cpp:665`) | yes (view rule) | n/a | own | value reader by element (`get`) | n/a | n/a | n/a | n/a | n/a | yes: `pending_product_value` first |
 | element write (`element_set_checked`, `:810`) | part: `py_to_element` own NumPy rules | yes (class `set`) | own | n/a | n/a | n/a | class `set` (mapping) | n/a | no (O(1); but folds a view first: O(n^2)) | n/a |
@@ -645,7 +645,7 @@ progress, lazy.
 - **`M[rows, cols]`**: `matrixbase_getitem_dispatch` (`matrix_indexing.cpp`) -> a view, a
   `lazy_selection`, a Gather entry, or the binding's own `gather`.
 - **`pc.matrix(ndarray)`**: `_asarray` -> `normalize_numpy` -> `matrix_from_numpy`
-  (`numpy_import.hpp`) -> `ObjectFactory::create_matrix` under `UninitializedStorage` -> raw copy.
+  (`numpy_import.hpp`) -> `new_matrix` (a plan of its own) -> raw copy.
 - **`np.asarray(M)`**: `__array__` -> `_to_numpy_fast` -> the export guard (`Plan::require_export`)
   -> `export_numpy` (`bind_matrix.cpp`).
 - **A lazy result read under the GIL**: the runner installed by `MemoryMapper::set_runner`

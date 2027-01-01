@@ -763,8 +763,9 @@ def test_a_backing_file_the_disk_cannot_hold_says_so():
     # A backing file the disk cannot hold (a causal set of n = 10**7 needs 6 TB) raised
     # RuntimeError "Failed to set end of file", with no file, size or reason. 800 TB of float64
     # zeros exceeds any disk, so the check does not depend on the machine's free space. Since
-    # catalog 99 the space is reserved on every system and no room is MemoryError.
-    with pytest.raises(MemoryError, match=r"Could not size the backing file .* bytes \("):
+    # catalog 99 the space is reserved on every system and no room is MemoryError. The call's plan
+    # refuses it, naming the operation, the directory and its free space, before a file is made.
+    with pytest.raises(MemoryError, match=r"^zeros would write about 8\d{14} bytes of files .* backing directory \S+, and its disk has \d+ bytes free"):
         pc.zeros((10**7, 10**7))
 
 
@@ -1337,8 +1338,6 @@ def test_a_backing_file_larger_than_the_disk_is_refused_before_any_block_is_rese
     # The disk was reserved in full before the call failed, so other writers
     # saw a full disk and the error counted 0 bytes free. The free space it names is the
     # disk's, measured before anything was reserved.
-    import os
-
     def free_bytes(path):
         import shutil
 
@@ -1347,7 +1346,7 @@ def test_a_backing_file_larger_than_the_disk_is_refused_before_any_block_is_rese
     # A first refusal names the backing directory; the second asks for 1.5x its free space.
     with pytest.raises(MemoryError) as e:
         pc.zeros((1 << 26, 1 << 26))  # 32 PB
-    where = os.path.dirname(re.search(r"backing file (\S+?\.pycauset-tmp)", str(e.value)).group(1))
+    where = re.search(r"backing directory (.+), and its disk", str(e.value)).group(1)
     n = int(((free_bytes(where) * 1.5) / 8) ** 0.5) + 1
     with pytest.raises(MemoryError) as e:
         pc.zeros((n, n))
@@ -1360,12 +1359,11 @@ def test_a_backing_file_leaves_the_disk_reserve_free():
     # A file that fits the free space but would leave less than the disk reserve (5% of the
     # disk, at most 10 GiB) is refused before any block is reserved: a full system disk stops
     # the whole machine (the page file cannot grow).
-    import os
     import shutil
 
     with pytest.raises(MemoryError) as e:
         pc.zeros((1 << 26, 1 << 26))  # 32 PB: names the backing directory
-    where = os.path.dirname(re.search(r"backing file (\S+?\.pycauset-tmp)", str(e.value)).group(1))
+    where = re.search(r"backing directory (.+), and its disk", str(e.value)).group(1)
     usage = shutil.disk_usage(where)
     reserve = min(usage.total // 20, 10 << 30)
     if reserve < 256 << 20 or usage.free < 2 * reserve:

@@ -140,14 +140,6 @@ std::unique_ptr<MatrixBase> DenseMatrix<bool>::transpose() const {
     return transposed_clone();
 }
 
-std::unique_ptr<DenseMatrix<bool>> DenseMatrix<bool>::random(uint64_t rows, uint64_t cols, double density,
-                                            const std::string& backing_file,
-                                            std::optional<uint64_t> seed) {
-    auto mat = std::make_unique<DenseMatrix<bool>>(rows, cols, backing_file);
-    mat->fill_random(density, seed);
-    return mat;
-}
-
 void DenseMatrix<bool>::fill_random(double density, std::optional<uint64_t> seed) {
     if (!(density >= 0.0 && density <= 1.0)) throw std::invalid_argument("p must be in [0, 1]");  // NaN too
     std::mt19937_64 gen;
