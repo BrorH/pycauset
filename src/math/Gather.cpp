@@ -1865,7 +1865,7 @@ WriteRun lines_run(const DenseMatrix<T>& d, uint64_t lo, uint64_t hi, uint64_t n
     uint64_t line, l0 = 0;
     if constexpr (rules::Rules<T>::is_bool) line = d.stride_bytes();
     else line = d.base_cols() * sizeof(T), l0 = d.row_offset();
-    return {(l0 + lo) * line + part.first, part.second - part.first, n > 1 ? (hi - lo) * line / (n - 1) : 0, n};
+    return {(l0 + lo) * line + part.first, part.second - part.first, n > 1 ? (hi - lo) * line / (n - 1) : line, n};
 }
 
 // The plan of a scatter into d, its write gate opened under it (PersistentObject::open_write), for the bytes it

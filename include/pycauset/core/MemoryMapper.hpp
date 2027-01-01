@@ -74,15 +74,16 @@ struct WriteRun {
 
     uint64_t extent() const { return (count - 1) * stride + bytes; }
     // What goes to a file's disk for `places` values written in each run: the pages from a run's first byte to its last
-    // (where runs start anywhere in a page: on the average), at most a page a value; all runs at most their extent.
-    // One figure for a write's plan and for what its writer reports.
+    // (where runs start anywhere in a page: on the average), at most a page a value and the way to the next run.
+    // One figure for a write's plan and for what its writer reports: counted a run at a time, so it is the same
+    // however the runs are shared out (a part of one run is given its stride too).
     uint64_t disk_bytes(uint64_t places) const {
         constexpr uint64_t kPage = 4096;
         if (places == 0 || bytes == 0 || count == 0) return 0;
         const uint64_t value = std::max<uint64_t>(bytes / places, 1);  // (where they follow one another)
-        const uint64_t held = count > 1 && stride % kPage != 0 ? bytes + kPage - std::min(value, kPage)
-                                                              : (offset + bytes + kPage - 1) / kPage * kPage - offset / kPage * kPage;
-        return std::min(extent(), count * std::min(held, places * kPage));
+        const uint64_t held = stride % kPage != 0 ? bytes + kPage - std::min(value, kPage)
+                                                  : (offset + bytes + kPage - 1) / kPage * kPage - offset / kPage * kPage;
+        return count * std::min({held, places * kPage, stride ? stride : bytes});
     }
 };
 
