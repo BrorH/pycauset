@@ -669,6 +669,13 @@ void each_selected(const RowSource<R>& src, Positions rows, const Columns& cols,
     }
 }
 
+// What each_selected holds on every thread of a loop over the selected rows, granted while the plan lives.
+template <typename R>
+core::Plan selected_plan(const MatrixBase& a, Positions rows, const Columns& cols) {
+    const uint64_t w = cols.by_parts ? kPart : cols.span;
+    return reading_plan<R>(a, cols.by_parts ? 1 : std::min(rows.size(), std::max(kBlockRows, kBlockValues / w)), w);
+}
+
 // Whether rows_into reads in the access planner's pieces (see there).
 template <typename R>
 bool rows_by_pieces(const MatrixBase& a, Positions rows, Positions cols) {
@@ -842,6 +849,7 @@ void rows_into(const MatrixBase& a, Positions rows, Positions cols, Out& out, ui
     // A result the processor's cache does not hold: its rows are read into a buffer it holds and written
     // with one copy each, not in the parts a class reads them in (a triangle's zeros and its values).
     const bool buffered = sel.run && !sel.by_parts && rows.size() * nc * sizeof(T) > last_cache_bytes();
+    const core::Plan held = selected_plan<R>(a, rows, sel);
     io::write_rows<T>(out, width * sel.work(), [&](uint64_t i0, uint64_t i1, T* dst) {
         const uint64_t f0 = i0 * width, f1 = i1 * width;
         for (uint64_t f = f0; f < f1;) {
@@ -926,6 +934,7 @@ void rows_into_bits(const MatrixBase& a, Positions rows, Positions cols, const B
     }
     const Columns sel(cols);
     const RowSource<int64_t> src(a, rows.size(), sel.by_parts);
+    const core::Plan held = selected_plan<int64_t>(a, rows, sel);
     ParallelBlocks(rows.size(), cols.size() * sel.work(), [&](size_t r0, size_t r1) {
         each_selected(src, rows, sel, r0, r1, 0, cols.size(), [&, cp = cols](uint64_t r, uint64_t c, uint64_t e, const int64_t* x, uint64_t lo) {
             for (uint64_t k = c; k < e; k += 64) {
@@ -1032,6 +1041,7 @@ bool stored_bit_words(const Src& src, bool transposed, Positions rows, Positions
     // 2.8 GB file under a 2 GB cgroup wrote 3.8-5.9 GB and read 4.4-7.2, 28-60 s).
     const uint64_t nkb = words_of(nr), hb = std::max<uint64_t>(1, words_of(band));
     const bool staged = nkb > hb;
+    const core::Plan held = scratch_plan<uint64_t>(staged ? std::min(nr, 64 * hb) * nw : 0);
     core::PoolScratch<uint64_t> stage(staged ? std::min(nr, 64 * hb) * nw : 0);
     for (uint64_t k0 = 0; k0 < nkb; k0 += hb) {
         const uint64_t x0 = 64 * k0, x1 = std::min(nr, 64 * (k0 + hb));
@@ -1153,6 +1163,7 @@ void bits_into(const MatrixBase& a, Positions rows, Positions cols, const BitSin
             // (through int64 rows it read n^2 elements: D == D at n = 1024 took 3.2 ms, NumPy 0.11).
             debug_trace::set_last("bit_words.diagonal");
             const uint64_t n = std::min(a.rows(), a.cols()), c0 = cols[0];
+            const core::Plan held = scratch_plan<int64_t>(n);
             core::PoolScratch<int64_t> d(n);
             read_diagonal(a, d.get());
             for (uint64_t k = 0; k < nr; ++k) {
@@ -1178,6 +1189,7 @@ void bits_into(const MatrixBase& a, Positions rows, Positions cols, const BitSin
             const uint64_t b0 = sym ? 0 : c_lo, nb = sym ? a.cols() : nc;
             const uint64_t ps = words_of(nb), bytes = nr0 * ps * 8;
             if (nr * nc * 16 >= nr0 * nb && (bytes < core::budget::kSmallBytes || core::Plan::derived_fits(bytes))) {
+                const core::Plan held = scratch_plan<uint64_t>(nr0 * ps);
                 const core::PoolScratch<uint64_t> part(nr0 * ps, /*zeroed=*/true);
                 const uint64_t nw = words_of(nc);
                 if (stored(Positions::run(r0, nr0), Positions::run(b0, nb), BitSink{part.get(), ps, nb})) {
@@ -1352,6 +1364,7 @@ std::unique_ptr<VectorBase> points_pieces(const MatrixBase& a, Positions rows, P
         io::Rows<T> w = s.rows<T>();
         access::Bands band{};  // (held for the bands: the scratch's memory)
         const uint64_t h = piece_band_rows<R>(a, sizeof(T), band), most = std::max<uint64_t>(1, h * a.cols());
+        const core::Plan held = past_work(std::min(most, count) * sizeof(T), band.claim.claimed());
         row_bands(count, [&](uint64_t q) { return row(pt(q)); }, h, ~uint64_t{0}, [&](uint64_t i0, uint64_t, const std::vector<uint64_t>& at) {
             // A band's points in chunks of at most a band's values (the memory it claimed): points
             // that repeat or share a stored row are any number in one band (A.T[r, zeros(60M)] of a
@@ -1438,6 +1451,7 @@ std::unique_ptr<VectorBase> points_rows(const MatrixBase& a, Positions rows, Pos
     if (count == 0) return out;
     const uint64_t sc = a.cols();
     const RowSource<R> src(a, count, /*parts=*/true);
+    const core::Plan held = reading_plan<R>(a, 1, std::min(sc, kLongRow));
     // Positions [k0, k1): put(k, x) places point k's value.
     auto points = [&](uint64_t k0, uint64_t k1, auto&& put) {
         const core::PoolScratch<R> buf(std::min(sc, kLongRow));
@@ -1514,6 +1528,7 @@ void nonzero_words(const MatrixBase& a, const RowSource<read_t<T>>& src, uint64_
     }
     const uint64_t w = std::min(nc, kPart), h = std::max(kBlockRows, kBlockValues / w);  // (kPart: whole words)
     const uint64_t across = (nc + w - 1) / w;
+    const core::Plan held = reading_plan<R>(a, std::min(h, i1 - i0), w);
     ParallelBlocks((i1 - i0 + h - 1) / h * across, h * w, [&](size_t t0, size_t t1) {
         const core::PoolScratch<R> buf(std::min(h, i1 - i0) * w);
         for (size_t t = t0; t < t1; ++t) {
@@ -1623,6 +1638,7 @@ private:
     }
     void tile_rows() { band_ = std::clamp<uint64_t>(kBandBytes / (8 * std::max<uint64_t>(nw_, 1)), 1, std::max<uint64_t>(rows_, 1)); }
     void alloc_tile() {
+        held_ = scratch_plan<uint64_t>(band_ * nw_);
         tile_.emplace(band_ * nw_);
         words_ = tile_->get(), stride_ = nw_;
     }
@@ -1634,6 +1650,7 @@ private:
     uint64_t stride_ = 0;
     access::Layout tri_;  // (a bit triangle's stored rows)
     bool has_tri_ = false;
+    core::Plan held_;  // (the tile's)
     std::optional<core::PoolScratch<uint64_t>> tile_;
     std::function<void(uint64_t, uint64_t)> fill_;
     uint64_t ready0_ = ~uint64_t{0}, ready1_ = 0;
@@ -1708,6 +1725,7 @@ void row_offsets(MaskBits& src, uint64_t* off) {
 
 IndexResult positions_of(MaskBits& src, IndexForm form) {
     const uint64_t nr = src.rows();
+    const core::Plan held = scratch_plan<uint64_t>(nr + 1);
     core::PoolScratch<uint64_t> offsets(nr + 1);
     const uint64_t* off = offsets.get();
     row_offsets(src, offsets.get());
@@ -1762,6 +1780,7 @@ std::unique_ptr<VectorBase> masked_dense(const DenseMatrix<T>& a, MaskBits& src)
     } else {
         if (a.is_transposed()) return nullptr;
         const uint64_t nr = src.rows();
+        const core::Plan held = scratch_plan<uint64_t>(nr + 1);
         core::PoolScratch<uint64_t> offsets(nr + 1);
         const uint64_t* off = offsets.get();
         row_offsets(src, offsets.get());

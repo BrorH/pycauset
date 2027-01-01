@@ -20,6 +20,7 @@
 #include "pycauset/core/StoredRows.hpp"
 #include "pycauset/core/WriteBehind.hpp"
 #include "pycauset/math/DtypeRules.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 
 #include "../cpu/LuFactor.hpp"
@@ -345,6 +346,7 @@ void read_columns(const MatrixBase& a, uint64_t r0, uint64_t r1, uint64_t j0, ui
     if (!a.is_transposed() && cls::typed_window(a)) {  // (dense storage)
         const uint64_t w = j1 - j0;
         const uint64_t band = std::clamp<uint64_t>(reader_bytes() / (w * sizeof(T)), 1, ld);
+        const core::Plan held = scratch_plan<T>(band * w);
         const core::PoolScratch<T> buf(band * w);
         constexpr uint64_t B = 64;  // columns of s a task writes, a band's rows each
         for (uint64_t i0 = r0; i0 < r1; i0 += band) {
@@ -379,6 +381,7 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, const MatrixBase& fs
     const uint64_t u = chunk_columns(w);
     // (The earlier chunks' two buffers, the one in use and the next, are the stored-rows source's
     // past the memory: its reads, drawn from the plan's work; in memory F's own columns.)
+    const core::Plan least = past_work(f_file ? (g * w + 2 * u) * m * sizeof(T) : 0, work);
     const core::PoolScratch<T> sbuf(f_file ? g * w * m : 1);
     const access::Layout F = factor_rows(f, m, n, sizeof(T), f_file);
     core::LoopProgress progress(static_cast<size_t>(slabs * (slabs + 1) / 2 + slabs));
@@ -522,6 +525,7 @@ void solve_by_chunks(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, 
     // The factor read a chunk of a slab's columns at a time (two in memory: in use, next).
     const uint64_t u = chunk_columns(w);
     // (Its two buffers past the memory are the stored-rows source's, drawn from the plan's work.)
+    const core::Plan least = past_work((span + (f_file ? 2 * u : 0)) * n * sizeof(T), work);
     const core::PoolScratch<T> xbuf(span * n);
     const access::Layout F = factor_rows(f, n, folded ? n + nrhs : n, sizeof(T), f_file);
     const std::optional<core::ReadRoute> route = factor_route(fs, F);  // (F is only read)
@@ -740,6 +744,8 @@ void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uin
     // packed rows of L^T as the stored-rows source hands them over (its window: columns [g0, n) of
     // each row; past the memory read into its two buffers, drawn from the plan's work).
     const uint64_t ub = w < n ? u * n : 1;  // (one slab: no earlier columns)
+    // (Beside the slabs and the chunk the walk's two buffers, or after it the group's own chunk.)
+    const core::Plan least = past_work((g * w * n + ub + (file ? 2 * ub : g > 1 ? u * n : 0)) * sizeof(T), work);
     const core::PoolScratch<T> sbuf(g * w * n), chunk(ub);
     access::Layout LT;
     LT.base = base, LT.elem = sizeof(T), LT.rows = LT.cols = n, LT.offsets = offsets, LT.bytes = bytes, LT.file = file;

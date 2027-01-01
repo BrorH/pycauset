@@ -9,6 +9,7 @@
 
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/order/Families.hpp"
 
 namespace pycauset::order {
 
@@ -102,8 +103,9 @@ public:
         return true;
     }
 
-private:
     static constexpr uint64_t kPiece = uint64_t{4} << 20;
+
+private:
     const Edges& e_;
     uint64_t cur_, end_, min_rows_;
     std::unique_ptr<core::PoolScratch<uint64_t>> buf_;
@@ -112,13 +114,14 @@ private:
 
 class EdgesPass final : public RowPass {
 public:
-    explicit EdgesPass(const Edges& e) : e_(e) {}
+    explicit EdgesPass(const Edges& e) : e_(e), held_(made_pieces_plan(e.layout(), EdgesSource::kPiece)) {}
     std::unique_ptr<RowSource> rows(uint64_t i0, uint64_t i1, uint64_t min_rows) const override {
         return std::make_unique<EdgesSource>(e_, i0, i1, min_rows);
     }
 
 private:
     const Edges& e_;
+    core::Plan held_;  // (its sources' buffers)
 };
 
 class EdgesCursor final : public RowCursor {

@@ -69,6 +69,7 @@ std::vector<double> Sprinkler::sprinkle_points(const CausalSpacetime& spacetime,
     // The call's plan: its working memory, the points as they are drawn (wanted, never refused).
     const core::Plan plan = entry_plan(std::span<const MatrixBase* const>{}, 0, true, n * d * sizeof(double),
                                        Work::wanted);
+    const core::Plan least = past_work(n * d * sizeof(double), plan.working());
     const core::PoolScratch<double> coords(n * d);
     const std::vector<uint64_t> order = generate_time_sorted(spacetime, n, seed, d, coords.get());
     // The time-sorted points, coordinate-major (the layout EmbeddedPoints reads).

@@ -149,6 +149,7 @@ static std::unique_ptr<MatrixBase> int_matmul_exact(const MatrixBase& a, const M
     visit_dtype(target, [&](auto tag) {
         using T = typename decltype(tag)::type;
         if constexpr (rules::Rules<T>::is_int) {
+            const core::Plan held = reading_plan<int64_t>(a, block, k, m * sizeof(int128));
             io::write_rows<T>(*step.res, k * m, [&](uint64_t b0, uint64_t b1, T* o) {
                 const core::PoolScratch<int64_t> av_buf(std::min(block, b1 - b0) * k);  // (a block's rows, the pool's)
                 int64_t* av = av_buf.get();

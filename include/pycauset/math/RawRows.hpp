@@ -167,6 +167,17 @@ void planned_rows(const access::Layout& L, uint64_t i0, uint64_t i1, uint64_t c0
         }, false, false);  // (a tile of a parallel read: its pages not asked for, read())
 }
 
+// The most values planned_rows holds for h rows of w columns of m (0 for a class that is not read by it).
+template <typename Src>
+uint64_t raw_rows_scratch(const Src& m, uint64_t h, uint64_t w) {
+    if constexpr (requires { access::layout_of(m); }) {
+        const access::Layout L = access::layout_of(m);
+        return L.elem ? access::most_scratch_values(L, h, w) : 0;
+    } else {
+        return 0;
+    }
+}
+
 // Whether raw_rows reads a view over causal bits (k * C, C +- C^T) from its bits: not once a
 // write has made it a packed copy (materialized), not a window, and for a closure only over a
 // strict, untransposed C. Every other class answers by its class alone. (A

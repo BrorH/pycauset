@@ -180,7 +180,8 @@ freed (an hour-long researcher session: 10 MB live, 280 MB freed but kept in the
 threads' heaps, the process creeping by ~135 MB; bug 690). File
 storage is not pooled. Kernels take their per-tile scratch buffers from the same pool
 (`core::PoolScratch<T>`): one tile of rows read out of a structured operand, allocated,
-written and freed per tile, cost 33-200 us on the Windows heap.
+written and freed per tile, cost 33-200 us on the Windows heap. A call's scratch comes out of what its plan
+was granted for it; where the room is short, a loop runs fewer parts side by side.
 
 ### Execution on mapped storage
 

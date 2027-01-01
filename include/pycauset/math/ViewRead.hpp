@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "pycauset/core/Doors.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/vector/VectorBase.hpp"
 
@@ -66,6 +67,10 @@ void for_each_piece_row(const MatrixBase& a, uint64_t i0, uint64_t i1, uint64_t 
                                                      (*static_cast<const F*>(c))(i, x0, x1, x);
                                                  }});
 }
+// The working memory of a parallel loop whose every thread reads blocks of a, at most h rows of w columns, as C into a
+// buffer of its own (`own`: further bytes a thread holds): the blocks and what reading them takes, granted while the plan lives.
+template <typename C>
+core::Plan reading_plan(const MatrixBase& a, uint64_t h, uint64_t w, uint64_t own = 0);
 // The diagonal at `offset` (NumPy's: (i, i + offset) above the main one, (i - offset, i) below),
 // diagonal_length entries.
 inline uint64_t diagonal_length(uint64_t rows, uint64_t cols, int64_t k) {
@@ -97,6 +102,7 @@ std::vector<C> vector_values(const VectorBase& v) {
     EXTERN template bool reads_by_tiles<C>(const MatrixBase&); \
     EXTERN template void read_pieces<C>(const MatrixBase&, uint64_t, uint64_t, uint64_t, uint64_t, PieceRows<C>); \
     EXTERN template uint64_t piece_band_rows<C>(const MatrixBase&, uint64_t, access::Bands&); \
+    EXTERN template core::Plan reading_plan<C>(const MatrixBase&, uint64_t, uint64_t, uint64_t); \
     EXTERN template void read_diagonal<C>(const MatrixBase&, int64_t, C*);
 #ifndef PYCAUSET_LIST_DOORS  // (MSVC drops a mark at an explicit instantiation: core/Doors.hpp)
 PYCAUSET_VIEW_READ(int8_t, extern)

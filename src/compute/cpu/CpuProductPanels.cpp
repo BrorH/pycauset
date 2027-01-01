@@ -19,6 +19,7 @@
 #include "pycauset/core/Stored.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "../ooc/Panels.hpp"
 #include "CpuKernelsCommon.hpp"  // (packed_product)
 
@@ -94,6 +95,7 @@ void panels(const MatrixBase& a, const MatrixBase& b, io::Stored& res, uint64_t 
     const uint64_t row = std::max<uint64_t>(n * sizeof(R), 1);
     const access::Bands claimed = res.held_rows(row, mh, std::min(m, std::max(mh, kBandBytes / row)));
     const uint64_t band = mh * std::max<uint64_t>(1, claimed.rows / mh);
+    const core::Plan least = past_work(elems(n, sz) * sizeof(F), work);
     const core::PoolScratch<F> bp(kc * n), ap(mh * kc), cp(mh * n);
     std::vector<R*> held(std::min(band, m));  // the band's rows, where the writer put them
     auto out = res.rows<R>();

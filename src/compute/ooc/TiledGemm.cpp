@@ -87,6 +87,7 @@ void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, 
     const TiledStrips strips = tiled_strips(DH, DS, static_cast<uint64_t>(K) * sizeof(T), hold_a ? grid.rows : grid.cols,
                                             hold_a ? grid.cols : grid.rows, work, S.contiguous);
     const blas_int wh = strips.held, ws = strips.streamed;
+    const core::Plan least = past_work((static_cast<uint64_t>(wh) + (S.contiguous ? 0 : static_cast<uint64_t>(ws))) * static_cast<uint64_t>(K) * sizeof(T), work);
     const core::PoolScratch<T> hbuf(static_cast<size_t>(wh) * K), sbuf(S.contiguous ? 1 : static_cast<size_t>(ws) * K);
 
     core::LoopProgress progress(static_cast<size_t>((DH + wh - 1) / wh) * static_cast<size_t>((DS + ws - 1) / ws));

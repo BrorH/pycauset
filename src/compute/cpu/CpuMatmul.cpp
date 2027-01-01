@@ -739,6 +739,7 @@ void triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& res
         auto* axpy = pick_row_axpy<Acc, T>();
         io::Stored res(*C, /*whole=*/true);
         auto out = res.rows<T>();
+        const core::Plan held = scratch_plan<Acc>(n, core::Per::Thread);
         ParallelFor(0, n, [&](size_t i) {
             const uint64_t k0 = La.first(i);
             const uint64_t width = n - std::min<uint64_t>(n, k0);

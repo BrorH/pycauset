@@ -191,10 +191,11 @@ struct Scratch {
     Scratch(uint64_t width, uint64_t row) { resize(width, row); }
     void resize(uint64_t width, uint64_t row) { a.resize(row), sa.resize(width), sb.resize(width); }
 };
-// The pool scratch a part's Scratch(width, row) takes at most (its buffers are taken on use).
+// The pool scratch a part's Scratch(width, row) takes at most (its buffers are taken on use), and what the reader takes of
+// its own for a segment of a row, or for `rows` whole rows read at once.
 template <typename C>
-constexpr uint64_t scratch_bytes(uint64_t width, uint64_t row) {
-    return (row + 2 * width) * sizeof(C);
+uint64_t scratch_bytes(const Side<C>& S, uint64_t width, uint64_t row, uint64_t rows = 0) {
+    return (row + 2 * width) * sizeof(C) + std::max(S.r.scratch_bytes(1, row), rows ? S.r.scratch_bytes(rows, S.m.cols()) : 0);
 }
 
 // N operands over one run of values, as a step's loop takes them: operand q is the span x[q], or the constant
@@ -580,10 +581,9 @@ void cut_row(const Step& step, typename Step::State& st, const Side<C>& S, uint6
 }
 
 // Bands of rows in order, body(i0, i1, x) on the calling thread with the band's rows side by side at
-// x, read in parallel; the next bands of a file past the memory in flight (values::walk_bands). `beside`:
-// the bytes body holds of its own for the whole walk.
+// x, read in parallel; the next bands of a file past the memory in flight (values::walk_bands).
 template <typename C, typename Body>
-void each_band(const Side<C>& S, Rows by, uint64_t rows, uint64_t n, uint64_t beside, const Body& body) {
+void each_band(const Side<C>& S, Rows by, uint64_t rows, uint64_t n, const Body& body) {
     uint64_t band = band_rows<C>(by, rows, n, 256, kPiece);
     const uint64_t task = std::max<uint64_t>(32, kBlock / n), row = n * sizeof(C);
     // Rows already side by side in C are read where they lie. Others go through a buffer of the rows the
@@ -591,12 +591,16 @@ void each_band(const Side<C>& S, Rows by, uint64_t rows, uint64_t n, uint64_t be
     // least is all of it, and it shrinks only past access::kHeld (access::bands' rule).
     const bool in_place = S.r.contiguous() != nullptr;
     core::Plan scratch;
-    if (const uint64_t want = (in_place ? 0 : band * row) + beside; want >= core::budget::kSmallBytes) {
-        const uint64_t least = in_place || by == Rows::Bulk ? want : std::min(want, task * row + beside);
+    if (const uint64_t want = in_place ? 0 : band * row; want >= core::budget::kSmallBytes) {
+        const uint64_t least = by == Rows::Bulk ? want : std::min(want, task * row);
         scratch = core::Plan::step("stream: bands", least, 0, want);
-        const uint64_t held = std::max(std::max(scratch.claimed(), beside) - beside, by == Rows::Bulk ? access::kHeld : 0);
-        if (!in_place) band = std::clamp<uint64_t>(held / row, std::min(band, task), band);
+        const uint64_t held = std::max<uint64_t>(scratch.claimed(), by == Rows::Bulk ? access::kHeld : 0);
+        band = std::clamp<uint64_t>(held / row, std::min(band, task), band);
     }
+    // (Beside what reading takes, the buffer's bytes past that claim: the least band is held whatever the room.)
+    const uint64_t held = in_place ? 0 : band * row, past = held - std::min(held, scratch.claimed());
+    const core::Plan reading = by == Rows::Bulk ? core::Plan::loop(0, 0, past + S.r.scratch_bytes(band, n))
+                                                : core::Plan::loop((band + task - 1) / task, S.r.scratch_bytes(1, n), past);
     const core::PoolScratch<C> buf(in_place ? 0 : band * n);
     values::walk_bands(rows, band, [&](uint64_t b0, uint64_t b1) {
         for (uint64_t b = b0; b < b1; ++b) {
@@ -621,7 +625,7 @@ template <typename Step, typename C, typename Sink>
 void one_line(const Step& step, const Side<C>& S, Rows by, uint64_t rows, uint64_t n, Sink& dst) {
     typename Step::State st = step.begin();
     if (n > kPiece && by != Rows::Bulk) {  // (long rows: no whole row is held)
-        const core::Plan scratch = core::Plan::loop(1, scratch_bytes<C>(kPiece, kPiece));
+        const core::Plan scratch = core::Plan::loop(0, 0, scratch_bytes(S, kPiece, kPiece));
         Scratch<C> sc(kPiece, kPiece);
         values::walk_bands(rows, 1, [&](uint64_t i0, uint64_t i1) {
             for (uint64_t i = i0; i < i1; ++i)
@@ -635,7 +639,7 @@ void one_line(const Step& step, const Side<C>& S, Rows by, uint64_t rows, uint64
         }, S.r);
         return;
     }
-    each_band(S, by, rows, n, 0, [&](uint64_t i0, uint64_t i1, const C* x) {
+    each_band(S, by, rows, n, [&](uint64_t i0, uint64_t i1, const C* x) {
         for (uint64_t q = i0 * n, e = i1 * n; q < e; q += kPiece) {
             const uint64_t len = std::min(kPiece, e - q);
             auto* o = dst.flat(q, len);
@@ -649,11 +653,12 @@ void one_line(const Step& step, const Side<C>& S, Rows by, uint64_t rows, uint64
 // band written before the next is read (the sink's stripes complete in order).
 template <typename Step, typename C, typename Sink>
 void columns(const Step& step, const Side<C>& S, Rows by, uint64_t rows, uint64_t n, Sink& dst) {
+    const core::Plan held = core::Plan::loop(0, 0, n * sizeof(C));
     const core::PoolScratch<C> lanes(n);
     C* z = lanes.get();
     constexpr uint64_t span = 256;
     const uint64_t some = n <= span ? kBlock / n : 1;  // rows written at once (one span: whole rows, side by side)
-    each_band(S, by, rows, n, n * sizeof(C), [&](uint64_t i0, uint64_t i1, const C* x) {
+    each_band(S, by, rows, n, [&](uint64_t i0, uint64_t i1, const C* x) {
         ParallelBlocks((n + span - 1) / span, (i1 - i0) * span, [&](size_t s0, size_t s1) {
             for (size_t s = s0; s < s1; ++s) {
                 const uint64_t j0 = s * span, j1 = std::min(n, j0 + span);
@@ -741,7 +746,7 @@ void along_rows(const Step& step, const Side<C>& S, Rows by, uint64_t rows, uint
             }
         }
     };
-    each_tile(S, rows, tile, n, read * n * sizeof(C) + scratch_bytes<C>(piece, piece), one_tile);
+    each_tile(S, rows, tile, n, read * n * sizeof(C) + scratch_bytes(S, piece, piece, by == Rows::Bulk ? read : 0), one_tile);
 }
 
 // The entry of a step with a result: a's elements through the step, stored as dt (Step::Result) in class c
@@ -1331,7 +1336,7 @@ typename Step::State one_total(const Step& step, const MatrixBase& a, Side<C>& S
     const bool bulk = by == Rows::Bulk;
     const PackedRows<C> packed(a, S, !file.on && !bulk && !lower && pt.spans == 1);
     const core::Plan held_scratch = core::Plan::loop(
-        parts, std::max(file.scratch_bytes(1), (bulk ? pt.tile * n : 0) * sizeof(C)) + scratch_bytes<C>(pt.span, width));
+        parts, std::max(file.scratch_bytes(1), (bulk ? pt.tile * n : 0) * sizeof(C)) + scratch_bytes(S, pt.span, width, bulk ? pt.tile : 0));
     // Row i's columns [jb, je) of X, S or a part's own reader (x: the row, where it was read already).
     const auto one_row = [&](const Side<C>& X, St& st, uint64_t i, uint64_t jb, uint64_t je, const C* x, Scratch<C>& sc) {
         const auto cut = [&](uint64_t j0, uint64_t j1, Mirror to) {
@@ -1425,14 +1430,16 @@ void row_totals(const Step& step, const MatrixBase& a, Side<C>& S, uint64_t rows
         return true;
     };
     const uint64_t part = (rows + 63) / 64, parts = (rows + part - 1) / part;  // (a file's)
-    if (const PackedRows<C> packed(a, S, by == Rows::Single && !lower); packed.route)
+    if (const PackedRows<C> packed(a, S, by == Rows::Single && !lower); packed.route) {
+        const core::Plan held = core::Plan::loop(parts, scratch_bytes(S, n, n));
         return ParallelForFew(parts, [&](size_t t) {
             Scratch<C> sc(n, n);
             packed.rows(t * part, std::min(rows, (t + 1) * part),
                         [&](const Side<C>& X, uint64_t r0, uint64_t r1) { return totals(X, r0, r1, nullptr, sc); });
         }, packed.kSide);
+    }
     if (const PartRows<C> file(a, S, true); file.on) {
-        const core::Plan held = core::Plan::loop(parts, file.scratch_bytes(1) + scratch_bytes<C>(n, n));
+        const core::Plan held = core::Plan::loop(parts, file.scratch_bytes(1) + scratch_bytes(S, n, n));
         return ParallelForFew(parts, [&](size_t t) {
             Scratch<C> sc(n, n);
             file.rows(t * part, std::min(rows, (t + 1) * part), 1,
@@ -1440,7 +1447,7 @@ void row_totals(const Step& step, const MatrixBase& a, Side<C>& S, uint64_t rows
         });
     }
     each_tile<C>(S, rows, tile, cost,
-                 (S.r.contiguous() ? 0 : read * n) * sizeof(C) + scratch_bytes<C>(n, n), [&](uint64_t i0, uint64_t i1) {
+                 (S.r.contiguous() ? 0 : read * n) * sizeof(C) + scratch_bytes(S, n, n, by == Rows::Bulk ? read : 0), [&](uint64_t i0, uint64_t i1) {
         const core::PoolScratch<C> buf(S.r.contiguous() ? 0 : std::min(read, i1 - i0) * n);
         Scratch<C> sc(n, n);
         for (uint64_t r0 = i0; r0 < i1;) {
@@ -1505,7 +1512,7 @@ void mirrored_totals(const Step& step, const Side<C>& S, uint64_t n, Mirror m, b
     const uint64_t th = std::clamp<uint64_t>(kTileValues / n, 8, 256), kS = th + 64 / sizeof(C);
     const core::Plan held_scratch = core::Plan::loop(
         nb,
-        (th * n + (kLanes ? 0 : kS * kW) + (copies ? n : 0)) * sizeof(C) + (kLanes ? n * sizeof(Lane) : 0) + scratch_bytes<C>(1, n),
+        (th * n + (kLanes ? 0 : kS * kW) + (copies ? n : 0)) * sizeof(C) + (kLanes ? n * sizeof(Lane) : 0) + scratch_bytes(R, 1, n),
         states * sizeof(St));
     const core::PoolScratch<St> cols(states);
     ParallelForFew(nb, [&](size_t b) {
@@ -1746,7 +1753,7 @@ void column_totals(const Step& step, const MatrixBase& a, Side<C>& S, uint64_t r
     const core::Plan held_scratch = core::Plan::loop(
         nb * pp,
         ((buffered ? hm * (bulk ? n : std::min(wm, cw)) : 0) + (kLanes ? 0 : kS * std::min(wm, kW)) + 2 * nkm + 1) * sizeof(C) +
-            (walk ? file.scratch_bytes(th) : 0) + nkm * (2 * 64 * sizeof(uint64_t) + 1),
+            (walk ? file.scratch_bytes(th) : 0) + S.r.scratch_bytes(bulk ? hm : 1, bulk ? n : std::min(wm, cw)) + nkm * (2 * 64 * sizeof(uint64_t) + 1),
         (kLanes ? nb * apart<Lane>(n) * sizeof(Lane) : 0) + (own ? (nb - 1) * apart<St>(n) * sizeof(St) : 0));
     const uint64_t ln = apart<Lane>(n), sn = apart<St>(n);  // (from one block's values to the next's)
     const core::PoolScratch<Lane> lanes(kLanes ? nb * ln : 0);  // (each block's cleared by its part: one panel)
@@ -1877,17 +1884,28 @@ void column_totals(const Step& step, const MatrixBase& a, Side<C>& S, uint64_t r
     });
 }
 
+// A diagonal's n values: where they lie, or read into a buffer.
+template <typename C>
+struct DiagonalValues {
+    DiagonalValues(const Side<C>& S, uint64_t n)
+        : at(S.r.diagonal(0, n, nullptr)), held(core::Plan::loop(0, 0, at ? 0 : n * sizeof(C))), buf(at ? 0 : n) {
+        if (!at) at = S.r.diagonal(0, n, buf.get());
+    }
+    const C* at;
+    core::Plan held;
+    core::PoolScratch<C> buf;
+};
+
 // A diagonal's or an identity's lines: line q its value at q, its zeros from 0 (from 1 on line 0). False for
 // anything else.
 template <typename Step, typename C>
 bool diagonal_totals(const MatrixBase& a, const Side<C>& S, std::vector<typename Step::State>& out) {
     const uint64_t n = a.cols();
     if (!S.r.patterned() || !S.r.reads_diagonal() || a.rows() != n) return false;
-    Lazy<C> buf(n);
-    const C* d = S.r.diagonal(0, n, buf.get());
+    const DiagonalValues<C> d(S, n);
     for (uint64_t q = 0; q < n; ++q) {
         at(out[q], q);
-        out[q].values(d + q, 1, Mirror::None);
+        out[q].values(d.at + q, 1, Mirror::None);
         at(out[q], q == 0 ? 1 : 0);
         if (n > 1) out[q].repeat(S.r.zero(), n - 1, Mirror::None);
     }
@@ -1907,11 +1925,10 @@ std::optional<typename Step::State> diagonal_total(const Step& step, const Matri
         at(st, 0);
         st.repeat(v, nd, Mirror::None);
     } else {
-        Lazy<C> buf(n);
-        const C* d = S.r.diagonal(0, n, buf.get());
+        const DiagonalValues<C> d(S, n);
         if constexpr (positions_v<St>)  // (element i at i * (n + 1))
-            for (uint64_t i = 0; i < n; ++i) st.at(i * (n + 1)), st.values(d + i, 1, Mirror::None);
-        else st.values(d, n, Mirror::None);
+            for (uint64_t i = 0; i < n; ++i) st.at(i * (n + 1)), st.values(d.at + i, 1, Mirror::None);
+        else st.values(d.at, n, Mirror::None);
     }
     at(st, 1);  // (the first zero: (0, 1), or (1, 0) of one column)
     if (rows * n > nd) st.repeat(S.r.zero(), rows * n - nd, Mirror::None);

@@ -76,7 +76,6 @@
     "src/compute/cpu/CpuMatvecHalf.cpp": 1,
     "src/compute/cpu/CpuMatvecPacked.cpp": 3,
     "src/compute/cpu/CpuProductPanels.cpp": 3,
-    "src/compute/cpu/WorkEstimate.cpp": 1,
     "src/math/LinearAlgebra.cpp": 3,
     "src/math/LinearAlgebraShared.hpp": 1,
     "src/math/MatVec.cpp": 3,

@@ -135,6 +135,10 @@ bool mirrored_pair(const MatrixBase& x, const MatrixBase& y, Structure s, const 
     const uint64_t in_tiles = (scratch(rx, a_tile) + scratch(rt, a_tile)) * sizeof(W) * std::min(tiles, threads);
     const core::Plan held = core::Plan::step("structure check: blocks", by_tiles ? in_tiles : per_row, kSmall,
                                              by_tiles ? in_tiles : kRows * per_row);
+    const uint64_t br = kRows * per_row <= kSmall ? kRows : std::clamp<uint64_t>(held.claimed() / per_row, 1, kRows);
+    // (What reading two of them takes, on every worker.)
+    const uint64_t h = std::min(rows, by_tiles ? b : br), w = by_tiles ? std::min(cols, bw) : cols;
+    const core::Plan reading = scratch_plan<char>(rx.scratch_bytes(h, w) + rt.scratch_bytes(h, w), core::Per::Thread);
     if (by_tiles) {
         // Dense values: tiles of x and y^T side by side (access::kTile rows, 256 columns: a mirror
         // tile's runs are its rows, so a narrower one reads the same pages and holds 1 MB), the
@@ -157,7 +161,6 @@ bool mirrored_pair(const MatrixBase& x, const MatrixBase& y, Structure s, const 
         return ok.load();
     }
     // Otherwise blocks of whole rows of x and of y's transpose side by side.
-    const uint64_t br = kRows * per_row <= kSmall ? kRows : std::clamp<uint64_t>(held.claimed() / per_row, 1, kRows);
     ParallelFor(0, (rows + br - 1) / br, [&](size_t b) {
         const uint64_t i0 = b * br, i1 = std::min(rows, i0 + br);
         if (!ok.load(std::memory_order_relaxed)) return;
@@ -207,6 +210,7 @@ std::pair<bool, bool> causal_values(const MatrixBase& a) {
     const values::Reader<W> r(a);
     std::atomic<bool> nonbinary{false}, lower{false};
     constexpr uint64_t kBlock = 16;
+    const core::Plan held = scratch_plan<char>(kBlock * cols * sizeof(W) + r.scratch_bytes(kBlock, cols), core::Per::Thread);
     ParallelFor(0, (rows + kBlock - 1) / kBlock, [&](size_t blk) {
         const uint64_t i0 = blk * kBlock, i1 = std::min(rows, i0 + kBlock);
         const core::PoolScratch<W> buf((i1 - i0) * cols);

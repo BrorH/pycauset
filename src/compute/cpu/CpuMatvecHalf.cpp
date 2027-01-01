@@ -22,6 +22,7 @@
 #include "pycauset/matrix/SymmetricMatrix.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/vector/DenseVector.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 
 #include <algorithm>
 #include <complex>
@@ -156,6 +157,7 @@ inline void scaled_halves(const uint16_t* h, uint64_t n, double s, uint16_t* out
 // of a stored value and the factor) and rounded once, as the written-out view holds them.
 void rounded_rows(const MatrixBase& m, uint64_t i0, uint64_t i1, float16_t* out) {
     const uint64_t n = (i1 - i0) * m.cols();
+    const core::Plan held = scratch_plan<double>(n);
     const core::PoolScratch<double> wide(n);
     read_rows(m, i0, i1, wide.get());
     const double* d = wide.get();
@@ -227,6 +229,7 @@ bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::v
                     }
                 });
             }
+            const core::Plan held = scratch_plan<float16_t>(copied ? std::min(pr, cols) * rows : 0);
             const core::PoolScratch<float16_t> values(copied ? std::min(pr, cols) * rows : 0);
             // (A file's panels by the stored-rows source: the next one asked for ahead of its use,
             // a used one let go past what stays resident; on the explicit route, a file past the
@@ -267,6 +270,8 @@ bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::v
     // place, or scaled from there); other classes copy their stored rows (raw_rows: transposition and
     // mirrors applied), a rounded view under another factor reads its values.
     auto tiles = [&](const uint16_t* src, uint64_t r0, uint64_t r1) {
+        const uint64_t most = std::min(tr, r1 - r0);
+        const core::Plan held = scratch_plan<float16_t>(src && !rounded ? 0 : most * cols + raw_rows_scratch(typed, most, cols), core::Per::Thread);
         ParallelFor(0, (r1 - r0 + tr - 1) / tr, [&](size_t blk) {
             const uint64_t i0 = r0 + blk * tr, i1 = std::min(r1, i0 + tr);
             const uint16_t* at = src ? src + (i0 - r0) * cols : nullptr;

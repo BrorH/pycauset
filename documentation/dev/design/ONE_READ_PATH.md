@@ -132,7 +132,7 @@ loops; each becomes a band walk. Estimated 1-2 weeks of work with the ledger mea
   step) past the memory read its file through the mapping, with no breach, two ways. (1) Its
   walk's two buffers were claimed again on top of the plan's claim, which already held them for the
   route ("no room": the mapping). `core::Plan::draw_work` lends a step's working memory from the
-  governing plan's work part; StoredRows takes its buffers there first. (2) Its 64 MB panels are
+  governing plan's grant; StoredRows takes its buffers there first. (2) Its 64 MB panels are
   past the explicit route's eighth of any file under 512 MB. Not changed: smaller panels change
   the bits of a same-dtype product in RAM (OpenBLAS splits each gemv's rows by its threads; the
   panels are NumPy's one gemv today, tests/engine/test_products_promotion.py). The fix is the
@@ -188,10 +188,9 @@ its cells: the snapshot may only shrink (CI's `--ratchet`).
 
 ## Beyond reads: scratch and checks (from the validation)
 
-6. **Scratch is planned.** A `core::PoolScratch` (or any buffer) of 1 MiB or more inside a call is
-   claimed from the call's plan; under the I/O check one taken with no plan, or past its claim, is a
-   breach, as an unplanned placement already is (`Plan::place`). The skew check's 2 x 64 rows x n x
-   16 B per thread could not pass.
+6. **Scratch is planned.** A `core::PoolScratch` comes out of its call's grant (MEMORY_PLAN.md §3.8); one past it, or
+   taken with no plan, is claimed first and is a breach under the I/O check ("late"), as an unplanned placement is
+   (`Plan::place`). The skew check's 2 x 64 rows x n x 16 B per thread could not pass.
 7. **Checks are operations.** A validation (`require_skew`, `has_structure`, the causal input
    check) never re-verifies what the class guarantees (`by_class`), and one that must read is a
    declared pass of the call's plan, through the band walk like any other read.

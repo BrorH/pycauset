@@ -22,6 +22,7 @@
 #include "../../math/Values.hpp"
 #include "pycauset/order/Families.hpp"
 #include "pycauset/order/RelationMatrix.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -128,6 +129,7 @@ template <typename W>
 bool diagonal_matvec_wide(const MatrixBase& m, const VectorBase& v, DenseVector<W>& out) {
     const uint64_t n = m.rows();
     if (m.get_structure() != Structure::DIAGONAL || n != m.cols() || out.size() != n) return false;
+    const core::Plan held = scratch_plan<std::complex<double>>(2 * n);  // (x and the diagonal)
     const core::PoolScratch<W> xs(n);
     read_rows(*as_row_matrix(v), 0, 1, xs.get());
     const W* x = xs.get();
@@ -261,6 +263,7 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
             const auto st = m.transposed_clone();
             const values::Reader<T> reader(*st);
             const uint64_t pr = std::max<uint64_t>(1, (uint64_t{16} << 20) / (rows * sizeof(T)));
+            const core::Plan held = scratch_plan<T>(std::min(pr, cols) * rows);
             const core::PoolScratch<T> buf(std::min(pr, cols) * rows);
             // The panels by the stored-rows source: a whole file's next panel asked for ahead, a
             // used one let go past what stays resident, or on the explicit route (a file past the
@@ -297,6 +300,9 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
         const values::Reader<T> reader(m);
         const std::optional<access::Layout> file = cols > 0 && reader.reads_stored() ? io::dense_file_rows(m) : std::nullopt;
         const uint64_t row_bytes = file ? file->stride : 0;
+        uint64_t most = 0;  // (rows of a block)
+        for (size_t b = 0; b + 1 < starts.size(); ++b) most = std::max(most, starts[b + 1] - starts[b]);
+        const core::Plan held = reading_plan<T>(m, most, cols);
         // Blocks [b0, b1) of rows; row starts[b0]'s stored bytes at `at` (a walk's piece), or none
         // (read through the reader).
         auto blocks = [&](size_t b0, size_t b1, const char* at) {
