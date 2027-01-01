@@ -255,11 +255,13 @@ void rows_pass(const Relation& rel, const int64_t* x, uint64_t w, int64_t* up, i
         for (uint64_t p = wave[v]; p < wave[v + 1]; ++p) sz += S ? (cols - lo[p]) * w : 0;
         wave_max = std::max(wave_max, sz);
     }
+    const core::Plan least = past_work(wave_max * sizeof(int64_t), plan.working());  // (a wave is a range a thread at least)
     const core::PoolScratch<int64_t> buf(S ? wave_max : 0);
     if constexpr (S) std::fill(down, down + cols * w, int64_t(0));
     // Blocks of kRB rows, each by column tiles whose slices of x and of the buffer stay in L1 / L2.
     constexpr uint64_t kRB = 128;
     const uint64_t tile_cols = std::max<uint64_t>(64, (w > 1 ? uint64_t{2048} : uint64_t{8192}) / w) / 64 * 64;
+    const core::Plan held = scratch_plan<int64_t>(kRB * w, core::Per::Thread);
     for (size_t v = 0; v + 1 < wave.size(); ++v) {
         const uint64_t p0 = wave[v], p1 = wave[v + 1];
         std::vector<uint64_t> start(p1 - p0 + 1, 0);
@@ -411,6 +413,7 @@ void scatter_tables(const BitRows& b, const int64_t* x, int64_t* down) {
     std::vector<ChunkReader> rows;
     rows.reserve(b.rows);
     for (uint64_t i = 0; i < b.rows; ++i) rows.emplace_back(b, i);
+    const core::Plan held = scratch_plan<int64_t>(8 * 256 * W, core::Per::Thread);
     ParallelFor(0, chunks, [&](size_t q) {
         core::PoolScratch<int64_t> bucket_buf(8 * 256 * W);
         int64_t* const buckets_p = bucket_buf.get();

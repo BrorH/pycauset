@@ -34,6 +34,9 @@ core::Plan family_plan(std::initializer_list<const Relation*> reads, double pass
 // The same with the family's result, a new n x n causal matrix (stored bits, a strict upper triangle), zeros until it
 // is written.
 Made<TriangularMatrix<bool>> family_triangle(uint64_t n, std::initializer_list<const Relation*> reads);
+// The buffers of a pass whose rows are made, a piece of about `piece` bytes of layout L in each source (whole rows, up to a
+// family's block of them), granted while the plan lives.
+core::Plan made_pieces_plan(const BitRows& L, uint64_t piece);
 
 // ---- the ranges a family's workers read (each its own range of the pass, front to back) ---------
 // Boundaries cut[0] = 0 < ... < cut.back() = rows of up to `parts` contiguous row ranges of about

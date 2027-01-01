@@ -253,6 +253,7 @@ public:
             });
             return;
         }
+        const core::Plan held_buf = core::Plan::loop(0, 0, np ? widest() : 0);
         const core::PoolScratch<char> buf(np ? widest() : 0);
         std::vector<const StoredRows*> in;
         for (const StoredRows& s : inputs_) in.push_back(&s);

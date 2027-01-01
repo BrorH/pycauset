@@ -56,7 +56,8 @@ public:
         data(PYCAUSET_RAW)[i] = value;
     }
 
-    // Every element i = f(i) as a T, through the sink (core/Stored.hpp) in chunks, several at once (converted here: in a
+    // Every element i = f(i) as a T, through the sink (core/Stored.hpp) in chunks, several threads at once:
+    // f keeps no state between elements (converted here: in a
     // visitor's lambda, a lambda that names the visitor's T is read wrongly by MSVC).
     template <typename F>
     void fill(const F& f) {

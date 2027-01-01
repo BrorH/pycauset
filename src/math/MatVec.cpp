@@ -349,6 +349,7 @@ static std::unique_ptr<VectorBase> int_matvec_exact(const MatrixBase& m, const V
     std::atomic<bool> overflow{false};
     const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 15) / cols);
     const uint64_t blocks = (rows + block - 1) / block;
+    const core::Plan held = reading_plan<int64_t>(m, std::min(block, rows), cols);
     ParallelFor(0, blocks, [&](size_t b) {
         if (overflow.load(std::memory_order_relaxed)) return;
         const uint64_t i0 = b * block, i1 = std::min(rows, i0 + block);

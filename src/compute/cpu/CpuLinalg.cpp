@@ -193,11 +193,11 @@ struct Held {
         const double width = rules::element_bits(dt) / 8, real = width / (is_complex_dtype(dt) ? 2 : 1);
         bytes = (held + ws.work) * width + ws.rwork * real + ws.iwork * sizeof(lapack_int);
         writing = kept * width;
-        // And OpenBLAS's working buffers: 28-30 MB touched by the first blocked call in a
-        // process (from n of about 1,000, on any thread count; measured with eigvalsh, qr in a
-        // 200 MB container was OOM-killed without it) and kept after. Counted as 32 MiB for a
-        // copy at least that large; a smaller call's share stays within the reserve.
-        constexpr double kBlasBuffers = double(uint64_t{32} << 20);
+        // And OpenBLAS's working buffers, touched by the process's first blocked call and kept after: 1-9 MB for these
+        // routines at n = 800-2,000 on 1 to 20 threads (each in a process of its own, beside its arrays and queried
+        // workspace). Counted for a copy at least that large; a smaller call's share stays within the reserve. (It was
+        // 32 MiB, of which 24 were the speed probe's three blocks: WorkEstimate.cpp claims its own.)
+        constexpr double kBlasBuffers = double(uint64_t{12} << 20);
         if (held * width >= kBlasBuffers) bytes += kBlasBuffers, writing += kBlasBuffers;
     }
 };

@@ -9,6 +9,7 @@
 #include "pycauset/core/StoredRows.hpp"
 #include "pycauset/core/MemoryPlan.hpp"  // Plan::keep
 #include "pycauset/core/Stored.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 
 namespace pycauset {
 
@@ -621,6 +622,8 @@ void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out, 
     visit_dtype(s.dtype, [&](auto tag) {
         using T = typename decltype(tag)::type;
         if constexpr (kRowsType<T>) {
+            // (A pending element-wise operand's own rows.)
+            const auto inner_of = [](const MatrixBase& x) { return x.shared_mapper()->is_pending() ? elementwise_rows(x) : std::nullopt; };
             // An operand's elements of bytes [from, to) in T: its storage, or made into dest or
             // scratch (pending: its own rows; stored in another dtype: read converted).
             auto operand = [&](const MatrixBase& x, std::optional<core::PoolScratch<char>>& buf, T* dest) -> const T* {
@@ -630,7 +633,7 @@ void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out, 
                 std::optional<core::PoolScratch<char>> made;
                 auto& raw = as_is ? buf : made;
                 const char* src = nullptr;
-                if (const auto inner = x.shared_mapper()->is_pending() ? elementwise_rows(x) : std::nullopt) {
+                if (const auto inner = inner_of(x)) {
                     raw.emplace(scratch_bytes(hi - lo));
                     make_rows(*inner, lo, hi, raw->get(), held);
                     src = raw->get();
@@ -672,6 +675,12 @@ void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out, 
                 });
                 return d;
             };
+            // The most operand() holds of x, made into `dest` or not.
+            const auto holds = [&](const MatrixBase& x, bool dest) {
+                const bool as_is = x.get_data_type() == s.dtype && !dest && plain_view(x);
+                return (inner_of(x) ? scratch_bytes(own(s, x, to) - own(s, x, from)) : 0) + (as_is || dest ? 0 : scratch_bytes(to - from));
+            };
+            const core::Plan room = scratch_plan<char>(holds(*s.a, s.op == EwOp::Cast) + (s.b ? holds(*s.b, false) : 0));
             T* o = static_cast<T*>(out);
             if (s.op == EwOp::Cast) {  // (read converted straight into out)
                 std::optional<core::PoolScratch<char>> unused;

@@ -24,6 +24,7 @@
 #include "pycauset/matrix/SymmetricMatrix.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/vector/DenseVector.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 
 #include <algorithm>
 #include <complex>
@@ -548,6 +549,7 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
         };
         panels([&](size_t p, uint64_t r0, uint64_t r1) {
             const uint64_t qa = r0 / 4, qb = (r1 + 3) / 4;
+            const core::Plan held = scratch_plan<char>(kConvert ? n * (4 * sizeof(W) + 2 * sizeof(float)) : 0, core::Per::Thread);
             ParallelFor(0, qchunks, [&](size_t c) {
                 W* dq = nullptr;
                 if constexpr (S) {
@@ -777,6 +779,7 @@ bool packed_matvec_t(const MatrixBase& m, const VectorBase& v, DenseVector<W>& o
         // x read once into pooled scratch and the stored diagonal by pointer (two vector
         // copies of x and an accessor per element: 12-15 ms at n = 10^6, NumPy's d * x 1.1).
         const auto* d = &cls::expect<DiagonalMatrix<W>>(m);
+        const core::Plan held = scratch_plan<Wide>(n);
         const core::PoolScratch<Wide> xs(n);
         read_rows(*as_row_matrix(v), 0, 1, xs.get());
         const Wide* xp = xs.get();

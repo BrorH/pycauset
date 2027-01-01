@@ -194,7 +194,7 @@ too). F is written and read back within one call (each group reads every earlier
 route is chosen per walk, once the bytes it reads are written (the mapping's writes flushed first on
 Windows); the fix-up of L reads through the mapping (its runs asked for), since it rewrites the
 bytes where it read them (a direct read let the pages go and the write faulted them in again). The
-buffers are the routine's declared chunk buffers, drawn from its plan's work (`Plan::draw_work`).
+buffers are the routine's declared chunk buffers, drawn from its plan's grant (`Plan::draw_work`).
 The solves' zero-pivot check reads the diagonal the same way (each chunk's diagonal block its
 window): read through the mapping, every pivot's fault read the pages around it, the factor
 whole (0.55 GB of inv's 2.7 GB at n = 8,000 under 500 MB).

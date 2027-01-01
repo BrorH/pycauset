@@ -3,10 +3,13 @@
 
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h>
 
+#include "pycauset/core/BufferPool.hpp"
+#include "pycauset/math/EntryPlan.hpp"
+
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <mutex>
-#include <vector>
 
 namespace pycauset::cpu {
 
@@ -47,9 +50,16 @@ double g_rate = 0.0;  // 2 n^3 / seconds of a 1024^3 dgemm
 double rate() {
     std::call_once(g_rate_once, [] {
         constexpr int n = 1024;
-        std::vector<double> a(static_cast<size_t>(n) * n, 0.5), b(a), c(a);
+        constexpr size_t count = size_t{n} * n;
+        const core::Plan plan = entry_plan(EntryCost({}, 2 * count * sizeof(double), pycauset::Work::wanted));
+        if (plan.working() < 2 * count * sizeof(double)) {  // (no room to measure in: a rate of the right order)
+            g_rate = 1e11;
+            return;
+        }
+        const core::PoolScratch<double> a(count), c(count);  // (a times itself)
+        std::fill_n(a.get(), count, 0.5), std::fill_n(c.get(), count, 0.5);
         const auto t0 = std::chrono::steady_clock::now();
-        blas::raw::cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, n, n, n, 1.0, a.data(), n, b.data(), n, 0.0, c.data(), n);
+        blas::raw::cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, n, n, n, 1.0, a.get(), n, a.get(), n, 0.0, c.get(), n);
         const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         g_rate = s > 0.0 ? 2.0 * n * double(n) * n / s : 1e11;
     });

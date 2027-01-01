@@ -69,11 +69,11 @@ def test_the_claim_covers_the_routine_and_its_queried_workspace(op):
 
 
 def test_a_result_spilled_to_files_counts_the_writers_stripes():
-    # qr of 3,000 float64 claims its buffer, workspace and OpenBLAS's buffers (about 106 MB); with
+    # qr of 3,000 float64 claims its buffer, workspace and OpenBLAS's buffers (about 86 MB); with
     # Q and R past the room they go to files, and the writer's stripes (RangeWriter::least_held)
     # are held beside the buffer: OOM-killed in a 225 MB container without them (review of #737).
     A = pc.matrix(np.random.default_rng(0).standard_normal((3000, 3000)))
-    with pinned_room(130 << 20):
+    with pinned_room(110 << 20):
         with pytest.raises(MemoryError):
             pc.qr(A)
     with pinned_room(200 << 20):

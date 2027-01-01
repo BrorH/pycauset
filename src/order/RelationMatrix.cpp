@@ -129,6 +129,14 @@ Made<TriangularMatrix<bool>> family_triangle(uint64_t n, std::initializer_list<c
     });
 }
 
+core::Plan made_pieces_plan(const BitRows& L, uint64_t piece) {
+    if (L.rows == 0) return {};
+    constexpr uint64_t kBlock = 128;  // (the most rows a family asks a source for at least: Products.cpp)
+    const uint64_t row = L.row_end(0) - L.offset(0), all = L.row_end(L.rows - 1) - L.offset(0);  // (row 0: the widest)
+    const uint64_t threads = std::max<uint64_t>(ThreadPool::get_num_threads(), 1);
+    return scratch_plan<char>(std::min(all, threads * std::max(piece + row, kBlock * row)));  // (sources of rows apart)
+}
+
 std::vector<uint64_t> row_ranges(const RowPass& pass, const BitRows& b, uint64_t parts, double (*weight)(uint64_t, uint64_t)) {
     const uint64_t n = b.rows;
     std::vector<uint64_t> cut{0};

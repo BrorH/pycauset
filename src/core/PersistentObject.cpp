@@ -129,8 +129,8 @@ void PersistentObject::adopt_storage(std::shared_ptr<MemoryMapper> mapper) {
 void PersistentObject::copy_storage_now(bool bytes) {
     const size_t size = mapper_->get_data_size();
     const bool use_ram = place_in_ram(size, /*charged=*/false);
-    auto copy = std::make_shared<MemoryMapper>(use_ram ? std::string(":memory:") : pycauset::make_unique_storage_file("cow_copy"),
-                                               size, 0, true);
+    auto copy = std::make_shared<MemoryMapper>(
+        pycauset::key::NewBytes(), use_ram ? std::string(":memory:") : pycauset::make_unique_storage_file("cow_copy"), size);
     if (!use_ram) copy->set_temporary(true);
     // On the pool's threads (one memcpy on one thread took 0.33 s for 1.15 GB in RAM, 0.11 s so:
     // catalog 538). Empty: null pointers.
@@ -170,8 +170,8 @@ void PersistentObject::new_storage(pycauset::key::New, uint64_t bytes, const std
     describe(structure, data_type, rows, cols);
     // A storage past its plan's bound is refused here, before anything is allocated or written.
     const bool use_ram = place_in_ram(bytes, true);
-    mapper_ = std::make_shared<MemoryMapper>(use_ram ? std::string(":memory:") : pycauset::make_unique_storage_file(prefix),
-                                             bytes, 0, /*create_new=*/true);
+    mapper_ = std::make_shared<MemoryMapper>(
+        pycauset::key::NewBytes(), use_ram ? std::string(":memory:") : pycauset::make_unique_storage_file(prefix), bytes);
     if (!use_ram) mapper_->set_temporary(true);
 
 #ifdef _WIN32
@@ -193,9 +193,10 @@ void PersistentObject::open_storage(uint64_t bytes, const std::string& file, uin
     // 0 expected"), and on Windows its mapping kept the file from being replaced by the next save.
     // An existing file is a saved snapshot: mapped copy-on-write, so writes never reach it; or, under
     // SectionStorage, a section being written (save's payload: MemoryMapper.hpp).
-    mapper_ = bytes == 0 ? std::make_shared<MemoryMapper>(":memory:", 0, 0, /*create_new=*/true)
-                         : std::make_shared<MemoryMapper>(file, bytes, offset, /*create_new=*/false,
-                                                          /*private_writes=*/true, pycauset::SectionStorage::active());
+    using Open = MemoryMapper::Open;
+    mapper_ = bytes == 0 ? std::make_shared<MemoryMapper>(pycauset::key::NewBytes(), ":memory:", 0)
+                         : std::make_shared<MemoryMapper>(file, bytes, offset,
+                                                          pycauset::SectionStorage::active() ? Open::Section : Open::Private);
 }
 
 void PersistentObject::describe(pycauset::Structure structure, pycauset::DataType data_type, uint64_t rows, uint64_t cols) {

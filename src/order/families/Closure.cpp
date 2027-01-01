@@ -20,6 +20,7 @@
 #include "pycauset/core/Stored.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/order/Families.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 
 namespace pycauset::order {
 
@@ -54,6 +55,7 @@ void close_rows(TriangularMatrix<bool>& out, const MakeDirect& make_direct) {
     std::atomic<uint64_t> next{n - 1};  // rows below it are unclaimed
     std::atomic<bool> failed{false};    // a thread threw: the others stop waiting
     const size_t threads = std::max<size_t>(ThreadPool::get_num_threads(), 1);
+    const core::Plan held = scratch_plan<uint64_t>(2 * words_of(n) + 1, core::Per::Thread);
     ParallelBlocks(threads, kParallelBlocksWork + n * n / 64 / threads, [&](size_t, size_t) {
         core::PoolScratch<uint64_t> scratch(words_of(n) + 1), back(words_of(n));
         uint64_t* acc = scratch.get();

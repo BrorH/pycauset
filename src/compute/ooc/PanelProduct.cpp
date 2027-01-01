@@ -21,6 +21,7 @@
 #include "pycauset/math/Reductions.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/vector/DenseVector.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -292,6 +293,7 @@ void selection_panels(const DenseMatrix<T>& src, StepAxis sr, StepAxis sc, bool 
     const std::vector<uint64_t> starts = blocks ? g.rows : ooc::row_panels(sr.count, n * sizeof(T));
     uint64_t widest = 0;
     for (size_t q = 0; q + 1 < starts.size(); ++q) widest = std::max(widest, starts[q + 1] - starts[q]);
+    const core::Plan held = scratch_plan<T>(widest * n);
     const core::PoolScratch<T> panel(widest * n);
     T* out = panel.get();
     auto compute = [&](uint64_t i0, uint64_t i1) {
@@ -446,6 +448,7 @@ bool cpu::block_product(const MatrixBase& m, const double* x, uint64_t w, double
         // (or the packed kernel in float32), Y widened. The block of 4 had been 4 single products
         // (sgemv each, one read of M's storage each): eigvalsh n = 5,000, 1.55 s against 0.98 s
         // in float64 (PR 425).
+        const core::Plan held = scratch_plan<float>(2 * n * w);
         const core::PoolScratch<float> xf(n * w), yf(n * w);
         for (uint64_t i = 0; i < n * w; ++i) xf.get()[i] = static_cast<float>(x[i]);
         if (kind == BlockKind::Dense) {
@@ -470,6 +473,7 @@ bool cpu::block_product(const MatrixBase& m, const double* x, uint64_t w, double
     }
     // Dense integer storage: a panel of rows at a time in float64 (the value reader), one ?gemm.
     const uint64_t pr = std::min<uint64_t>(ooc::panel_rows(n * sizeof(double)), n);
+    const core::Plan held = scratch_plan<double>(pr * n);
     const core::PoolScratch<double> buf(pr * n);
     for (uint64_t i0 = 0; i0 < n; i0 += pr) {
         const uint64_t i1 = std::min(n, i0 + pr);

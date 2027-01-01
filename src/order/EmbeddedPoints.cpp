@@ -9,6 +9,7 @@
 #include "pycauset/causet/Spacetime.hpp"
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/order/Families.hpp"
 
 namespace pycauset::order {
 
@@ -81,8 +82,9 @@ public:
         return true;
     }
 
-private:
     static constexpr uint64_t kPiece = uint64_t{4} << 20;
+
+private:
     const EmbeddedPoints& p_;
     uint64_t cur_, end_, min_rows_;
     std::unique_ptr<core::PoolScratch<uint64_t>> buf_;
@@ -91,13 +93,14 @@ private:
 
 class PointsPass final : public RowPass {
 public:
-    explicit PointsPass(const EmbeddedPoints& p) : p_(p) {}
+    explicit PointsPass(const EmbeddedPoints& p) : p_(p), held_(made_pieces_plan(p.layout(), PointsSource::kPiece)) {}
     std::unique_ptr<RowSource> rows(uint64_t i0, uint64_t i1, uint64_t min_rows) const override {
         return std::make_unique<PointsSource>(p_, i0, i1, min_rows);
     }
 
 private:
     const EmbeddedPoints& p_;
+    core::Plan held_;  // (its sources' buffers)
 };
 
 // One row at a time, tested into the cursor's buffer (a row costs n pair tests each time).

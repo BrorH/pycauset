@@ -62,4 +62,7 @@ pycauset_planted(element_outside_grant                 fails    "${CMAKE_SOURCE_
 pycauset_planted(control_new                           compiles "${CMAKE_SOURCE_DIR}")
 pycauset_planted(new_storage_without_plan              fails    "${CMAKE_SOURCE_DIR}")
 pycauset_planted(new_storage_by_the_factory            fails    "${CMAKE_SOURCE_DIR}")
+pycauset_planted(control_new_bytes                     compiles "${CMAKE_SOURCE_DIR}")
+pycauset_planted(new_bytes_by_a_routine                fails    "${CMAKE_SOURCE_DIR}")
+pycauset_planted(new_bytes_with_a_key                  fails    "${CMAKE_SOURCE_DIR}")
 unset(_mock)

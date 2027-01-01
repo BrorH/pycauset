@@ -450,6 +450,10 @@ void bind_diagnostics(py::module_& m) {
                     });
             return py::float_(sum);
         }
+        if (kind == "late") {  // (a working buffer no plan was asked for)
+            const pycauset::core::PoolScratch<char> buffer(size_t{4} << 20);
+            return py::none();
+        }
         // A plan's storages (core::Plan::make): one its cost did not declare, one asked for twice, and one placed
         // under the plan of a family's entry without it (below).
         auto [plan, out] = pycauset::new_matrix({rows, cols, pycauset::DataType::FLOAT64}, pycauset::core::How::Placed);
@@ -474,7 +478,7 @@ void bind_diagnostics(py::module_& m) {
             }
         } else {
             throw py::value_error("_debug_io_plant: double_read, mapped_read, double_write, raw_write, "
-                                  "not_declared, made_twice or undeclared");
+                                  "late, not_declared, made_twice or undeclared");
         }
         return py::cast(std::shared_ptr<pycauset::MatrixBase>(std::move(out)));
     }, py::arg("kind"), py::arg("a"));

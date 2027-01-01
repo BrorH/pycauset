@@ -74,6 +74,7 @@ void fill_rows(const Src& m, const MatrixBase& a, bool anti, uint64_t i0, uint64
                 return;
             }
             const uint64_t len = (i1 - i0) * w;
+            const core::Plan held = scratch_plan<In>(len + raw_rows_scratch(m, i1 - i0, w));
             const core::PoolScratch<In> raw(len);
             if (raw_rows<In>(m, i0, i1, c0, c1, raw.get())) {
                 const In* __restrict rr = raw.get();
@@ -86,7 +87,10 @@ void fill_rows(const Src& m, const MatrixBase& a, bool anti, uint64_t i0, uint64
     }
     // On the pool by the values read, not by the rows' count (32 rows of 32 values do not pay a hand-off);
     // each thread's rows in tiles of 32, or of 1,024 values.
-    const uint64_t tile = std::max<uint64_t>(32, 1024 / std::max<uint64_t>(w, 1));
+    const uint64_t tile = std::max<uint64_t>(32, 1024 / std::max<uint64_t>(w, 1)), some = std::min(tile, i1 - i0);
+    core::Plan held;  // (each thread's tile: read_rows_into; on a worker its loop's: reading_plan)
+    if ((i1 - i0) * w * sizeof(In) >= core::budget::kSmallBytes && !ThreadPool::on_worker_thread())
+        held = scratch_plan<In>(some * w + raw_rows_scratch(m, some, w), core::Per::Thread);
     ParallelBlocks(i1 - i0, w, [&](size_t t0, size_t t1) {
         for (uint64_t r0 = i0 + t0, r1; r0 < i0 + t1; r0 = r1) {
             r1 = std::min<uint64_t>(i0 + t1, r0 + tile);
@@ -419,6 +423,7 @@ void read_pieces(const MatrixBase& a, uint64_t i0, uint64_t i1, uint64_t j0, uin
     const values::Reader<C> r(a);
     const access::Region g{i0, i1, j0, j1};
     const auto pieces = access::plan(r.layout(), g);
+    const core::Plan held = scratch_plan<char>(r.piece_scratch_bytes(i1 - i0, j1 - j0), core::Per::Thread);
     // By the region's work, not the pieces' count: ParallelFor took any 32 pieces to the pool, so
     // a 64 x 64 symmetric region (S[p], S.flatten()) woke it for microseconds of work (35 us to 117).
     const uint64_t cells = (i1 - i0) * (j1 - j0);
@@ -431,6 +436,12 @@ template <typename C>
 uint64_t piece_band_rows(const MatrixBase& a, uint64_t out_bytes, access::Bands& held) {
     held = access::bands(values::Reader<C>(a).layout(), out_bytes, access::Floor::none);  // (into the result)
     return held.rows;
+}
+template <typename C>
+core::Plan reading_plan(const MatrixBase& a, uint64_t h, uint64_t w, uint64_t own) {
+    // (Under a hundredth of budget::kSmallBytes a thread the reader is not asked: it is made for the question.)
+    const uint64_t block = h * w * sizeof(C) + own;
+    return scratch_plan<char>(block < core::budget::kSmallBytes / 100 ? block : block + values::Reader<C>(a).scratch_bytes(h, w), core::Per::Thread);
 }
 template <typename C>
 void read_diagonal(const MatrixBase& a, int64_t k, C* out) { diagonal_at<C>(a, k, out); }

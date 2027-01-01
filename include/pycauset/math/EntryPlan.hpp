@@ -62,6 +62,18 @@ struct EntryCost : core::Stores {
 };
 core::Plan entry_plan(const EntryCost& cost);
 
+// The working buffers of a step whose route is known only below its call's entry (a kernel's tiles on every thread, its
+// copy of a vector), granted to the call while the plan lives: core::Stores::scratch.
+template <typename T>
+core::Plan scratch_plan(uint64_t count, core::Per per = core::Per::Call) {
+    EntryCost cost({});
+    cost.scratch<T>(count, per);
+    return entry_plan(cost);
+}
+
+// What a kernel sized by the `work` its plan gave it holds past that: its least buffers (one block, a slab), held whatever the room.
+inline core::Plan past_work(uint64_t held, uint64_t work) { return scratch_plan<char>(held > work ? held - work : 0); }
+
 // A new storage its caller fills while `plan` lives: a gather's result, an array read in, zeros. Never the open
 // destination's (an operand may be read in while it is open: made_matrix for a result that may go there).
 template <class M>

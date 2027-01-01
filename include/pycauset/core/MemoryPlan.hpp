@@ -36,6 +36,7 @@ class VectorBase;
 }  // namespace pycauset
 
 namespace pycauset::core {
+struct Grant;   // MemoryPlan.cpp: the scratch of a call
 class NameKey;  // LongRun.hpp: a record that names its operation is given for the key
 
 // How a new file is written (E4 step 2: a result's write route is its call's plan's).
@@ -98,6 +99,9 @@ struct Shape {
     static Shape vector(uint64_t n) { return vector(n, MatrixTraits<T>::data_type); }
 };
 
+// Whether a call holds one of a declared scratch buffer, or one on each of its threads (Stores::scratch).
+enum class Per : uint8_t { Call, Thread };
+
 // A storage declared in a cost, asked of its plan (Plan::make).
 struct StoreId {
     int at = -1;
@@ -128,7 +132,7 @@ public:
     Stores() {}
     Stores(const Stores& o) { *this = o; }
     Stores& operator=(const Stores& o) {
-        result_bytes = o.result_bytes, n_ = o.n_;
+        result_bytes = o.result_bytes, scratch_ = o.scratch_, n_ = o.n_;
         for (int i = 0; i < n_; ++i) at_[i] = o.at_[i];  // (one or two: no call for it)
         return *this;
     }
@@ -150,6 +154,12 @@ public:
         static_assert(sizeof(T) % sizeof(int64_t) == 0);
         return temp(name, Shape::of<int64_t>(rows, cols * (sizeof(T) / sizeof(int64_t))), how);
     }
+    // A kernel's working buffers of a fixed size (its tiles, a row, a vector's copy): `count` T. The kernel takes them
+    // as core::PoolScratch out of the plan's grant. They are held whatever the room, so they are counted whatever the room
+    // (an overdraft); working memory the call can size or must refuse without is its route's `work`.
+    template <typename T>
+    void scratch(uint64_t count, Per per = Per::Call) { add_scratch(count, sizeof(T), per); }
+    uint64_t scratch_bytes() const { return scratch_; }
     int stores() const { return n_; }
     const Declared& store(int i) const { return at_[i]; }
     // The first result declared, the one a route's `sweeps` and `result_in_ram` speak of; -1: none.
@@ -176,12 +186,14 @@ public:
 private:
     friend class Plan;
     StoreId add(const Shape& shape, How how, Store kind, const char* name);
+    void add_scratch(uint64_t count, uint64_t size, Per per);
     Declared& take(StoreId id);  // to be made now, once
     std::unique_ptr<MatrixBase> build(StoreId id);
     std::unique_ptr<VectorBase> build_vector(StoreId id, DataType as);
     union {
         Declared at_[kMost];  // (the first n_; not set up before: a small call has a few hundred instructions for it all)
     };
+    uint64_t scratch_ = 0;
     int n_ = 0;
 };
 
@@ -365,7 +377,7 @@ public:
         size_t part_;
     };
     PYCAUSET_DOOR(plan) explicit Plan(const Cost& cost, Handed handed = {});
-    // The trivial plan (no state) of a call whose storages are all small.
+    // The trivial plan (no state) of a call whose storages are all small: its declared scratch is granted, no more.
     PYCAUSET_DOOR(plan) explicit Plan(const Stores& stores);
     // Part `i` of this composed plan (empty when it is itself nested in another call's plan: the
     // parts then decide in what that call leaves). It must not outlive this plan, nor the plan move meanwhile.
@@ -397,7 +409,7 @@ public:
     int route_index() const;  // its index in the cost (Cost::routes); 0 with no plan
     uint64_t claimed() const;  // the working memory this plan holds
     uint64_t floor() const;    // of it, granted past the room (a step's min: step())
-    // The working memory the route may use: its claim, or, a nested plan whose caller's claim covers
+    // The working memory the route may use: its claim less the storages', or, a nested plan whose caller's claim covers
     // the route (no claim of its own), the route's want; a part of a composed plan, its part's work.
     uint64_t working() const;
     // The decision this plan made (a part of a composed plan: the governing plan's).
@@ -487,21 +499,23 @@ public:
     // family's parallel loop whose parts take PoolScratch claims it here. The trivial plan under
     // budget::kSmallBytes, as entry_plan's: a loop of a few microseconds reads no memory figure.
     PYCAUSET_DOOR(step) static Plan loop(uint64_t parts, uint64_t per_part, uint64_t shared = 0);
+    // The parts that may run side by side in what the innermost of those claims on this thread holds (at least one; no
+    // limit outside them): a parallel loop asks it each time it starts (ParallelUtils.cpp), a walk so at each band.
+    static size_t side_by_side();
     // Whether storage of `bytes` built only to make the passes that follow faster (bits built from
     // points, from a closure's pairs) is built: when it takes at most half the room, the rest left
     // to the work itself. One rule for every planner that builds such storage (order/RelationMatrix).
     static bool derived_fits(uint64_t bytes);
-    // The scratch a call held against what it claimed (LAYER_ENFORCEMENT.md §2.3), for the meter:
-    // the last governing plan's, recorded when it ended. `claimed`: its claim and its steps' at
-    // their largest together; `peak`: the pool scratch (PoolScratch) its threads held at once;
-    // `over`: the most that scratch stood above the claims held at that moment. `unplanned`: the
-    // most scratch held at once by threads with no governing plan since the last reset. A reset
-    // also forgets the record, so a call that makes no plan reads as an empty `op`.
+    // The scratch a call held of its grant (BufferPool.hpp, PoolScratch), for the meter: the last governing plan's,
+    // recorded when it ended. `claimed`: the most its plan and its steps granted at once; `peak`: the most its
+    // threads held at once; `over`: the bytes claimed past a grant by any call since the last reset (0: every
+    // declaration covers its buffers). `unplanned`: the most held at once by threads with no governing plan since the
+    // last reset. A reset also forgets the record, so a call that makes no plan reads as an empty `op`.
     struct ScratchRecord {
         std::string op;
         uint64_t claimed = 0, peak = 0, over = 0, unplanned = 0;
     };
-    static ScratchRecord last_scratch(NameKey, bool reset_unplanned = false);
+    static ScratchRecord last_scratch(NameKey, bool reset = false);
     // The memory account checked against the machine (MEMORY_PLAN.md §10 step 1). While a
     // governing plan lives, the process's private memory (MemoryGovernor.hpp's ProcessPrivate:
     // Windows commit charge and private working set, Linux RssAnon) is sampled every 5 ms, at its
@@ -575,6 +589,10 @@ private:
     // the cost's label outside every call.
     static const char* name_of(const Cost& cost);
     void take_part(const Cost& cost, Handed handed);
+    void widen(Grant* grant, uint64_t bytes);
+    friend Grant* grant_take(size_t bytes);
+    static void take_late(Grant& g, uint64_t held, uint64_t bytes);
+    static Plan holding(uint64_t min, uint64_t want, uint64_t useful = 0);
     int of_whole(StoreId id) const;
     std::shared_ptr<MatrixBase> make_words(StoreId id, void*& data);
     template <typename Build>

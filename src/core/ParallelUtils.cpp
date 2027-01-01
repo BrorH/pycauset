@@ -372,6 +372,7 @@ void few_on_this_thread(size_t start, size_t end, ChunkFn chunk, const void* ctx
 
 void parallel_for_chunks(size_t start, size_t end, size_t num_threads, ChunkFn chunk, const void* ctx) {
     pycauset::core::gil_audit_point("parallel loop");
+    num_threads = std::min(num_threads, pycauset::core::Plan::side_by_side());  // (each part's buffers are in its claim)
     if (num_threads == 1 || ThreadPool::on_worker_thread()) {
         on_this_thread(start, end, chunk, ctx, true);
         return;

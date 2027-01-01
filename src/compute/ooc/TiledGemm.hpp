@@ -21,6 +21,7 @@
 #include "pycauset/core/LongRun.hpp"        // run_step_watched
 #include "pycauset/core/ParallelUtils.hpp"  // ParallelFor
 #include "pycauset/core/WriteBehind.hpp"   // write_behind_tracks, write_behind_account
+#include "pycauset/math/EntryPlan.hpp"
 
 namespace pycauset {
 struct StoredMagnitudes;  // (math/Reductions.hpp)
@@ -80,6 +81,7 @@ void packed_tiles(const GemmOut<T>& out, blas_int p0, blas_int p1, blas_int j0, 
     const uint64_t width = static_cast<uint64_t>(j1 - std::max(j0, p0));
     const blas_int step = static_cast<blas_int>(
         std::clamp<uint64_t>(kPackedTileBytes / (width * sizeof(T)), 1, static_cast<uint64_t>(p1 - p0)));
+    const core::Plan held = scratch_plan<T>(static_cast<uint64_t>(step) * width);
     const core::PoolScratch<T> tile(static_cast<size_t>(step) * width);
     for (blas_int q0 = p0; q0 < p1; q0 += step) {
         const blas_int q1 = std::min(p1, q0 + step), s = std::max(j0, q0);

@@ -22,6 +22,7 @@
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/order/Families.hpp"
 #include "pycauset/math/RawRows.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "../../compute/cpu/CpuKernelsCommon.hpp"
 
 namespace pycauset::order {
@@ -105,6 +106,7 @@ void path_counts(const Relation& a, const Relation& b, TriangularMatrix<O>& out)
     });
     io::Stored res(out, true);
     io::Rows<O> rows = res.template rows<O>();
+    const core::Plan held = scratch_plan<int32_t>(n, core::Per::Thread);
     ParallelFor(0, cut.size() - 1, [&](size_t p) {
         InOrderRows arows(*pass, cut[p], cut[p + 1]);
         const std::unique_ptr<RowCursor> brows = b.cursor();

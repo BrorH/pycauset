@@ -72,15 +72,25 @@ def _a(seed=1):
 
 
 def test_lu_solve_reads_its_factor_once_a_group(small_machine):
-    """X's blocks a group at a time (ooc::solve_group), the group from the plan's grant: the factor
-    read once a group, as the plan declared (it was once a block, whatever the memory)."""
+    """X's blocks a group at a time (ooc::solve_group), the group from the plan's grant: a factor in a file is
+    read once a group (it was once a block, whatever the memory); one in memory a block at a time, as declared
+    (its groups once came from the result's own bytes, which the plan counted as working memory)."""
     a = _a()
     f = pc.lu_factor(pc.matrix(a))
     b = pc.matrix(np.random.default_rng(2).standard_normal((N, N)))
     g, x = _gated([f[0]], lambda: pc.lu_solve(f, b))
-    reads = _check(g)
-    assert reads < 4  # (blocks of 160 columns: 10 a block at a time)
+    _check(g)
     assert np.allclose(np.asarray(x), np.linalg.solve(a, np.asarray(b)))
+    filed = pc.matrix(np.asarray(f[0]), storage="disk"), f[1]
+    part = nat._plan_preview(lambda: pc.lu_solve(filed, b), 30 << 20)["parts"][0]
+    assert part["route"] == "ooc.slab_solve" and part["passes"] <= 2, part  # (10 a block at a time)
+    limit = pc.get_memory_limit()
+    pc.set_memory_limit(_resident() + (30 << 20))
+    try:
+        y = pc.materialize(pc.lu_solve(filed, b))
+    finally:
+        pc.set_memory_limit(limit)
+    np.testing.assert_array_equal(np.asarray(y), np.asarray(x))
 
 
 def _spd(seed=3):

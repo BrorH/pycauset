@@ -135,20 +135,14 @@ The design first had kernels call `plan.scratch<T>(n)`. That would have renamed 
 sites without changing what any of them does, because `PoolScratch` already is the plan's charged
 form. So the key went on the door that was really open: the raw pool.
 
-*The meter (built, 2026-12-25).* Every `PoolScratch` is held against the claims made while the
-call runs, its own and its steps' (`Plan::last_scratch`, `_native._plan_scratch`). Scratch taken
-with no plan is counted apart. `tests/engine/test_scratch_meter.py` runs its cases past the
-memory: the linear algebra, the gathers, the structure check, the element-wise, comparison and
-reduction kernels, the axis reductions included. Each stays within its claims, beside 1 MiB of
-small tiles. Its `KNOWN` list is a ratchet in `tools/layers.json`. A parallel loop whose parts each
-hold tiles claims them as a step, as many times over as the threads that run parts at once
-(`core::Plan::loop`, the structure check's row blocks). The axis reductions made no plan
-until then: 1.5 to 2.9 MB at n = 3000 on 4 threads, and 20 threads' worth on the PC.
-The map, zip, scan and gather families' parts do not take `Plan::loop` yet, and need not: at
-n = 6000 on disk with 400 MB of room their pool scratch peaks at 0 to 32 MB (`a + s.T`'s
-mirror tiles), inside their entry plan's claim of 92 to 462 MB, with nothing over or unplanned
-(measured 2026-12-25 on 4 threads; five times that on 20 threads still fits). A family whose
-parts grow past that takes it.
+*The meter (built, 2026-12-25) and the grant (2027-01-01).* A `PoolScratch` comes out of its call's grant, what the
+plans of the call were given for it (MEMORY_PLAN.md §3.8). One that does not fit is claimed or refused before it is
+allocated, and is a breach of the I/O check ("late"). So every test under the check holds the declarations to the
+buffers, and `Plan::last_scratch` (`_native._plan_scratch`) gives the figures: granted, held at most, past the grant (`over`), and held
+with no plan. `tests/engine/test_scratch_meter.py` runs its cases past the memory and allows nothing late; its `KNOWN`
+list is a ratchet in `tools/layers.json`. A parallel loop whose parts each hold tiles states them in `core::Plan::loop`
+and runs as many parts at once as it was given; the other kernels state theirs with `cost.scratch`, `scratch_plan`,
+`reading_plan` or `past_work`.
 
 *Still open:* large `std::vector` and `new[]` in kernels (the heap, which nothing charges) are a
 rule of the syntax-tree checker (§5).
@@ -159,7 +153,9 @@ rule of the syntax-tree checker (§5).
   Every storage class's constructor of a new matrix or vector, and `PersistentObject::new_storage` behind them, takes
   `key::New` (core/Keys.hpp). It has no list of files to grow: its constructor is private, its one friend is
   `ObjectFactory`, whose `make` is private to the plan. What a class builds over storage that exists (a view, a clone, a
-  file opened) takes no key. Two cases in cmake/enforcement show that it bites. At run time the ledger reports 1 MiB or
+  file opened) takes no key. The bytes below
+  take `key::NewBytes`, which only `PersistentObject` makes: a routine cannot make a `MemoryMapper` of its own and build a
+  class over it, and opening ":memory:" as a file is refused when it runs. Four cases in cmake/enforcement show that they bite. At run time the ledger reports 1 MiB or
   more placed with no plan ("unplanned") or beside it ("undeclared"). One placement is left outside: the private copy of a
   shared storage before a write (`PersistentObject::copy_storage_now`), which is no result of a call. The text count `own_storage` stays beside the key,
   at the 24 places it still matches: views and opened files, which a text search cannot tell from new storage.

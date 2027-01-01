@@ -48,3 +48,9 @@ TEST(CoWTest, DenseMatrixLazyCopyWriteOriginal) {
     EXPECT_EQ(mat1->get(0, 0), 3.0);
     EXPECT_EQ(mat2->get(0, 0), 1.0);
 }
+
+// ":memory:" names no file: neither a class nor a mapper makes RAM by opening it (new bytes take a key: core/Keys.hpp).
+TEST(CoWTest, OpeningMemoryIsRefused) {
+    EXPECT_THROW(DenseMatrix<double>(2, 2, ":memory:", 0, 0, 1.0, false), std::invalid_argument);
+    EXPECT_THROW(MemoryMapper(":memory:", 32), std::invalid_argument);
+}

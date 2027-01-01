@@ -84,14 +84,20 @@ bool pycauset::SectionStorage::active() { return g_section_depth > 0; }
 #endif
 #endif
 
-MemoryMapper::MemoryMapper(const std::string& filename, size_t data_size, size_t offset, bool create_new,
-                           bool private_writes, bool section)
+MemoryMapper::MemoryMapper(pycauset::key::NewBytes, const std::string& filename, size_t data_size)
+    : MemoryMapper(filename, data_size, 0, Open::Shared, /*create_new=*/true) {}
+
+MemoryMapper::MemoryMapper(const std::string& filename, size_t data_size, size_t offset, Open open)
+    : MemoryMapper(filename == ":memory:" ? throw std::invalid_argument("\":memory:\" is no file to open") : filename,
+                   data_size, offset, open, /*create_new=*/false) {}
+
+MemoryMapper::MemoryMapper(const std::string& filename, size_t data_size, size_t offset, Open open, bool create_new)
     : filename_(filename), data_size_(data_size), offset_(offset), mapped_ptr_(nullptr), base_ptr_(nullptr),
 #ifdef _WIN32
       hFile_(INVALID_HANDLE_VALUE), hMapping_(nullptr),
 #endif
-      private_(private_writes && !create_new && !section && filename != ":memory:"),
-      section_(section && !create_new && filename != ":memory:") {
+      private_(open == Open::Private),
+      section_(open == Open::Section) {
     // How it is written, once, before it is mapped (pre-faulted, or a write handle kept). A section
     // being saved is written explicitly whether or not it fits: it is synced as soon as it is
     // written and not read back, so its mapping's page faults buy nothing (Linux, 1.15 GB: 1.3-1.8 s
