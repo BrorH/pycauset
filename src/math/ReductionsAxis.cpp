@@ -133,7 +133,7 @@ std::unique_ptr<VectorBase> vector_norms(const MatrixBase& m, double p, int axis
     core::Plan plan = entry_plan(cost);
     const LinesOut to{plan, id, Op::Sum, axis};
     if (lines == 0 || none)
-        return vector_from<double>(to, lines, [&](const auto& put) { put(0, lines, [&](uint64_t) { return *none; }); });
+        return vector_from<double>(to, lines, known_lines(lines, [&](uint64_t) { return *none; }));
     std::unique_ptr<VectorBase> out;
     with_reduce_compute(m, value_kind(m), [&](auto c) { out = LineReductions<decltype(c)>::norms(a, p, by_rows, to); });
     debug_trace::set_last(by_rows ? "reduce.norm_rows" : "reduce.norm_columns");
@@ -189,9 +189,7 @@ std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, AxisReduction given
                 const core::Plan held = scratch_plan<Line>(lines);  // (the terms are added in the wide type, all lines of each)
                 const core::PoolScratch<Line> v(lines, /*zeroed=*/true);
                 if (distributed_sums<C>(m, axis, 1.0, v.get()))
-                    out = SumOf<C>::lines(LinesOut{plan, id, op, axis}, lines, [&](const auto& put) {
-                        put(0, lines, [&](uint64_t q) { return v[q]; });
-                    }, dt);
+                    out = SumOf<C>::lines(LinesOut{plan, id, op, axis}, lines, known_lines(lines, [&](uint64_t q) { return v[q]; }), dt);
             }
         });
         if (out) {
@@ -241,9 +239,8 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<VectorBase>> nansum_count
         EntryCost cost({});
         const core::StoreId id = cost.result(counts, core::How::Placed, {});
         core::Plan plan = entry_plan(cost);
-        return {std::move(sums), vector_from<int64_t>(LinesOut{plan, id, Op::CountNotNan, axis}, lines, [&](const auto& put) {
-                    put(0, lines, [&](uint64_t) { return len; });
-                })};
+        return {std::move(sums), vector_from<int64_t>(LinesOut{plan, id, Op::CountNotNan, axis}, lines,
+                                                         known_lines(lines, [&](uint64_t) { return len; }))};
     }
     std::unique_ptr<MatrixBase> keep;
     const MatrixBase& a = as_stored(m, keep);
