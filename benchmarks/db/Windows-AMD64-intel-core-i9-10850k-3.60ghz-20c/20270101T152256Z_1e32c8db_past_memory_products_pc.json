@@ -1,0 +1,377 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "1e32c8db3109b0c342a4d3e8e04a96dd31142700",
+  "time": "2027-01-01T13:17:45Z",
+  "author_time": "2027-01-01T13:17:45Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-ap11rt",
+  "subject": "Benchmark database: batch run at a5b4ca0d [skip ci]"
+ },
+ "benchmarks": [
+  {
+   "group": "past_memory_products_pc",
+   "name": "ATA@14[op=ATA@14]",
+   "fullname": "past_memory_products_pc::past_memory_products_pc::ATA@14[op=ATA@14]",
+   "params": {
+    "op": "ATA@14"
+   },
+   "param": "ATA@14",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "lowest_available": 3676549120,
+    "pagefile_written": 0,
+    "pagefile_used_after": 136245248,
+    "device_written": 11104412160,
+    "kernel_peak_before": 14751719424,
+    "scratch": {
+     "op": "computing a lazy result",
+     "claimed": 8973672448,
+     "peak": 7314319688,
+     "over": 0,
+     "unplanned": 0
+    },
+    "ledger_read": 0,
+    "outside_peak_wset": 21502066688,
+    "ledger_mapped_read": 0,
+    "ledger_written": 0,
+    "available_before": 11121041408,
+    "account": {
+     "op": "computing a lazy result",
+     "claimed": 8973672448,
+     "grown": 8010743808,
+     "unaccounted": 0,
+     "unaccounted_resident": 0,
+     "tolerance": 269210172,
+     "samples": 17446,
+     "within": true,
+     "within_resident": true
+    },
+    "peak_wset_before": 14051151872,
+    "private_before": 14751715328,
+    "device_read": 44376970752,
+    "ledger_mapped_written": 7200000000,
+    "pagefile_used_before": 136376320,
+    "numpy": true,
+    "fault_read": 46048911360,
+    "wset_before": 14051151872,
+    "peak_wset": 21502066688,
+    "outside_peak_private": 22762651648,
+    "kernel_peak_after": 22762659840,
+    "mapped_written": 8192,
+    "plan": {
+     "refused": false,
+     "work": 9001058304,
+     "peak": 9001058304,
+     "read": 7200000000.0,
+     "write": 3600120000.0
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 272.92419599999994,
+    "max": 272.92419599999994,
+    "mean": 272.92419599999994,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 272.92419599999994,
+    "iqr": 0.0,
+    "q1": 272.92419599999994,
+    "q3": 272.92419599999994,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 272.92419599999994,
+    "hd15iqr": 272.92419599999994,
+    "ops": 0.003664021052937352,
+    "total": 272.92419599999994,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_memory_products_pc",
+   "name": "matmul@14[op=matmul@14]",
+   "fullname": "past_memory_products_pc::past_memory_products_pc::matmul@14[op=matmul@14]",
+   "params": {
+    "op": "matmul@14"
+   },
+   "param": "matmul@14",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "lowest_available": 3882557440,
+    "pagefile_written": 0,
+    "pagefile_used_after": 137191424,
+    "device_written": 16640417792,
+    "kernel_peak_before": 14752006144,
+    "scratch": {
+     "op": "computing a lazy result",
+     "claimed": 10123923456,
+     "peak": 7200000008,
+     "over": 0,
+     "unplanned": 0
+    },
+    "ledger_read": 0,
+    "outside_peak_wset": 22370037760,
+    "ledger_mapped_read": 0,
+    "ledger_written": 0,
+    "available_before": 12271407104,
+    "account": {
+     "op": "computing a lazy result",
+     "claimed": 10123923456,
+     "grown": 7903846400,
+     "unaccounted": 0,
+     "unaccounted_resident": 0,
+     "tolerance": 303717702,
+     "samples": 8823,
+     "within": true,
+     "within_resident": true
+    },
+    "peak_wset_before": 14051151872,
+    "private_before": 14751969280,
+    "device_read": 13137152512,
+    "ledger_mapped_written": 7200000000,
+    "pagefile_used_before": 137191424,
+    "numpy": true,
+    "fault_read": 16021446656,
+    "wset_before": 14051151872,
+    "peak_wset": 22415499264,
+    "outside_peak_private": 22655586304,
+    "kernel_peak_after": 22655594496,
+    "mapped_written": 950272,
+    "plan": {
+     "refused": false,
+     "work": 9038475264,
+     "peak": 9038475264,
+     "read": 7200000000.0,
+     "write": 7200000000.0
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 139.8864696999999,
+    "max": 139.8864696999999,
+    "mean": 139.8864696999999,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 139.8864696999999,
+    "iqr": 0.0,
+    "q1": 139.8864696999999,
+    "q3": 139.8864696999999,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 139.8864696999999,
+    "hd15iqr": 139.8864696999999,
+    "ops": 0.007148654206118697,
+    "total": 139.8864696999999,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_memory_products_pc",
+   "name": "trAB[op=trAB]",
+   "fullname": "past_memory_products_pc::past_memory_products_pc::trAB[op=trAB]",
+   "params": {
+    "op": "trAB"
+   },
+   "param": "trAB",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "value": "1700994098.0076017",
+    "lowest_available": 5887320064,
+    "pagefile_written": 0,
+    "pagefile_used_after": 135819264,
+    "device_written": 6549504,
+    "kernel_peak_before": 802963456,
+    "scratch": {
+     "op": "trace",
+     "claimed": 1764065280,
+     "peak": 22041768,
+     "over": 0,
+     "unplanned": 0
+    },
+    "ledger_read": 0,
+    "outside_peak_wset": 20333985792,
+    "ledger_mapped_read": 0,
+    "ledger_written": 0,
+    "available_before": 26332413952,
+    "account": {
+     "op": "trace",
+     "claimed": 1764065280,
+     "grown": 1485582336,
+     "unaccounted": 7176192,
+     "unaccounted_resident": 3530752,
+     "tolerance": 67108864,
+     "samples": 2865,
+     "within": true,
+     "within_resident": true
+    },
+    "peak_wset_before": 53923840,
+    "private_before": 802963456,
+    "device_read": 46876001280,
+    "ledger_mapped_written": 0,
+    "pagefile_used_before": 135819264,
+    "fault_read": 46876672000,
+    "wset_before": 52334592,
+    "peak_wset": 20378210304,
+    "outside_peak_private": 2318843904,
+    "kernel_peak_after": 2318843904,
+    "mapped_written": 0,
+    "plan": {
+     "refused": false,
+     "work": 1342177280,
+     "peak": 1342177280,
+     "read": 46656000000.0,
+     "write": 0.0
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 45.12438999999995,
+    "max": 45.12438999999995,
+    "mean": 45.12438999999995,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 45.12438999999995,
+    "iqr": 0.0,
+    "q1": 45.12438999999995,
+    "q3": 45.12438999999995,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 45.12438999999995,
+    "hd15iqr": 45.12438999999995,
+    "ops": 0.02216096439198405,
+    "total": 45.12438999999995,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_memory_products_pc",
+   "name": "trAA[op=trAA]",
+   "fullname": "past_memory_products_pc::past_memory_products_pc::trAA[op=trAA]",
+   "params": {
+    "op": "trAA"
+   },
+   "param": "trAA",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "value": "729000311.1198839",
+    "lowest_available": 7032446976,
+    "pagefile_written": 0,
+    "pagefile_used_after": 135819264,
+    "device_written": 3268608,
+    "kernel_peak_before": 760127488,
+    "scratch": {
+     "op": "trace",
+     "claimed": 474853376,
+     "peak": 37767312,
+     "over": 0,
+     "unplanned": 0
+    },
+    "ledger_read": 0,
+    "outside_peak_wset": 19264479232,
+    "ledger_mapped_read": 0,
+    "ledger_written": 0,
+    "available_before": 26300719104,
+    "account": {
+     "op": "trace",
+     "claimed": 5350056064,
+     "grown": 228040704,
+     "unaccounted": 4173824,
+     "unaccounted_resident": 0,
+     "tolerance": 160501680,
+     "samples": 1431,
+     "within": true,
+     "within_resident": true
+    },
+    "peak_wset_before": 55001088,
+    "private_before": 755654656,
+    "device_read": 28291737600,
+    "ledger_mapped_written": 0,
+    "pagefile_used_before": 135819264,
+    "fault_read": 28291747840,
+    "wset_before": 50315264,
+    "peak_wset": 19297001472,
+    "outside_peak_private": 993136640,
+    "kernel_peak_after": 993144832,
+    "mapped_written": 0,
+    "plan": {
+     "refused": false,
+     "work": 167772160,
+     "peak": 167772160,
+     "read": 46656000000.0,
+     "write": 0.0
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 22.446015200000147,
+    "max": 22.446015200000147,
+    "mean": 22.446015200000147,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 22.446015200000147,
+    "iqr": 0.0,
+    "q1": 22.446015200000147,
+    "q3": 22.446015200000147,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 22.446015200000147,
+    "hd15iqr": 22.446015200000147,
+    "ops": 0.04455133755767899,
+    "total": 22.446015200000147,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2027-01-01T15:22:56.852284+00:00",
+ "version": "5.1.0",
+ "suite": "past_memory_products_pc",
+ "argv": [],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "r2-ab7318d9, MSVC 19.51",
+  "pycauset": "C:\\scratch\\r2_ab7318d9",
+  "script": "m_op.py",
+  "sample": "median of one process",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.158
+}
