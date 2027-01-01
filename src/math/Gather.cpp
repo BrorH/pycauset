@@ -1930,6 +1930,10 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
     const uint64_t down = values.as_column ? (vc == 1 ? 0 : 1) : (vr == 1 ? 0 : value_row);
     const uint64_t across = values.as_column || vc == 1 ? 0 : 1;
     const Spread spread = t ? Spread{across, down} : Spread{down, across};
+    const auto bit = [x](uint64_t k) {  // bit k of bit values
+        if constexpr (kBits) return bit_at(x, k);
+        else return false;
+    };
 
     // The window's first line and place in the storage, and a storage line in W.
     uint64_t l0 = 0, a0 = 0, width;
@@ -1949,7 +1953,7 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
         const auto body = [=](size_t k0, size_t k1) {  // (by value: no reload beside the writes)
             for (size_t k = k0; k < k1; ++k) {
                 const uint64_t l = lp[nl == 1 ? 0 : k], j = ap[na == 1 ? 0 : k];
-                if constexpr (kBits) put_bit(base + l * width, j, bit_at(x, k * step));
+                if constexpr (kBits) put_bit(base + l * width, j, bit(k * step));
                 else base[(l0 + l) * width + a0 + j] = x[k * step];
             }
         };
@@ -2001,8 +2005,10 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
     // Places `places` of line k, from the p0-th of the line's on.
     const auto put = [&](W* line, const Positions& places, uint64_t k, uint64_t p0) {
         const uint64_t x0 = k * spread.line + p0 * spread.place;
-        if constexpr (kBits) put_bits(line, places.size(), [&](uint64_t p) { return places[p]; }, run, x, x0, spread.place);
-        else put_line(line, places, run, x, x0, spread.place);
+        if constexpr (!kBits) put_line(line, places, run, x, x0, spread.place);
+        else if (run && spread.place == 1) copy_bits(line, places[0], x, x0, places.size());
+        else if (run && spread.place == 0) fill_bits(line, places[0], places.size(), bit(x0));
+        else put_bits(line, places.size(), [&](uint64_t p) { return places[p]; }, [&](uint64_t p) { return bit(x0 + p * spread.place); });
     };
     const auto part = [&](uint64_t k, uint64_t q) {
         const uint64_t p0 = begin(q), p1 = begin(q + 1);
