@@ -266,10 +266,6 @@ def test_a_stored_row_past_the_bound_of_a_line_is_taken_in_windows():
     assert y.shape == (n,) and float(y[3]) == 6.0 and float(pc.sum(y)) == 2 * a.sum()
 
 
-def _mapped_files():
-    return nat._live_temp_files()
-
-
 @pytest.mark.parametrize("dtype", ["bool", "int8", "uint64", "float16", "float32", "complex128"])
 def test_an_export_is_a_copy_in_memory_for_every_class(dtype):
     """Also where the plan puts every new storage on a file: no array lies on a temporary file (maintainer, 1 January 2027)."""
@@ -277,9 +273,10 @@ def test_an_export_is_a_copy_in_memory_for_every_class(dtype):
         for view in (lambda m: m, lambda m: m.T, lambda m: m[1:5, 2:], lambda m: m.conj()):
             A = view(make())
             want = np.array([[A[i, j] for j in range(3)] for i in range(3)])
-            files = _mapped_files()
+            np.asarray(A)  # (a pending A gets its own storage here, not below)
+            files = nat._live_temp_files()
             got = _in_files(lambda: np.asarray(A))
-            assert _mapped_files() == files, name
+            assert nat._live_temp_files() == files, name
             np.testing.assert_array_equal(got, np.asarray(A), err_msg=name)
             np.testing.assert_array_equal(got[:3, :3], want, err_msg=name)
 
@@ -311,9 +308,9 @@ def test_an_export_that_does_not_fit_is_refused(name):
         if margin > 32 << 20:
             with pytest.raises(MemoryError, match="allow_huge=True.*convert_file"):
                 np.asarray(A)
-        files = _mapped_files()
+        files = nat._live_temp_files()
         got = pc.to_numpy(A, allow_huge=True)
-        assert _mapped_files() == files
+        assert nat._live_temp_files() == files
     finally:
         nat._set_available_override(0)
         nat._set_pressure_override(-1)

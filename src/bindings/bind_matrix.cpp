@@ -183,9 +183,10 @@ std::unique_ptr<MatrixBase> export_values(const MatrixBase& mat) {
     const pycauset::core::StoreId id = cost.returned("result", {mat.rows(), mat.cols(), mat.get_data_type()}, pycauset::core::How::Placed);
     pycauset::core::Plan plan = pycauset::entry_plan(cost);
     auto own = plan.make_in_ram(id);
-    if (pycauset::core::compute_into(*own, [&] { return pycauset::write_out(mat); }))
-        throw std::logic_error("export to NumPy: the values went to another storage");
-    return own;
+    const pycauset::core::Destination into(*own, pycauset::core::Destination::Fresh::Yes);
+    auto values = pycauset::write_out(mat);
+    if (values->shared_mapper() != own->shared_mapper()) throw std::logic_error("export to NumPy: the values went to another storage");
+    return values;
 }
 
 py::object export_numpy(const MatrixBase& given) {
