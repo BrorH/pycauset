@@ -306,7 +306,8 @@ def test_a_calls_mapped_files_together_stay_within_its_plans_room():
             P, L, U = pc.lu(A)
             log = [k for k in native._debug_kernel_log_stop() if k.startswith("io.write.")]
             ledger = {k: v >> 20 for k, v in native._memory_pressure().items() if k.startswith("held_")}
-        assert sorted(log) == ["io.write.mapped: fits in memory"] * 3 + ["io.write.mapped: scattered pieces"], (log, ledger)
+        want = ["io.write.mapped: fits in memory"] * 3 + ["io.write.mapped: scattered pieces"]
+        assert sorted(log) == want, (log, ledger)
         for x, e in zip((P, L, U), ref, strict=True):
             np.testing.assert_array_equal(np.asarray(x), e)
 

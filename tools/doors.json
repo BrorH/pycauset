@@ -252,7 +252,6 @@
  },
  "reader": {
   "src/compute/cpu/CpuIterative.cpp | cpu_detail::nonzero_column | read_rows | held: was in the text count own_readers": 1,
-  "src/compute/cpu/CpuIterative.cpp | to_memory_flat_real_square | read_rows | held: was in the text count own_readers": 1,
   "src/compute/cpu/CpuMatvecHalf.cpp | rounded_rows | read_rows | held: was in the text count own_readers": 1,
   "src/compute/cpu/CpuMatvecPacked.cpp | packed_matvec_t | read_rows | held: was in the text count own_readers": 1,
   "src/compute/cpu/CpuProductPanels.cpp | packed_columns | read_rows | held: was in the text count own_readers": 1,

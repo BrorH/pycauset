@@ -2,10 +2,11 @@
 writes into a file goes through the shared writer (MEMORY_PLAN.md §3.9; the C++ half: tests/test_in_memory.cpp).
 
 The I/O check of every test (tests/conftest.py) names a byte of a file written past the writer."""
+import pycauset as pc
+
 import numpy as np
 import pytest
 
-import pycauset as pc
 from tests.conftest import eager, to_np
 
 nat = pc._native
@@ -111,4 +112,5 @@ def test_a_triangle_solves_a_right_hand_side_of_any_width(dtype, width, lower):
     x = to_np(pc.solve(T, pc.matrix(b)))
     want = np.linalg.solve(a, b)
     assert x.dtype == want.dtype
-    np.testing.assert_allclose(x, want, rtol=1e-4 if dtype == "float32" else 1e-11, atol=1e-6 if dtype == "float32" else 1e-12)
+    rtol, atol = (1e-4, 1e-6) if dtype == "float32" else (1e-11, 1e-12)
+    np.testing.assert_allclose(x, want, rtol=rtol, atol=atol)

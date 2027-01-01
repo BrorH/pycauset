@@ -58,6 +58,11 @@ template <typename T>
 core::Ram<const T> operand_block(const T* p) { return core::as_it_lies(core::Lies::ProductOperands, p); }
 template <typename T>
 core::Ram<T> result_block(T* p) { return core::as_it_lies(core::Lies::ProductResult, p); }
+// The writer of a product's result on a file; none for one that is added into (each term writes it again).
+std::optional<io::Stored> writer_of(MatrixBase& c, bool add) {
+    if (add) return std::nullopt;
+    return io::Stored::of_file(c);
+}
 
 // C = op(A) op(B), row-major ?gemm (alpha 1, beta 0; with `add` beta 1: C += op(A) op(B), one term
 // of a sum of products added where it is stored, no ?syrk). A large product (from 2 x 10^10 flops: a
@@ -296,7 +301,7 @@ namespace {
                 const int ldb = static_cast<int>(b_dense->base_cols());
                 const int ldc = static_cast<int>(c_dense->base_cols());
 
-                auto file = add ? std::nullopt : io::Stored::of_file(*c_dense);  // (added into: each term writes it again)
+                auto file = writer_of(*c_dense, add);
                 gemm_watched<T>(t_a ? CblasTrans : CblasNoTrans, t_b ? CblasTrans : CblasNoTrans, M, N, K, operand_block(a_data), lda,
                                 operand_block(b_data), ldb, {result_block(c_data), ldc, &file}, tiled, {a_dense, b_dense}, add);
 
@@ -404,7 +409,7 @@ namespace {
             if (!t_c) {
                 const auto ta = t_a ? (ca ? CblasConjTrans : CblasTrans) : (ca ? CblasConjNoTrans : CblasNoTrans);
                 const auto tb = t_b ? (cb ? CblasConjTrans : CblasTrans) : (cb ? CblasConjNoTrans : CblasNoTrans);
-                auto file = add ? std::nullopt : io::Stored::of_file(*c_dense);  // (added into: each term writes it again)
+                auto file = writer_of(*c_dense, add);
                 gemm_watched<T>(ta, tb, static_cast<blas_int>(m), static_cast<blas_int>(n), static_cast<blas_int>(k), operand_block(a_data),
                                 static_cast<blas_int>(lda), operand_block(b_data), static_cast<blas_int>(ldb), {result_block(c_data), static_cast<blas_int>(ldc), &file},
                                 tiled, {a_dense, b_dense}, add);

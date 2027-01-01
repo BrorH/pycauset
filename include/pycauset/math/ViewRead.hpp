@@ -108,8 +108,6 @@ bool reads_stored(const MatrixBase& a);
 // Rows [r0, r1) of a's columns [j0, j1) into s, column-major (leading dimension r1 - r0), for a BLAS routine (float,
 // double, complex64, complex128). Storage read by its rows goes through a buffer of at most `band` bytes.
 template <typename C>
-bool columns_by_bands(const MatrixBase& a);  // (whether it takes that buffer)
-template <typename C>
 void read_columns(const MatrixBase& a, uint64_t r0, uint64_t r1, uint64_t j0, uint64_t j1, C* s, uint64_t band);
 
 #define PYCAUSET_VIEW_READ(C, EXTERN)                                                     \

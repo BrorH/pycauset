@@ -429,8 +429,8 @@ bool reads_stored(const MatrixBase& a) {
 // a slogdet at n = 30,000 under 4 GB. Another class or dtype in memory is read straight into place: a triangle's rows took
 // 1.5 ms against 2.4 turned at n = 1,000 (float64, 4 threads).
 template <typename C>
-bool columns_by_bands(const MatrixBase& a) {
-    if (a.get_structure() == Structure::BLOCK || !typed_readable(a)) return true;
+static bool columns_by_bands(const MatrixBase& a) {
+    if (!typed_readable(a)) return true;
     const values::Reader<C> r(a);
     return !r.tiles() && (reads_stored<C>(a) || !r.in_memory());
 }

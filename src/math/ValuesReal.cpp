@@ -10,8 +10,6 @@ template class Reader<double>;
 namespace pycauset {
 PYCAUSET_VIEW_READ(float, )
 PYCAUSET_VIEW_READ(double, )
-template bool columns_by_bands<float>(const MatrixBase&);
 template void read_columns<float>(const MatrixBase&, uint64_t, uint64_t, uint64_t, uint64_t, float*, uint64_t);
-template bool columns_by_bands<double>(const MatrixBase&);
 template void read_columns<double>(const MatrixBase&, uint64_t, uint64_t, uint64_t, uint64_t, double*, uint64_t);
 }  // namespace pycauset

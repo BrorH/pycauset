@@ -9,18 +9,8 @@
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/ViewRead.hpp"
-#include "pycauset/order/RelationMatrix.hpp"
 
 namespace pycauset {
-
-namespace {
-template <typename T>
-uint64_t staging(const MatrixBase& a) {
-    // (A relation not built yet has no bits to ask of before the plan that builds them.)
-    if (!order::unbuilt(a) && (reads_stored<T>(a) || !(columns_by_bands<T>(a) || columns_by_bands<T>(*a.transpose())))) return 0;
-    return std::min<uint64_t>(kLoadBand, a.rows() * a.cols() * sizeof(T));
-}
-}  // namespace
 
 bool lies_as(const MatrixBase& a, DataType dt) {
     bool as = false;
@@ -30,7 +20,10 @@ bool lies_as(const MatrixBase& a, DataType dt) {
 
 uint64_t load_staging(const MatrixBase& a, DataType dt) {
     uint64_t bytes = 0;
-    visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) { bytes = staging<typename decltype(tag)::type>(a); });
+    visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        if (!reads_stored<T>(a)) bytes = std::min<uint64_t>(kLoadBand, a.rows() * a.cols() * sizeof(T));
+    });
     return bytes;
 }
 

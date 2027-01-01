@@ -61,7 +61,7 @@ TEST(InMemory, AnOperandIsUsedWhereItLiesInMemoryAndReadOnceFromAFile) {
         EXPECT_TRUE(lies_as(a, DataType::FLOAT64));
         EXPECT_EQ(load_staging(a, DataType::FLOAT64), 0u);
         EXPECT_FALSE(lies_as(a, DataType::FLOAT32));
-        if (!file) EXPECT_EQ(load_staging(a, DataType::FLOAT32), 0u);  // (straight into place)
+        EXPECT_NE(load_staging(a, DataType::FLOAT32), 0u);  // (a band, where it is read by bands)
         const auto by_columns = load_copy<double>(a, Order::Columns);
         for (uint64_t i = 0; i < kRows; ++i)
             for (uint64_t j = 0; j < kCols; ++j) {
