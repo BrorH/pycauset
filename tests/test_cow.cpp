@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include "made.hpp"
+#include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/core/PersistentObject.hpp"
 #include <memory>
@@ -52,5 +53,6 @@ TEST(CoWTest, DenseMatrixLazyCopyWriteOriginal) {
 // ":memory:" names no file: neither a class nor a mapper makes RAM by opening it (new bytes take a key: core/Keys.hpp).
 TEST(CoWTest, OpeningMemoryIsRefused) {
     EXPECT_THROW(DenseMatrix<double>(2, 2, ":memory:", 0, 0, 1.0, false), std::invalid_argument);
+    EXPECT_THROW(open_matrix(Structure::DENSE, DataType::FLOAT64, 2, 2, ":memory:", 0, 0, 1.0, false, {}), std::invalid_argument);
     EXPECT_THROW(MemoryMapper(":memory:", 32), std::invalid_argument);
 }
