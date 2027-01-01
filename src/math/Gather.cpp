@@ -1806,6 +1806,22 @@ std::unique_ptr<VectorBase> masked(const MatrixBase& a, const Mask& mask, uint64
 
 // ---------------------------------------------------------------- dense scatter
 
+// Bytes [first, second) of a storage line that places `at` lie in (bits: in whole words).
+template <typename T>
+std::pair<uint64_t, uint64_t> line_part(const DenseMatrix<T>& d, const Positions& at) {
+    const auto [lo, hi] = ends(at);
+    if constexpr (rules::Rules<T>::is_bool) return {word_of(lo) * 8, (word_of(hi) + 1) * 8};
+    else return {(d.col_offset() + lo) * sizeof(T), (d.col_offset() + hi + 1) * sizeof(T)};
+}
+// That part of `n` lines, the window's `lo` to `hi`, as runs (lines apart unevenly: as if evenly).
+template <typename T>
+WriteRun lines_run(const DenseMatrix<T>& d, uint64_t lo, uint64_t hi, uint64_t n, std::pair<uint64_t, uint64_t> part) {
+    uint64_t line, l0 = 0;
+    if constexpr (rules::Rules<T>::is_bool) line = d.stride_bytes();
+    else line = d.base_cols() * sizeof(T), l0 = d.row_offset();
+    return {(l0 + lo) * line + part.first, part.second - part.first, n > 1 ? (hi - lo) * line / (n - 1) : 0, n};
+}
+
 // The plan of a scatter into d, its write gate opened under it (PersistentObject::open_write), for the bytes it
 // changes: `lines` the storage's rows it writes (the target's rows, or the columns of a transposed one), `at` the
 // places in each. A loaded file is charged the pages it writes, so there the runs are said: a grid's lines from their
@@ -1814,9 +1830,13 @@ std::unique_ptr<VectorBase> masked(const MatrixBase& a, const Mask& mask, uint64
 template <typename T>
 core::Plan open_scatter(DenseMatrix<T>& d, Positions lines, Positions at, bool paired, uint64_t count, bool whole, EntryCost cost) {
     const WriteRun all{0, d.require_mapper()->get_data_size(), 0, 1};
-    const uint64_t bytes = whole ? all.bytes : rules::Rules<T>::is_bool ? count / 8 : count * sizeof(T);
-    if (whole || !d.require_mapper()->is_private()) return d.open_write({&all, 1}, bytes, whole, cost);
     const uint64_t nl = lines.size(), na = at.size();
+    uint64_t bytes = whole ? all.bytes : rules::Rules<T>::is_bool ? count / 8 : count * sizeof(T);
+    if (!whole && !d.require_mapper()->is_heap()) {  // (a file's: what scatter_t reports as written)
+        const auto [l0, l1] = paired ? std::pair<uint64_t, uint64_t>{0, 0} : ends(lines);
+        bytes = paired ? all.disk_bytes(count) : lines_run(d, l0, l1, nl, line_part(d, at)).disk_bytes(na);
+    }
+    if (whole || !d.require_mapper()->is_private()) return d.open_write({&all, 1}, bytes, whole, cost);
     // In bits: an element, a storage line, and storage element (0, 0) of the view.
     uint64_t es, line, origin;
     if constexpr (rules::Rules<T>::is_bool) {
@@ -1962,7 +1982,9 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
         // positions wins, as NumPy). Bits on one thread: pairs share words.
         // (Which lines pairs in no order reach is not asked: a pass over their list. Somewhere in the window.)
         const uint64_t last = (t ? d->cols() : d->rows()) - 1;
-        const auto reach = [&](uint64_t lo, uint64_t hi, uint64_t n) { out.wrote(sizeof(W), (l0 + lo) * width, (l0 + hi + 1) * width, n); };
+        const auto reach = [&](uint64_t lo, uint64_t hi, uint64_t n) {
+            out.wrote({(l0 + lo) * width * sizeof(W), (hi + 1 - lo) * width * sizeof(W)}, n);
+        };
         if (!kBits && nr == nc && increasing(rows.pair_axis(), cols.pair_axis(), count))
             ParallelBlocks(count, 1, [&](size_t k0, size_t k1) {
                 body(k0, k1);
@@ -2049,8 +2071,9 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
         body(q0, q1);
         if (!out.direct()) return;
         const auto [lo, hi] = std::minmax({lines[q0 / parts], lines[(q1 - 1) / parts]});
-        const auto [w0, w1] = parts == 1 ? whole_line : held(begin(q0), begin(q1));
-        out.wrote(sizeof(W), (l0 + lo) * width + w0, (l0 + hi) * width + w1, parts == 1 ? (q1 - q0) * na : begin(q1) - begin(q0));
+        const uint64_t p0 = parts == 1 ? 0 : begin(q0), p1 = parts == 1 ? na : begin(q1);
+        const auto [w0, w1] = parts == 1 ? whole_line : held(p0, p1);
+        out.wrote(lines_run(*d, lo, hi, parts == 1 ? q1 - q0 : 1, {w0 * sizeof(W), w1 * sizeof(W)}), p1 - p0);
     };
     const uint64_t a_part = parts == 1 ? na : kPiece;  // (a run of bits is written a word at a time)
     if (nl == 1 || whole || increasing(lines)) ParallelBlocks(nl * parts, kBits && run && spread.place <= 1 ? words_of(a_part) : a_part, work);
