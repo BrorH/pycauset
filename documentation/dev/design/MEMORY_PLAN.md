@@ -872,10 +872,12 @@ there, read once (the LAPACK routines, cholesky, the panel product). No engine f
 layer makes a `core::Plan` (the `plan` doors, 0 on tools/doors.json). Left with no operand handed
 over: the order layer's row pass (its
 buffers only: its caller's plan has the bits). Still written in the routines: the costs
-themselves (`own_costs`).
+themselves. `own_costs` counts 16; it does not see the four behind `core::CostOf` that write their own routes
+(slab LU, slab Cholesky, slab solve, `lu`'s unpacking: SlabLu.cpp), so 20 remain.
 *First piece (built):* a temporary the decision put in a file has its predicted passes declared
 to the ledger, as an operand has (`record()`, MemoryPlan.cpp); it was judged "undeclared" before.
-*Built:* the maker (§3.6): the loop families' and the products' plans make every storage of their calls.
+*Built:* the maker (§3.6): the plans of the loop families, the products, the factorizations, the eigen problems
+and the matrix functions make every storage of their calls.
 *Report when done:* every routine moved, and any left out with the reason.
 
 ### 10.3.2 Code reads the mapping without the ledger seeing it
