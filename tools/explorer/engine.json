@@ -4359,7 +4359,6 @@
 ".github/workflows/docs.yml",
 ".github/workflows/catalog.yml",
 ".github/workflows/board-status.yml",
-".github/workflows/full-ci-once.yml",
 ".github/workflows/windows-checks.yml"
 ],
 "plain":"The automatic checks GitHub runs: on every pull request, on r2 every 5 merged PRs, nightly, and at release.",

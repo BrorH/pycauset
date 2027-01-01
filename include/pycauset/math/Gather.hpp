@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "pycauset/core/BufferPool.hpp"
+#include "pycauset/core/Targets.hpp"
 
 namespace pycauset {
 
@@ -37,52 +38,6 @@ class VectorBase;
 // Runs loop(ctx) once, `work` elements of copying: loop touches raw pointers only (no engine or
 // Python object). The bindings release the GIL around a large one. Null: called as it is.
 using LoopRunner = void (*)(uint64_t work, void (*loop)(const void* ctx), const void* ctx);
-
-// A slice of one axis: positions first + q step for q < count (step nonzero, negative allowed).
-struct StepAxis {
-    uint64_t first = 0;
-    int64_t step = 1;
-    uint64_t count = 0;
-};
-
-// The positions an axis selects, in order: a list (the caller keeps it alive) or a slice, of
-// which no list is made (one of every position was half of a vector's flatten).
-class Positions {
-public:
-    Positions() = default;
-    Positions(const uint64_t* list, uint64_t n) : list_(list), n_(n) {}
-    Positions(std::span<const uint64_t> list) : list_(list.data()), n_(list.size()) {}
-    Positions(const std::vector<uint64_t>& list) : list_(list.data()), n_(list.size()) {}
-    Positions(const StepAxis& s) : first_(s.first), step_(s.step), n_(s.count) {}
-    static Positions run(uint64_t first, uint64_t n) { return StepAxis{first, 1, n}; }
-
-    uint64_t size() const { return n_; }
-    bool empty() const { return n_ == 0; }
-    uint64_t operator[](uint64_t k) const { return list_ ? list_[k] : first_ + k * static_cast<uint64_t>(step_); }
-    int64_t step() const { return list_ ? 0 : step_; }  // 0: a list
-    std::span<const uint64_t> list() const { return {list_, list_ ? n_ : 0}; }  // (empty: a slice) a loop over it vectorizes
-    // One axis of pairs (rows[k], cols[k]): a list, or one position for every pair (then this
-    // object's own: keep it alive). Plain, so that no pair asks whether its axis is a slice.
-    const uint64_t* pair_axis() const {
-        if (!list_ && n_ > 1) throw std::invalid_argument("Positions: an axis of pairs is a list or one position");
-        return list_ ? list_ : &first_;
-    }
-    // p[0], p[0] + 1, ...: one memcpy instead of a gather, no list to read for a slice.
-    bool is_run() const {
-        if (!list_) return n_ == 1 || (n_ > 0 && step_ == 1);
-        for (uint64_t k = 1; k < n_; ++k)
-            if (list_[k] != list_[0] + k) return false;
-        return n_ > 0;
-    }
-    Positions from(uint64_t k) const { return part(k, n_ - k); }
-    Positions part(uint64_t k, uint64_t n) const { return list_ ? Positions(list_ + k, n) : StepAxis{(*this)[k], step_, n}; }
-
-private:
-    const uint64_t* list_ = nullptr;
-    uint64_t first_ = 0;
-    int64_t step_ = 1;
-    uint64_t n_ = 0;
-};
 
 // A DenseMatrix's elements at rows x cols as a new dense matrix (rows.size() x cols.size()) of
 // its dtype, a's factor and conjugation kept. A row-major source is copied a row at a time
@@ -140,15 +95,6 @@ std::unique_ptr<MatrixBase> window_copy(const MatrixBase& a, Positions rows, uin
 // for anything else.
 std::unique_ptr<MatrixBase> packed_principal_window(const MatrixBase& m, uint64_t a, uint64_t len);
 
-// A NumPy bool array as a 2-D mask: one byte per element, rows x cols, `byte_stride` bytes a row.
-// The caller keeps it alive.
-struct MaskRows {
-    const uint8_t* bytes = nullptr;
-    uint64_t byte_stride = 0;
-    uint64_t rows = 0;
-    uint64_t cols = 0;
-};
-
 // Index results: the positions of the non-zero logical values of a matrix (view folded in), in
 // row-major order (NumPy's nonzero / argwhere / flatnonzero order, and A[mask]'s). The one tool for
 // every index result: a bool operand of any class or view is read as bit words (a plain dense
@@ -193,14 +139,12 @@ struct ScatterValues {
     bool as_column = false;
 };
 
-// a[rows, cols] = values for a DenseMatrix whose view is folded (factor 1, not conjugated: the
-// caller folds it, as every write). Grid targets rows x cols, or with `paired` the positions
-// (rows[k], cols[k]) (an axis of one position repeats). The caller has checked the broadcast.
-// ensure_unique once (the write gate: copy on write, the derived-value cache), then pointer
-// writes. Repeated positions keep the last value, as NumPy: in order on one thread unless the
-// positions cannot repeat (increasing row positions of a grid, increasing paired positions such
-// as a mask's), which go in parallel; bit targets on one thread. False when `a` is not a
-// DenseMatrix.
+// a[to] = values for a DenseMatrix whose view is folded (factor 1, not conjugated: the caller folds it, as every
+// write): the grid of `to`'s rows and columns, its pairs, or a mask's set positions in row-major order (walked in the mask's
+// own bits, a band of its rows at a time: no positions are made). The caller has checked the broadcast. The write gate
+// once, under the write's plan (PersistentObject::open_write), then writes through io::Stored. Repeated positions keep the last
+// value, as NumPy: in order on one thread unless the positions cannot repeat (increasing row positions of a grid,
+// increasing pairs, a mask's), which go in parallel. False when `a` is not a DenseMatrix.
 //
 // A write keeps the caller's locks (no LoopRunner: the bindings hold the GIL throughout). With
 // the GIL released, another Python thread could take a view of the storage being written (a view
@@ -208,6 +152,6 @@ struct ScatterValues {
 // that view, an object the write does not own. A gather writes only its own new result, so its
 // loop can run unlocked: a writer of the source meanwhile copies first (the gather's pin is a
 // second owner).
-bool scatter_dense(MatrixBase& a, Positions rows, Positions cols, bool paired, const ScatterValues& values);
+bool scatter_dense(MatrixBase& a, const Targets& to, const ScatterValues& values);
 
 }  // namespace pycauset

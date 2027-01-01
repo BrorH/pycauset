@@ -53,8 +53,9 @@ kernel) is [[internals/Compute Architecture]].
   two passes with a value sink, no position lists; B[B > 0] at n = 2000 10.2 ms -> 2.9, NumPy
   5.8). Bits, a transposed source and other classes take the positions, then a points gather;
   other classes read whole rows through the typed row reader (`gather_rows`) when the selection
-  takes a sixteenth of each row or more, else the selected elements, and write element by element
-  (all or nothing, their structural rules; `set_many` checks all, then writes). The key is parsed once
+  takes a sixteenth of each row or more, else the selected elements, and write by their own rules, all or nothing
+  (`set_many` checks every value, then writes). An assignment by a mask walks the mask's bits as it writes
+  (`MaskSelection`: a band of its rows at a time, no positions). The key is parsed once
   (`matrixbase_*_dispatch` hands the `ParsedIndex` on). An index array is read in place in its
   own dtype and strides (a non-native byte order swapped within its kind: a big-endian uint64 of
   2^63 or more is an `IndexError`, not a wrapped negative index); a list of exact ints is read

@@ -48,7 +48,7 @@
     "src/bindings/bind_matrix.cpp": 4,
     "src/bindings/bind_persistence.cpp": 3,
     "src/bindings/bind_vector.cpp": 9,
-    "src/bindings/matrix_indexing.cpp": 2,
+    "src/bindings/matrix_indexing.cpp": 1,
     "src/bindings/numpy_import.hpp": 1,
     "src/bindings/scalar_args.hpp": 6,
     "src/compute/cpu/CpuBlockKrylov.cpp": 1,

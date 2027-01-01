@@ -188,36 +188,34 @@ inline std::optional<SliceInfo> int_list_slice(const py::handle& obj, uint64_t d
     return SliceInfo{false, true, 0, 0, 1, static_cast<uint64_t>(n), std::move(indices)};
 }
 
-SliceInfo slice_from_object(const py::handle& obj, uint64_t dim) {
+// An integer key as a position, or none for a key of another kind. A boolean scalar is refused.
+std::optional<uint64_t> integer_key(const py::handle& obj, uint64_t dim) {
+    // An int beyond ssize_t is out of range: IndexError, as NumPy (it was pybind's cast RuntimeError).
+    const auto position = [&] {
+        const py::ssize_t idx = PyNumber_AsSsize_t(obj.ptr(), PyExc_IndexError);
+        if (idx == -1 && PyErr_Occurred()) throw py::error_already_set();
+        return make_scalar_index(idx, dim).index;
+    };
+    if (PyLong_CheckExact(obj.ptr())) return position();
     // A bool is an int in Python, so A[True, 0] read A[1, 0]. NumPy reads a
     // bool scalar as a 0-d mask (a new axis), which a 2-D matrix has no room for.
     const bool is_array = py::isinstance<py::array>(obj);
-    const int ndim = is_array ? static_cast<int>(py::reinterpret_borrow<py::array>(obj).ndim()) : -1;
-    if (PyBool_Check(obj.ptr()) || (ndim == 0 && py::reinterpret_borrow<py::array>(obj).dtype().kind() == 'b')) {
+    const char kind = is_array ? py::reinterpret_borrow<py::array>(obj).dtype().kind() : 0;
+    if (is_array && py::reinterpret_borrow<py::array>(obj).ndim() > 0) return std::nullopt;
+    if (PyBool_Check(obj.ptr()) || kind == 'b')
         throw py::index_error("boolean scalar indices are not supported (use a boolean array of the axis length)");
-    }
-    if (ndim > 0) return array_slice(py::reinterpret_borrow<py::array>(obj), dim);
-    if (py::isinstance<py::int_>(obj)) {
-        // An int beyond ssize_t is out of range: IndexError, as NumPy (it was pybind's cast
-        // RuntimeError).
-        const py::ssize_t idx = PyNumber_AsSsize_t(obj.ptr(), PyExc_IndexError);
-        if (idx == -1 && PyErr_Occurred()) throw py::error_already_set();
-        return make_scalar_index(idx, dim);
-    }
-    // NumPy integer scalars index like ints (they implement __index__; bool does not count).
-    if (!PyBool_Check(obj.ptr()) && !is_array && PyIndex_Check(obj.ptr())) {
-        const py::ssize_t idx = PyNumber_AsSsize_t(obj.ptr(), PyExc_IndexError);
-        if (idx == -1 && PyErr_Occurred()) throw py::error_already_set();
-        return make_scalar_index(idx, dim);
-    }
-    // A 0-d integer array is an int (A[np.array(1), 2]).
-    if (ndim == 0) {
-        const char kind = py::reinterpret_borrow<py::array>(obj).dtype().kind();
-        if (kind != 'i' && kind != 'u') throw py::index_error("arrays used as indices must be of integer (or boolean) type");
-        const py::ssize_t idx = PyNumber_AsSsize_t(obj.ptr(), PyExc_IndexError);
-        if (idx == -1 && PyErr_Occurred()) throw py::error_already_set();
-        return make_scalar_index(idx, dim);
-    }
+    // A 0-d integer array is an int (A[np.array(1), 2]); NumPy integer scalars implement __index__.
+    if (is_array && kind != 'i' && kind != 'u') throw py::index_error("arrays used as indices must be of integer (or boolean) type");
+    if (!is_array && !PyIndex_Check(obj.ptr())) return std::nullopt;
+    return position();
+}
+
+// A boolean matrix or vector: a mask, where it is an index.
+bool holds_bools(const ::PersistentObject& key) { return key.get_data_type() == DataType::BIT; }
+
+SliceInfo slice_from_object(const py::handle& obj, uint64_t dim) {
+    if (const auto i = integer_key(obj, dim)) return SliceInfo{true, false, *i, 0, 1, 1, {}};
+    if (py::isinstance<py::array>(obj)) return array_slice(py::reinterpret_borrow<py::array>(obj), dim);
     // A Python list is an index array, as in NumPy (m[[0, 2], :]); [] is an empty integer one.
     // So is a tuple inside a key (M[(0, 1), (1, 2)]) and a PyCauset vector (an integer one, or a
     // bool mask), as NumPy takes arrays.
@@ -230,7 +228,7 @@ SliceInfo slice_from_object(const py::handle& obj, uint64_t dim) {
     // is (no NumPy copy of it).
     if (is_vector_object(obj)) {
         auto v = obj.cast<std::shared_ptr<VectorBase>>();
-        if (v->get_data_type() == DataType::BIT) {
+        if (holds_bools(*v)) {
             if (v->size() != dim) throw py::index_error("Boolean index length must match dimension length");
             std::shared_ptr<const MatrixBase> row(pycauset::as_row_matrix(*v).release());
             const auto pos = without_gil([](auto& row) { return pycauset::index_positions(row, pycauset::IndexForm::Pairs); }, *row);
@@ -342,16 +340,7 @@ inline void release_gil_if_large(uint64_t work, void (*loop)(const void*), const
     }
 }
 
-// The positions an axis selects, in order.
-std::vector<uint64_t> slice_positions(const SliceInfo& s) {
-    if (s.is_scalar) return {s.index};
-    if (s.is_array) return {s.indices->at.data(), s.indices->at.data() + s.length};
-    std::vector<uint64_t> out(s.length);
-    for (uint64_t k = 0; k < s.length; ++k) out[k] = static_cast<uint64_t>(s.start + static_cast<py::ssize_t>(k) * s.step);
-    return out;
-}
-
-// The same without a list for an integer or a slice (an index array's is `s`'s own: `s` outlives it).
+// The positions an axis selects, in order: no list for an integer or a slice (an index array's is `s`'s own: `s` outlives it).
 pycauset::Positions axis_positions(const SliceInfo& s) {
     if (s.is_array) return {s.indices->at.data(), s.length};
     if (s.is_scalar) return pycauset::Positions::run(s.index, 1);
@@ -436,7 +425,7 @@ template <typename T>
 struct AssignmentValue {
     bool is_scalar = true;
     T scalar{};
-    std::shared_ptr<DenseMatrix<T>> mat;  // a 1-D value is stored 1 x n
+    std::shared_ptr<const DenseMatrix<T>> mat;  // a 1-D value is stored 1 x n
 };
 
 // Two paired index arrays pick this many elements: equal lengths, or one of length 1 repeated.
@@ -472,7 +461,7 @@ struct AssignmentTarget {
 // The value converted to T, its shape checked against the target: an array's before its cast (a
 // refused array gives no cast warning or error, and is not copied), a list's after, as NumPy.
 template <typename T>
-inline AssignmentValue<T> normalize_assignment_value(const py::object& value_in, const AssignmentTarget& target) {
+inline AssignmentValue<T> normalize_assignment_value(const py::object& value_in, const AssignmentTarget& target, const MatrixBase& into) {
     AssignmentValue<T> out;
     py::object value = value_in;
     // Sequences and pycauset objects are array-likes, as in NumPy (they were rejected).
@@ -486,14 +475,18 @@ inline AssignmentValue<T> normalize_assignment_value(const py::object& value_in,
         const auto& src = value.cast<const pycauset::MatrixBase&>();
         target.check(src.rows(), src.cols(), 2);
         if (src.get_data_type() == MatrixTraits<T>::data_type) {
-            auto dense = std::shared_ptr<MatrixBase>(pycauset::convert(src, src.get_data_type()).release());
-            auto typed = std::dynamic_pointer_cast<DenseMatrix<T>>(dense);
-            if (typed && pycauset::is_plain(*typed) && typed->rows() == typed->base_rows() &&
-                typed->cols() == typed->base_cols()) {
+            const auto as_stored = [&](std::shared_ptr<const MatrixBase> m) {
+                auto typed = std::dynamic_pointer_cast<const DenseMatrix<T>>(std::move(m));
+                if (!typed || !pycauset::is_plain(*typed) || typed->rows() != typed->base_rows() || typed->cols() != typed->base_cols())
+                    return false;
                 out.is_scalar = false;
                 out.mat = std::move(typed);
-                return out;
-            }
+                return true;
+            };
+            // Read where it lies (`value_in` holds it; a storage it shares with the target is left by the write gate), but
+            // for the target itself, whose values the write changes.
+            if (&src != &into && as_stored({std::shared_ptr<const MatrixBase>(), &src})) return out;
+            if (as_stored(pycauset::convert(src, src.get_data_type()))) return out;
         }
     }
     if (python_seq || is_matrix_object(value) || is_vector_object(value)) {
@@ -587,33 +580,20 @@ inline py::object dense_getitem(const DenseMatrix<T>& mat, const ParsedIndex& pa
     return py::cast(std::shared_ptr<VectorBase>(v.release()));
 }
 
-// mat[rows, cols] = value for a dense matrix whose view is folded (the dispatch folds it, as every
-// write): the value converted and its broadcast checked as NumPy's, then one pass over the
-// storage (math/Gather.hpp scatter_dense: ensure_unique once, then pointer writes). Element by
-// element through set() (a copy-on-write check and a version bump each), B[idx] = 1.0 of a
-// 200 x 200 float64 took 82 us (NumPy 3). Grid targets rows x cols, or with `paired` the
-// positions (rows[k], cols[k]); `row_scalar` / `col_scalar`: that axis is an integer (NumPy's
-// target is 1-D then).
+// mat[to] = value for a dense matrix whose view is folded (the dispatch folds it, as every write): the value converted
+// and its broadcast to `shape` checked as NumPy's, then one pass over the storage (math/Gather.hpp scatter_dense: the
+// write gate once, then pointer writes). Element by element through set() (a copy-on-write check and a version bump
+// each), B[idx] = 1.0 of a 200 x 200 float64 took 82 us (NumPy 3).
 template <typename T>
-inline void dense_assign(DenseMatrix<T>& mat, pycauset::Positions rows, pycauset::Positions cols, bool paired, bool row_scalar,
-                         bool col_scalar, const py::object& value, bool basic = false, bool mask = false) {
-    const AssignmentTarget target{rows.size(), cols.size(), paired, paired || row_scalar || col_scalar, col_scalar && !paired, basic, mask};
-    const AssignmentValue<T> vinfo = normalize_assignment_value<T>(value, target);
-    (void)target.width();  // (positions that do not pair: an error for a scalar too, after its own)
+inline void dense_assign(DenseMatrix<T>& mat, const pycauset::Targets& to, const AssignmentTarget& shape, const py::object& value) {
+    const AssignmentValue<T> vinfo = normalize_assignment_value<T>(value, shape, mat);
+    (void)shape.width();  // (positions that do not pair: an error for a scalar too, after its own)
     pycauset::ScatterValues values;
     values.matrix = vinfo.is_scalar ? nullptr : vinfo.mat.get();
     values.scalar = vinfo.is_scalar ? static_cast<const void*>(&vinfo.scalar) : nullptr;
-    values.as_column = !vinfo.is_scalar && target.column;
-    if (!pycauset::scatter_dense(mat, rows, cols, paired, values))  // the GIL held: Gather.hpp
+    values.as_column = !vinfo.is_scalar && shape.column;
+    if (!pycauset::scatter_dense(mat, to, values))  // the GIL held: Gather.hpp
         throw std::logic_error("scatter_dense did not write a dense matrix");
-}
-
-template <typename T>
-inline void dense_setitem(DenseMatrix<T>& mat, const ParsedIndex& parsed, const py::object& value) {  // not both scalar
-    const SliceInfo& r = parsed.rows;
-    const SliceInfo& c = parsed.cols;
-    dense_assign(mat, axis_positions(r), axis_positions(c), parsed.paired(), r.is_scalar, c.is_scalar, value,
-                 !r.is_array && !c.is_array);
 }
 
 
@@ -671,11 +651,9 @@ PYCAUSET_DOOR(element) auto viewed_element(const M& typed, uint64_t i, uint64_t 
     }
 }
 
-// Before writing into a view that carries a scale factor or conjugation, fold the view into
-// private storage so a write reads back exactly what was written: every stored
-// element is rewritten with its viewed value and the view is cleared. Conjugation of real
-// values is a no-op flag and is just cleared (writing to `v.conj()` of an int / bool object
-// raised).
+// Before writing into a view that carries a scale factor or conjugation, fold the view into its own storage so a write
+// reads back exactly what was written (fold_view). Conjugation of real values is a no-op flag and is just cleared
+// (writing to `v.conj()` of an int / bool object raised).
 inline void fold_value_view_for_write(MatrixBase& mat) {
     using S = pycauset::Structure;
     const auto st = mat.get_structure();
@@ -688,72 +666,30 @@ inline void fold_value_view_for_write(MatrixBase& mat) {
         mat.set_conjugated(false);
         return;
     }
-    // Which logical positions are stored (each once). Dense: all of them.
-    bool lower = false, diag_too = false;
-    if (st == S::TRIANGULAR) {
-        lower = mat.is_transposed();
-        diag_too = cls::expect<TriangularMatrixBase>(mat).has_diagonal();
-    }
-    auto stored = [&](uint64_t i, uint64_t j) {
-        switch (st) {
-            case S::DENSE: return true;
-            case S::DIAGONAL: return i == j;
-            case S::SYMMETRIC:
-            case S::HERMITIAN:
-            case S::SKEW_HERMITIAN: return j >= i;  // a skew-Hermitian diagonal is imaginary, not zero
-            case S::ANTISYMMETRIC: return j > i;
-            case S::TRIANGULAR: return lower ? (i > j || (diag_too && i == j)) : (j > i || (diag_too && i == j));
-            default: return false;
-        }
-    };
+    // All or nothing: a viewed value the class refuses (a Hermitian view's diagonal under an infinite element or
+    // factor, (inf + 0j) * -2 = -inf + nan j) is found before anything is written. What the class could refuse: the
+    // diagonal, and every element of a signed integer antisymmetric matrix (the dtype's most negative value has no mirror).
     pycauset::visit_matrix(mat, [&](auto& typed) {
-        using M = std::decay_t<decltype(typed)>;
-        using E = pycauset::element_t<M>;
+        using E = pycauset::element_t<decltype(typed)>;
         if constexpr (pycauset::rules::Rules<E>::is_bool) {
             throw std::logic_error("bit matrix carries a scale factor");
-        } else if constexpr (requires { typed.set(uint64_t{0}, uint64_t{0}, viewed_element(typed, 0, 0, s, conj)); }) {
-            // All or nothing: a viewed value the class refuses (a Hermitian view's diagonal under
-            // an infinite element or factor, (inf + 0j) * -2 = -inf + nan j) raised half way
-            // through the loop below, the factor already cleared: the view's values changed
-            // though the write failed. Every value the class could refuse is checked first: the
-            // diagonal, and every element of a signed integer antisymmetric matrix (the dtype's
-            // most negative value has no mirror).
-            if constexpr (requires { typed.check(uint64_t{0}, uint64_t{0}, viewed_element(typed, 0, 0, s, conj)); }) {
-                const bool every_element = pycauset::rules::Rules<E>::kind == pycauset::rules::Kind::Signed && typed.is_antisymmetric();
-                const uint64_t n = typed.rows();
-                for (uint64_t i = 0; i < n; ++i) {
-                    for (uint64_t j = i; j < (every_element ? n : i + 1); ++j) {
-                        if (!stored(i, j)) continue;
-                        try {
-                            typed.check(i, j, viewed_element(typed, i, j, s, conj));
-                        } catch (const std::invalid_argument& e) {
-                            throw py::value_error("cannot write into this view of a " + describe(mat) + ": its value at (" +
-                                                  std::to_string(i) + ", " + std::to_string(j) + ") is not one the class can hold (" +
-                                                  e.what() + "); the view is unchanged (write into a dense copy)");
-                        }
+        } else if constexpr (requires { typed.check(uint64_t{0}, uint64_t{0}, viewed_element(typed, 0, 0, s, conj)); }) {
+            const bool every_element = pycauset::rules::Rules<E>::kind == pycauset::rules::Kind::Signed && typed.is_antisymmetric();
+            const uint64_t n = typed.rows(), past = st == S::ANTISYMMETRIC ? 1 : 0;  // (its diagonal is not stored)
+            for (uint64_t i = 0; i < n; ++i) {
+                for (uint64_t j = i + past; j < (every_element ? n : i + 1); ++j) {
+                    try {
+                        typed.check(i, j, viewed_element(typed, i, j, s, conj));
+                    } catch (const std::invalid_argument& e) {
+                        throw py::value_error("cannot write into this view of a " + describe(mat) + ": its value at (" +
+                                              std::to_string(i) + ", " + std::to_string(j) + ") is not one the class can hold (" +
+                                              e.what() + "); the view is unchanged (write into a dense copy)");
                     }
                 }
             }
-            // The storage made the view's own first (a copy, or a loaded file's private pages
-            // charged): a refused copy (no disk room) raised from the loop's first set, after the
-            // factor was cleared, and the view read its storage's old values (stress seed 302).
-            mat.ensure_unique();
-            // In place, one pass: get / set read and write stored values, `stored` visits each
-            // storage cell once, and the factor is the captured `s`, so each cell is read before
-            // it is rewritten. (All values were collected first in a vector of tuples: 4x the
-            // matrix in RAM, 22 GB for a file-backed 30,000^2 float64 view.)
-            mat.set_scalar(1.0);
-            mat.set_conjugated(false);
-            const uint64_t r = typed.rows(), c = typed.cols();
-            for (uint64_t i = 0; i < r; ++i)
-                for (uint64_t j = 0; j < c; ++j)
-                    if (stored(i, j)) typed.set(i, j, viewed_element(typed, i, j, s, conj));
-        } else {
-            throw py::type_error(describe(mat) + " cannot be written through a view");
         }
     });
-    mat.set_scalar(1.0);
-    mat.set_conjugated(false);
+    pycauset::fold_view(mat);
 }
 
 void element_set(MatrixBase& mat, uint64_t i, uint64_t j, const py::object& value) {
@@ -797,20 +733,15 @@ void element_set_checked(MatrixBase& mat, uint64_t i, uint64_t j, const py::obje
 // cast to the class's dtype (read through its bytes), or a list (and a half-type array) each
 // element by the element rules. (Passing each element through a Python
 // object twice, element_get for the old value and element_set, made `S[0:500, 1000:2000] = 0.5`
-// take 66 ms, NumPy 0.23 ms.) All or nothing as there: a class that can check a value without
-// writing it (Symmetric's and Triangular's set_many) checks every one first; the others get
-// their old values back.
-// False (nothing written) for a class with no typed set: the general loop then.
-inline bool setitem_elementwise_typed(MatrixBase& mat, const pycauset::Targets& targets,
+// take 66 ms, NumPy 0.23 ms.) All or nothing: the class's set_many checks every value first.
+inline void setitem_elementwise_typed(MatrixBase& mat, const pycauset::Targets& targets,
                                       const py::tuple& shape, const py::array& values, bool python_value) {
-    bool done = false;
-    fold_value_view_for_write(mat);
     pycauset::visit_matrix(mat, [&](auto& typed) {
         using M = std::decay_t<decltype(typed)>;
         using E = pycauset::element_t<M>;
         constexpr bool kPlain = std::is_arithmetic_v<E> || std::is_same_v<E, std::complex<float>> ||
                                 std::is_same_v<E, std::complex<double>>;
-        if constexpr (requires { typed.set(uint64_t{0}, uint64_t{0}, std::declval<E>()); element_from_py<M>(values); }) {
+        if constexpr (requires { typed.set_many(targets, static_cast<const E*>(nullptr), size_t{0}); element_from_py<M>(values); }) {
             py::array src;
             E one{};
             std::unique_ptr<E[]> listed;  // (not a vector: vector<bool> has no data())
@@ -824,7 +755,7 @@ inline bool setitem_elementwise_typed(MatrixBase& mat, const pycauset::Targets& 
                 // selection's order after NumPy's broadcast.
                 py::module_ np = py::module_::import("numpy");
                 py::list flat = np.attr("broadcast_to")(values, shape).attr("ravel")().attr("tolist")();
-                if (py::len(flat) != targets.size()) return;
+                if (py::len(flat) != targets.size()) throw std::logic_error("a block write: the value's broadcast");
                 listed = std::make_unique<E[]>(targets.size());
                 size_t q = 0;
                 for (const auto& item : flat) listed[q++] = element_from_py<M>(py::reinterpret_borrow<py::object>(item));
@@ -833,28 +764,15 @@ inline bool setitem_elementwise_typed(MatrixBase& mat, const pycauset::Targets& 
             } else {
                 py::module_ np = py::module_::import("numpy");
                 src = np.attr("ascontiguousarray")(np.attr("broadcast_to")(values, shape));
-                if (static_cast<size_t>(src.size()) != targets.size()) return;
+                if (static_cast<size_t>(src.size()) != targets.size()) throw std::logic_error("a block write: the value's broadcast");
                 vals = static_cast<const E*>(src.data());
                 step = 1;
             }
-            const size_t n = targets.size();
-            if constexpr (requires { typed.set_many(targets, vals, step); }) {
-                typed.set_many(targets, vals, step);  // checks all, then writes
-            } else {
-                std::vector<E> old(n);
-                targets.each([&](size_t k, uint64_t i, uint64_t j) { old[k] = typed.get(i, j); });
-                size_t k = 0;
-                try {
-                    for (; k < n; ++k) typed.set(targets[k].first, targets[k].second, vals[k * step]);
-                } catch (...) {
-                    for (size_t r = 0; r < k; ++r) typed.set(targets[r].first, targets[r].second, old[r]);
-                    throw;
-                }
-            }
-            done = true;
+            typed.set_many(targets, vals, step);
+        } else {
+            throw py::type_error(describe(mat) + " is read-only");
         }
     });
-    return done;
 }
 
 // A NumPy scalar or 0-d array for a block write into a structured class: converted once by the
@@ -871,25 +789,10 @@ inline py::object block_scalar_value(const MatrixBase& mat, const py::object& va
     return out;
 }
 
-inline void setitem_elementwise(MatrixBase& mat, const ParsedIndex& parsed, const py::object& value_in) {
+inline void setitem_elementwise(MatrixBase& mat, const pycauset::Targets& targets, const py::tuple& shape, const py::object& value_in) {
     const bool zero_d = !PyLong_CheckExact(value_in.ptr()) && !PyFloat_CheckExact(value_in.ptr()) &&
                         !PyComplex_CheckExact(value_in.ptr()) && is_numpy_scalar_value(value_in);
     const py::object value = zero_d ? block_scalar_value(mat, value_in) : value_in;
-    const auto rows = slice_positions(parsed.rows);
-    const auto cols = slice_positions(parsed.cols);
-    const pycauset::Targets targets{rows, cols, parsed.paired()};
-    // The selection's shape, NumPy's: two index arrays pair up into one axis (a length-1 array
-    // repeated), an integer index drops its axis. The value broadcasts to it as in NumPy
-    // (`T[0:2, :] = np.zeros(4)`, `T[[0, 1], [3]] = 0`).
-    py::tuple shape;
-    if (targets.paired) {
-        shape = py::make_tuple(paired_length(rows.size(), cols.size()));
-    } else {
-        if (parsed.rows.is_scalar && parsed.cols.is_scalar) shape = py::make_tuple();
-        else if (parsed.rows.is_scalar) shape = py::make_tuple(cols.size());
-        else if (parsed.cols.is_scalar) shape = py::make_tuple(rows.size());
-        else shape = py::make_tuple(rows.size(), cols.size());
-    }
     // numpy.asarray raises NumPy's own error for a ragged value (ensure returned null).
     py::module_ np = py::module_::import("numpy");
     py::array values = np.attr("asarray")(value);
@@ -907,43 +810,38 @@ inline void setitem_elementwise(MatrixBase& mat, const ParsedIndex& parsed, cons
             values = values.attr("astype")(NumpyWire<E>::dtype());
         });
     }
-    if (!targets.empty() && setitem_elementwise_typed(mat, targets, shape, values, python_value)) return;
-    // NumPy's broadcast (its ValueError when the shapes do not fit), in the selection's order.
-    py::list flat = np.attr("broadcast_to")(values, shape).attr("ravel")().attr("tolist")();
-    const size_t nvals = py::len(flat);
+    if (!targets.empty()) return setitem_elementwise_typed(mat, targets, shape, values, python_value);
+    (void)np.attr("broadcast_to")(values, shape);  // (NumPy's ValueError when the shapes do not fit)
     // An empty selection writes nothing, but its value still converts (NumPy: `int M[[], []] =
     // inf` raises OverflowError): the first value through the element rules, on a scratch read.
-    if (targets.empty()) {
-        py::list given = values.attr("ravel")().attr("tolist")();
-        if (py::len(given) > 0) {
-            const py::object first = given[0];
-            pycauset::visit_matrix(mat, [&](auto& typed) {
-                using M = std::decay_t<decltype(typed)>;
-                if constexpr (requires { element_from_py<M>(first); }) (void)element_from_py<M>(first);
-            });
+    py::list given = values.attr("ravel")().attr("tolist")();
+    if (py::len(given) == 0) return;
+    const py::object first = given[0];
+    pycauset::visit_matrix(mat, [&](auto& typed) {
+        using M = std::decay_t<decltype(typed)>;
+        if constexpr (requires { element_from_py<M>(first); }) (void)element_from_py<M>(first);
+    });
+}
+
+// mat[to] = value for every class: a dense matrix in one pass over its storage, another by its class's rules, all or
+// nothing. `shape`: NumPy's shape of the selection.
+inline void assign(MatrixBase& mat, const pycauset::Targets& to, const AssignmentTarget& shape, const py::object& value) {
+    fold_value_view_for_write(mat);
+    pycauset::visit_matrix(mat, [&](auto& typed) {
+        if constexpr (requires { dense_assign(typed, to, shape, value); }) {
+            dense_assign(typed, to, shape, value);
+        } else {
+            const py::tuple dims = shape.line ? py::make_tuple(shape.width()) : py::make_tuple(shape.rows, shape.cols);
+            setitem_elementwise(mat, to, dims, value);
         }
-    }
-    // All or nothing, as NumPy: a structural violation (an off-diagonal of a diagonal matrix) or a
-    // value that does not convert stopped the loop with the earlier elements already written.
-    // The written elements get their old values back before the error goes on.
-    std::vector<py::object> old;
-    old.reserve(targets.size());
-    targets.each([&](size_t, uint64_t i, uint64_t j) { old.push_back(element_get(mat, i, j)); });
-    size_t k = 0;
-    try {
-        for (; k < targets.size(); ++k) element_set(mat, targets[k].first, targets[k].second, flat[nvals == 1 ? 0 : k]);
-    } catch (...) {
-        for (size_t r = 0; r < k; ++r) element_set(mat, targets[r].first, targets[r].second, old[r]);
-        throw;
-    }
+    });
 }
 
 // A 2-D boolean mask key of the matrix's shape: a pycauset bool matrix of any class or view (`A >
 // 5`, a causal matrix, a transposed or windowed one, a closure) or a 2-D NumPy bool array. Its
 // set positions come from the one index tool (math/Gather.hpp index_positions): a pycauset mask
 // read where it is (its bits, or values::bit_words a band at a time; no copy of it), a NumPy
-// array through its bytes (made C-ordered when it is not). The positions are taken whole before
-// anything is written, so a mask sharing the target's storage (A[A] = False) needs no copy.
+// array through its bytes (made C-ordered when it is not). An assignment walks the same bits (MaskSelection).
 // Nullopt for any other key. Hidden like the pybind11 types it holds (-Wattributes, as
 // NumpyLayout).
 struct PYCAUSET_BINDINGS_HIDDEN MaskKey {
@@ -966,7 +864,7 @@ inline std::optional<MaskKey> mask_key(const py::object& key, uint64_t rows, uin
     MaskKey m;
     if (is_matrix_object(key)) {
         auto km = key.cast<std::shared_ptr<MatrixBase>>();
-        if (km->get_data_type() != DataType::BIT) throw py::index_error("a matrix used as an index must be boolean (a mask)");
+        if (!holds_bools(*km)) throw py::index_error("a matrix used as an index must be boolean (a mask)");
         if (km->rows() != rows || km->cols() != cols) throw shape_error(km->rows(), km->cols());
         m.matrix = std::move(km);
         return m;
@@ -1332,6 +1230,38 @@ py::object matrixbase_getitem_parsed(const MatrixBase& mat, const ParsedIndex& p
     });
 }
 
+// mat[mask] = value: the mask's own bits walked as the values are written, no positions made.
+inline void assign_masked(MatrixBase& mat, const MaskKey& m, const py::object& value, bool whole_matrix) {
+    pycauset::MaskSelection mask =
+        m.matrix ? without_gil([](auto& m) { return pycauset::MaskSelection(m); }, *m.matrix)
+                 : without_gil(sized(static_cast<double>(m.bytes.rows) * static_cast<double>(m.bytes.cols)),
+                               [](auto& bytes) { return pycauset::MaskSelection(bytes); }, m.bytes);
+    pycauset::Targets to;
+    to.mask = &mask;
+    assign(mat, to, {1, mask.count(), false, true, false, false, whole_matrix}, value);
+}
+
+// row[0, mask] = value for a vector's 1 x n row, where `key` is a 1-D boolean mask of its length (a NumPy array, or a
+// PyCauset bool vector); false for any other key.
+bool assign_row_masked(MatrixBase& row, const py::object& key, const py::object& value) {
+    MaskKey m;
+    if (is_vector_object(key)) {
+        const auto v = key.cast<std::shared_ptr<VectorBase>>();
+        if (!holds_bools(*v) || v->size() != row.cols()) return false;
+        m.matrix = pycauset::as_row_matrix(*v);
+    } else {
+        if (!py::isinstance<py::array>(key)) return false;
+        const auto arr = py::reinterpret_borrow<py::array>(key);
+        if (arr.ndim() != 1 || arr.dtype().kind() != 'b' || static_cast<uint64_t>(arr.shape(0)) != row.cols()) return false;
+        auto c = py::array_t<bool, py::array::c_style | py::array::forcecast>::ensure(arr);  // itself when contiguous
+        if (!c) throw py::error_already_set();
+        m.bytes = {reinterpret_cast<const uint8_t*>(c.data()), row.cols(), 1, row.cols()};
+        m.array = std::move(c);
+    }
+    assign_masked(row, m, value, false);
+    return true;
+}
+
 void matrixbase_setitem_dispatch(MatrixBase& mat, const py::object& key, const py::object& value) {
     refuse_time_values(value);
     if (pycauset::block::grid_of(mat)) {
@@ -1341,35 +1271,18 @@ void matrixbase_setitem_dispatch(MatrixBase& mat, const py::object& key, const p
             throw py::type_error("a block matrix is assigned one element at a time, or a block at a time (set_block)");
         return element_set(mat, p.rows.index, p.cols.index, value);
     }
-    if (auto m = mask_key(key, mat.rows(), mat.cols())) {
-        const auto pos = mask_positions(*m, pycauset::IndexForm::Pairs);  // (before the write: A[A] = False)
-        fold_value_view_for_write(mat);
-        // A dense matrix: one pass over its storage (the positions increase: in parallel). Other
-        // classes: element by element, all or nothing (their structural rules).
-        const bool dense = pycauset::visit_matrix(mat, [&](auto& typed) -> bool {
-            if constexpr (requires { dense_assign(typed, pos.row_positions(), pos.col_positions(), true, false, false, value); }) {
-                dense_assign(typed, pos.row_positions(), pos.col_positions(), true, false, false, value, false, true);
-                return true;
-            } else {
-                return false;
-            }
-        });
-        if (!dense) setitem_elementwise(mat, mask_parsed(pos), value);
-        return;
-    }
+    if (auto m = mask_key(key, mat.rows(), mat.cols())) return assign_masked(mat, *m, value, true);
     const ParsedIndex parsed = parse_matrix_subscript(key, mat.rows(), mat.cols());
     if (parsed.rows.is_scalar && parsed.cols.is_scalar) {
         element_set_checked(mat, parsed.rows.index, parsed.cols.index, value);
         return;
     }
-    fold_value_view_for_write(mat);
-    pycauset::visit_matrix(mat, [&](auto& typed) {
-        if constexpr (requires { dense_setitem(typed, parsed, value); }) {
-            dense_setitem(typed, parsed, value);
-        } else {
-            setitem_elementwise(mat, parsed, value);
-        }
-    });
+    const SliceInfo& r = parsed.rows;
+    const SliceInfo& c = parsed.cols;
+    const bool paired = parsed.paired();
+    const pycauset::Targets to{axis_positions(r), axis_positions(c), paired};
+    assign(mat, to, {to.rows.size(), to.cols.size(), paired, paired || r.is_scalar || c.is_scalar, c.is_scalar && !paired,
+                     !r.is_array && !c.is_array, false}, value);
 }
 
 }  // namespace pycauset_bindings::indexing

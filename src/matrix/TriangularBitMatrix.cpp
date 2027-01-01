@@ -65,7 +65,7 @@ void TriangularMatrix<bool>::set_many(const Targets& targets, const bool* values
     const bool run = !t && targets.column_run();
     size_t inside = 0;
     if (run) {  // (each row: the values before its first stored column must be zeros)
-        const uint64_t c0 = targets.cols.front(), nc = targets.cols.size();
+        const uint64_t c0 = targets.cols[0], nc = targets.cols.size();
         if (c0 + nc > cols()) throw std::out_of_range("Index out of bounds");
         for (size_t a = 0; a < targets.rows.size(); ++a) {
             const uint64_t i = targets.rows[a];
@@ -85,42 +85,43 @@ void TriangularMatrix<bool>::set_many(const Targets& targets, const bool* values
         });
     }
     if (inside == 0) return;
-    ensure_unique();
-    auto* base = static_cast<char*>(require_mapper()->get_data(PYCAUSET_RAW));
-    if (run) {
-        // A slice of columns: each row's stored part packed 64 values to a word (8 bytes to 8
-        // bits by one multiply: byte q of v lands in bit 56 + q of v * 0x0102040810204080) and
-        // merged into the row's words. (A bit at a time, C[0:1000, :] = blk at n = 8000 took 23
-        // ms, a dense bool matrix 1.)
-        const uint64_t c0 = targets.cols.front(), nc = targets.cols.size();
-        for (size_t a = 0; a < targets.rows.size(); ++a) {
-            const uint64_t i = targets.rows[a], f = first_col(i), j0 = std::max(c0, f);
-            if (j0 >= c0 + nc) continue;
-            auto* w = reinterpret_cast<uint64_t*>(base + layout_->row_offsets[i]);
-            const bool* v = values + (a * nc + (j0 - c0)) * step;
-            for (uint64_t b = j0 - f, end = c0 + nc - f; b < end;) {
-                const uint64_t m = std::min<uint64_t>(64, end - b);
-                uint64_t word = 0;
-                if (step == 0) {
-                    word = v[0] ? ~uint64_t{0} : 0;
-                } else {
-                    word = pack_bytes(v, m);
-                    v += m;
+    write_block(inside, 1, [&] {
+        auto* base = static_cast<char*>(require_mapper()->get_data(PYCAUSET_RAW));
+        if (run) {
+            // A slice of columns: each row's stored part packed 64 values to a word (8 bytes to 8
+            // bits by one multiply: byte q of v lands in bit 56 + q of v * 0x0102040810204080) and
+            // merged into the row's words. (A bit at a time, C[0:1000, :] = blk at n = 8000 took 23
+            // ms, a dense bool matrix 1.)
+            const uint64_t c0 = targets.cols[0], nc = targets.cols.size();
+            for (size_t a = 0; a < targets.rows.size(); ++a) {
+                const uint64_t i = targets.rows[a], f = first_col(i), j0 = std::max(c0, f);
+                if (j0 >= c0 + nc) continue;
+                auto* w = reinterpret_cast<uint64_t*>(base + layout_->row_offsets[i]);
+                const bool* v = values + (a * nc + (j0 - c0)) * step;
+                for (uint64_t b = j0 - f, end = c0 + nc - f; b < end;) {
+                    const uint64_t m = std::min<uint64_t>(64, end - b);
+                    uint64_t word = 0;
+                    if (step == 0) {
+                        word = v[0] ? ~uint64_t{0} : 0;
+                    } else {
+                        word = pack_bytes(v, m);
+                        v += m;
+                    }
+                    const uint64_t mask = low_bits(m), sh = b % 64;
+                    word &= mask;
+                    w[b / 64] = (w[b / 64] & ~(mask << sh)) | (word << sh);
+                    if (sh && sh + m > 64) w[b / 64 + 1] = (w[b / 64 + 1] & ~(mask >> (64 - sh))) | (word >> (64 - sh));
+                    b += m;
                 }
-                const uint64_t mask = low_bits(m), sh = b % 64;
-                word &= mask;
-                w[b / 64] = (w[b / 64] & ~(mask << sh)) | (word << sh);
-                if (sh && sh + m > 64) w[b / 64 + 1] = (w[b / 64 + 1] & ~(mask >> (64 - sh))) | (word >> (64 - sh));
-                b += m;
             }
+            return;
         }
-        return;
-    }
-    targets.each([&](size_t k, uint64_t i, uint64_t j) {
-        if (t) std::swap(i, j);
-        const uint64_t f = first_col(i);
-        if (j < f) return;
-        put_bit(reinterpret_cast<uint64_t*>(base + layout_->row_offsets[i]), j - f, values[k * step]);
+        targets.each([&](size_t k, uint64_t i, uint64_t j) {
+            if (t) std::swap(i, j);
+            const uint64_t f = first_col(i);
+            if (j < f) return;
+            put_bit(reinterpret_cast<uint64_t*>(base + layout_->row_offsets[i]), j - f, values[k * step]);
+        });
     });
 }
 

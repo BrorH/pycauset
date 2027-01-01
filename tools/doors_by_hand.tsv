@@ -9,7 +9,6 @@ src/bindings/bind_matrix.cpp	to	plan.entry	the NumPy array handed to the user, n
 src/bindings/bind_matrix.cpp	to	plan.entry	the NumPy array handed to the user, no claim	1	waits: Part B, export to NumPy is on the known list; n x n bytes outside any plan
 src/bindings/bind_order.cpp	to	plan.entry	the NumPy array handed to the user, no claim	2	waits: Part B, as the other exports to NumPy
 src/bindings/matrix_indexing.cpp	fold_value_view_for_write	op.structure	structure compared	2	unsorted: picks a kernel or a read order for a class already decided; about 45 of these 66 wait for Part B (the audit of 28 December)
-src/bindings/matrix_indexing.cpp	fold_value_view_for_write	op.structure	structure compared	8	waits: Part B, which cells a class stores, written as a switch; LinearAlgebra.cpp:1553 has a second copy for triangles. No shared piece answers "is (i, j) stored"
 src/bindings/matrix_indexing.cpp	principal_window	op.structure	structure compared	4	unsorted: picks a kernel or a read order for a class already decided; about 45 of these 66 wait for Part B (the audit of 28 December)
 src/bindings/matrix_indexing.cpp	viewed_element	op.structure	structure compared	2	unsorted: picks a kernel or a read order for a class already decided; about 45 of these 66 wait for Part B (the audit of 28 December)
 src/bindings/numpy_import.hpp	copy_strided_body	values	hand arithmetic	1	waits: Part B, a copy turned on its side
@@ -60,7 +59,7 @@ src/math/Gather.cpp	bit_band_rows	read.values	access::strided_layout	1	waits: Pa
 src/math/Gather.cpp	bit_rows_of	read.values	access::packed_layout	1	waits: Part B, packed_layout is a second way to the same bytes; the text only looks for layout_of. Waits for the same ability (the value reader as the only holder of a layout)
 src/math/Gather.cpp	bits_into	op.structure	structure compared	1	unsorted: picks a kernel or a read order for a class already decided; about 45 of these 66 wait for Part B (the audit of 28 December)
 src/math/Gather.cpp	stored_bit_words	plan.questions	access::Layout::file	1	waits: Part B, is it on disk read from the layout's flag instead of is_file_backed: the text sees only the second
-src/math/Gather.cpp	fill_rows_by	values	row walk	1	waits: Part B, short rows not taken together (first item of Part B)
+src/math/Gather.cpp	fill_pieces	values	row walk	1	waits: Part B, short rows not taken together (first item of Part B)
 src/math/Gather.cpp	grid_dense	plan.questions	access::Layout::file	1	waits: Part B, is it on disk read from the layout's flag instead of is_file_backed: the text sees only the second
 src/math/Gather.cpp	grid_dense	read.route_direct	io::Walk::explicit_route	1	waits: Part B, the kernel asks which read route its operand has and hands it to the shared walk; the walk could ask itself
 src/math/Gather.cpp	grid_dense	read.route_direct	io::walk_of	1	waits: Part B, the kernel asks which read route its operand has and hands it to the shared walk; the walk could ask itself

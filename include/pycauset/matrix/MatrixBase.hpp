@@ -169,6 +169,9 @@ public:
     // The view over a causal matrix's bits this object is (BitClosureMatrix, BitScaledMatrix), or
     // nullptr: with (structure, dtype) it names the class (core/ClassQuestions.hpp).
     virtual const BitView* as_bit_view() const { return nullptr; }
+    // The matrix that takes this one's writes: itself, or a bit view's packed values (made by the first write), which carry
+    // neither the view's factor nor its orientation.
+    virtual MatrixBase& written_matrix() { return *this; }
 
 protected:
     // No in-object result caches; the derived-value cache (math/DerivedCache.hpp) lives on
