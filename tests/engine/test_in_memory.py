@@ -320,3 +320,37 @@ def test_an_export_that_does_not_fit_is_refused(name):
         nat._set_available_override(0)
         nat._set_pressure_override(-1)
     np.testing.assert_array_equal(got, want)
+
+
+@pytest.mark.parametrize("name, dtype", [("bool", None), ("float64", "float32"), ("float64", None),
+                                         ("transposed", None), ("triangle", "float32"), ("vector", "float32")])
+def test_a_npy_file_is_written_with_little_memory_free(name, dtype, tmp_path):
+    """Its panels are PyCauset's own work, not an array the user asked for: the export's check of the
+    free memory refused them, with the advice to write a .npy file."""
+    rng = np.random.default_rng(1)
+    a = rng.standard_normal({"vector": 3_000_000, "transposed": (1500, 6000)}.get(name, (3000, 3000)))
+    if name == "bool":
+        a = np.tile(a > 0, (1, 9))
+    if name == "triangle":
+        a = np.triu(a)
+    M = pc.vector(a) if name == "vector" else pc.matrix(a)
+    if name == "triangle":
+        M = pc.triu(M)
+    if name == "transposed":
+        M, a = M.T, a.T
+    want = a if dtype is None else a.astype(dtype)
+    pc.save(M, tmp_path / "m.pycauset")
+    # (A bool panel's bits, 8 MiB, are made first: room for them and not for the panel's 64 MiB of bytes.)
+    reserve = pc.get_memory_reserve()
+    pc.set_memory_reserve(0)
+    pc._native._set_available_override((32 if name == "bool" else 2) << 20)
+    try:
+        with pytest.raises(MemoryError, match="convert_file"):
+            pc.to_numpy(M, allow_huge=True)
+        pc.save_npy(M, tmp_path / "a.npy", dtype=dtype)
+        pc.convert_file(tmp_path / "m.pycauset", tmp_path / "b.npy")
+    finally:
+        pc._native._set_available_override(0)
+        pc.set_memory_reserve(reserve)
+    assert np.array_equal(np.load(tmp_path / "a.npy"), want)
+    assert np.array_equal(np.load(tmp_path / "b.npy"), a)

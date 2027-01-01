@@ -385,6 +385,9 @@ class MatrixBase:
         Internal: the set validated its order (or a copy carries that it has not).
 """
 
+    def _own_values(self) -> typing.Any:
+        ...
+
     def _slogdet(self) -> tuple:
         ...
 

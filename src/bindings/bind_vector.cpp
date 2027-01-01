@@ -446,6 +446,9 @@ void bind_vector_classes(py::module_& m) {
                     .attr("reshape")(static_cast<py::ssize_t>(v.size()));
             },
             py::arg("allow_huge") = false)
+        .def("_own_values", [](const VectorBase& v) {
+            return pycauset_bindings::export_matrix_numpy(*pycauset::as_row_matrix(v)).attr("reshape")(static_cast<py::ssize_t>(v.size()));
+        })
         // NumPy's transpose of a 1-d array is the array itself (a view of it); v.H is v.conj().
         // A row is v.reshape(1, -1) or v[None, :], an outer product pc.outer(v, w).
         .def_property_readonly("T", &vector_view)

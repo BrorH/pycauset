@@ -700,7 +700,7 @@ def _load_causet(obj: Any, metadata: dict, path: Path) -> Any:
         # the limit in NumPy work (catalog 658).
         from . import export_guard
 
-        coords = export_guard.export_to_numpy(points, allow_huge=True)
+        coords = export_guard.own_values(points)
         P = _native._EmbeddedPoints(spacetime._native_spacetime(), coords)
         seed = int(metadata["seed"]) if metadata.get("seed_kept", False) else None
         if seed is not None:

@@ -1,3 +1,4 @@
+#include "pycauset/core/InMemory.hpp"  // bytes_in_ram
 #include "pycauset/core/Stored.hpp"
 #include "pycauset/core/StoredRows.hpp"  // dense_rows
 #include "pycauset/math/BlockOps.hpp"
@@ -174,9 +175,14 @@ void export_copy(void* dst, const void* src, size_t bytes, uint64_t elements) {
 }
 
 // The values of an export that are not plain dense storage yet, written out into storage of the call's own, which the array
-// then owns. In memory whatever the plan would say: the guard let the array through (numpy_export_guard.hpp), and one over a
+// then owns (a bool one's bits are unpacked from it). In memory whatever the plan would say: the guard let the array through (numpy_export_guard.hpp), and one over a
 // file's mapping costs its reader the faults of every page.
 std::unique_ptr<MatrixBase> export_values(const MatrixBase& mat) {
+    // (A small one is in memory as it is made; the plan below cost a fifth of a 4 x 4 export.)
+    if (mat.rows() * mat.cols() < pycauset::core::budget::kSmallBytes / sizeof(std::complex<double>)) {
+        auto made = pycauset::write_out(mat);
+        if (pycauset::core::bytes_in_ram(std::as_const(*made), made->get_data_type())) return made;
+    }
     const MatrixBase* const in[] = {&mat};
     pycauset::EntryCost cost(in);
     cost.result_file = false;
@@ -216,7 +222,7 @@ py::object export_numpy(const MatrixBase& given) {
     }
     const std::vector<py::ssize_t> shape{static_cast<py::ssize_t>(rows), static_cast<py::ssize_t>(cols)};
     if (dt == DataType::BIT) {
-        const auto h = plain ? nullptr : without_gil([](auto& mat) { return pycauset::write_out(mat); }, mat);
+        const auto h = plain ? nullptr : without_gil([](auto& mat) { return export_values(mat); }, mat);
         py::array_t<bool> out(shape);
         without_gil([](auto& src, bool* dst) {
             const uint64_t cols = src.cols(), stride = src.stride_bytes() / 8;
@@ -480,6 +486,7 @@ void bind_matrix_classes(py::module_& m) {
             pycauset_bindings::ensure_numpy_export_allowed(mat, allow_huge);
             return export_numpy(mat);
         }, py::arg("allow_huge") = false)
+        .def("_own_values", [](const MatrixBase& mat) { return export_numpy(mat); })  // (export_guard.own_values: unguarded)
         .def("trace", [](const MatrixBase& mat) {
             return pycauset_bindings::reduction_to_py(without_gil([](auto& mat) { return pycauset::trace(mat); }, mat));
         })

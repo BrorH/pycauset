@@ -67,31 +67,35 @@ def _check_size(est: int, allow_huge: bool) -> None:
 export_count = 0
 
 
+def _numpy_dtype(dtype: Any) -> Any:
+    """The NumPy dtype an export converts to, by the constructors' parser, then the export map
+    (to_numpy(dtype="int") was int64 while zeros(dtype="int") is int32). None: none asked."""
+    if dtype is None:
+        return None
+    name = _dtypes.normalize_dtype(dtype, np_module=np)
+    try:
+        # A NumPy dtype PyCauset does not store (object, longdouble, strings, datetimes,
+        # structured): NumPy's astype of the export decides (not an "unsupported dtype" error).
+        return np.dtype(dtype if name is None else name)
+    except TypeError:
+        raise TypeError(f"unsupported dtype: {dtype!r}") from None
+
+
+def _counted(arr: Any, target: Any) -> Any:
+    global export_count
+    export_count += 1
+    return arr if target is None else arr.astype(target, copy=False)
+
+
 def export_to_numpy(obj: Any, *, allow_huge: bool, dtype: Any = None, copy: bool = True) -> Any:
     """One copy into a new NumPy array, natively (every class, dtype and view: the engine's
     exporter, bind_matrix.cpp export_numpy). `dtype` converts afterwards. No fallback: an
     engine error is the answer."""
-    global export_count
-    export_count += 1
-
     if copy is False:
         # As np.asarray(..., copy=False): every export is a new array (it
         # returned a writable copy silently, or NumPy's error with dtype=).
         raise ValueError("a PyCauset object cannot be exported without a copy; use copy=True")
-    target = None
-    if dtype is not None:
-        # The constructors' parser, then the export map: to_numpy(dtype="int") was int64 while
-        # zeros(dtype="int") is int32.
-        name = _dtypes.normalize_dtype(dtype, np_module=np)
-        if name is not None:
-            target = np.dtype(name)
-        else:
-            # A NumPy dtype PyCauset does not store (object, longdouble, strings, datetimes,
-            # structured): NumPy's astype of the export decides (not an "unsupported dtype" error).
-            try:
-                target = np.dtype(dtype)
-            except TypeError:
-                raise TypeError(f"unsupported dtype: {dtype!r}") from None
+    target = _numpy_dtype(dtype)
     if target is not None:
         # The converted array exists next to the exported one: both count (only the export did).
         shape = _safe_shape(obj)
@@ -100,11 +104,15 @@ def export_to_numpy(obj: Any, *, allow_huge: bool, dtype: Any = None, copy: bool
             _check_size((estimate_materialized_bytes(obj) or 0) + converted, allow_huge)
 
     fast_export = getattr(obj, "_to_numpy_fast", None)
-    if callable(fast_export):
-        arr = fast_export(allow_huge=allow_huge)  # the engine applies the guard (numpy_export_guard.hpp)
-    else:
-        ensure_export_allowed(obj, allow_huge=allow_huge)
-        arr = np.asarray(obj)
-    if target is not None:
-        return arr.astype(target, copy=False)
-    return arr
+    if callable(fast_export):  # the engine applies the guard (numpy_export_guard.hpp)
+        return _counted(fast_export(allow_huge=allow_huge), target)
+    ensure_export_allowed(obj, allow_huge=allow_huge)
+    return _counted(np.asarray(obj), target)
+
+
+def own_values(obj: Any, dtype: Any = None) -> Any:
+    """A matrix's or vector's values for PyCauset's own work, by the same exporter: a panel on its way
+    to a file, one line, the points of a causal set being loaded. Not an array the user asked for, so
+    neither the ceiling nor the free memory is checked: a .npy of a matrix larger than the memory is
+    written a panel at a time however little is free."""
+    return _counted(obj._own_values(), _numpy_dtype(dtype))

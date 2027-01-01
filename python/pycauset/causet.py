@@ -713,9 +713,9 @@ class CausalSet:
         the order's relation: the points of a set whose bits are not built answer without them."""
         if _native._is_order_matrix(self._matrix):
             return _native._order_line(self._matrix, i, column)
-        import pycauset as _pc  # a matrix given in another form (validated, not time-labelled)
+        from ._internal.export_guard import own_values  # a matrix given in another form (validated, not time-labelled)
 
-        return _pc.to_numpy(self._matrix[:, i] if column else self._matrix[i, :], allow_huge=True)
+        return own_values(self._matrix[:, i] if column else self._matrix[i, :])
 
     def past(self, x):
         """Indices ``i`` with ``i \u227a x`` (column x of the causal matrix, O(n))."""

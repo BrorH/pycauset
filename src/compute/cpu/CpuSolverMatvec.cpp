@@ -357,13 +357,16 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
         // blocks, so the sums, are the same.
         const std::optional<io::Walk> walk = file ? io::walk_of(m, *file) : std::nullopt;
         // (In pieces too where y is a file: a piece's values of y, as its rows, are a panel at most.)
-        const ooc::GemvPieces g = ooc::gemv_pieces(starts, std::max<uint64_t>(row_bytes, sizeof(W)),
-                                                   walk ? ooc::gemv_piece_cap(true, file->bytes) : y.buffered() ? ooc::kPanelBytes : UINT64_MAX);
-        if (walk) {
-            io::StoredRows(*file, {g.rows}, io::Passes::again, {}, walk->explicit_route())
-                .for_each([&](const io::RowPiece& q) { blocks(g.first[q.index], g.first[q.index + 1], &q); });
+        if (walk || y.buffered()) {
+            const ooc::GemvPieces g = ooc::gemv_pieces(starts, std::max<uint64_t>(row_bytes, sizeof(W)),
+                                                       walk ? ooc::gemv_piece_cap(true, file->bytes) : ooc::kPanelBytes);
+            if (walk)
+                io::StoredRows(*file, {g.rows}, io::Passes::again, {}, walk->explicit_route())
+                    .for_each([&](const io::RowPiece& q) { blocks(g.first[q.index], g.first[q.index + 1], &q); });
+            else
+                for (size_t p = 0; p + 1 < g.rows.size(); ++p) blocks(g.first[p], g.first[p + 1], nullptr);
         } else {
-            for (size_t p = 0; p + 1 < g.rows.size(); ++p) blocks(g.first[p], g.first[p + 1], nullptr);
+            blocks(0, starts.size() - 1, nullptr);
         }
         y.finish();
         if (!finite) return false;

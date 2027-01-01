@@ -393,7 +393,7 @@ def _write_npy(obj: Any, f: Any, dtype: Any, staging: Any, path: Path, what: str
     # Panels go along the stored rows: a transposed matrix's are its columns (Fortran order).
     src = obj.T if transposed else obj
     n, width = (int(obj.size), 1) if is_vector else tuple(src.shape)
-    item = to_numpy(src[0:min(n, 1)], allow_huge=True, dtype=dtype).dtype
+    item = _export_guard.own_values(src[0:min(n, 1)], dtype).dtype
     header = {"descr": _np.lib.format.dtype_to_descr(item), "fortran_order": transposed and not is_vector,
               "shape": tuple(obj.shape)}
     handle, nbytes = _persistence._os_handle(staging.fileno()), n * width * item.itemsize
@@ -418,7 +418,7 @@ def _write_npy(obj: Any, f: Any, dtype: Any, staging: Any, path: Path, what: str
             raise OSError(e.errno, e.strerror, str(path)) from None
     step = _panel_rows(width * item.itemsize)
     for i in range(0, n, step):
-        f.write(memoryview(to_numpy(src[i:min(n, i + step)], allow_huge=True, dtype=dtype)).cast("B"))
+        f.write(memoryview(_export_guard.own_values(src[i:min(n, i + step)], dtype)).cast("B"))
 
 
 def load_npy(path: str | Path, *, mmap_mode: str | None = "c") -> Any:
