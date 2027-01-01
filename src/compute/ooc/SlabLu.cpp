@@ -104,7 +104,6 @@ LuCost slab_lu_cost(uint64_t m, uint64_t n, DataType dt, std::span<const core::O
     const uint64_t w = slab_columns(m, n, elem), slabs = (n + w - 1) / w;
     LuCost c;
     c.label = "lu_factor";
-    c.makes_all = true;
     c.factor = c.returned("factor", {n, m, dt}, core::How::Once);
     c.pivots = c.returned("interchanges", core::Shape::vector<int32_t>(std::min(m, n)), core::How::Once);
     for (const core::Operand& o : ops) c.add_operand(o.storage, o.bytes);
@@ -163,7 +162,6 @@ CholeskyCost slab_cholesky_cost(uint64_t n, DataType dt) {
     const uint64_t w = slab_columns(n, n, elem), slabs = (n + w - 1) / w;
     CholeskyCost c;
     c.label = "cholesky";
-    c.makes_all = true;
     c.lt = c.returned("result", {n, n, dt, Structure::TRIANGULAR, true}, core::How::Placed);  // (its rows' padding is not written)
     // (A slab buffer on both routes: L^T is packed, so no slab is its storage; past the memory a
     // group of slabs. With L^T in memory the earlier chunks are its own rows: not the stored-rows
@@ -205,7 +203,6 @@ SolveCost slab_solve_cost(uint64_t n, uint64_t nrhs, DataType dt, uint64_t temps
     const uint64_t blocks = (nrhs + cb - 1) / std::max<uint64_t>(cb, 1);
     SolveCost c;
     c.label = inverse ? "inv" : "solve";
-    c.makes_all = true;
     c.x = c.returned("result", {n, nrhs, dt}, core::How::Once);
     c.add_operand(f.storage, f.bytes);
     // A block of X's columns (column-major) and two chunks of the factor (the one in use, the next).
@@ -864,17 +861,13 @@ void unpack_rows(const T* s, uint64_t m, uint64_t j0, uint64_t c1, io::Rows<T>& 
 
 UnpackCost slab_unpack_cost(uint64_t m, uint64_t n, DataType dt) {
     const uint64_t k = std::min(m, n), elem = static_cast<uint64_t>(rules::element_bits(dt)) / 8;
-    UnpackCost c;
-    c.label = "lu";
-    c.makes_all = true;
+    // (Two chunks of a file F's columns, slab_lu_unpack's: the factor's own buffers are given back by now.)
+    const uint64_t work = std::min(2 * chunk_columns(slab_columns(m, n, elem)), n) * m * elem;
+    UnpackCost c{core::one_route("lu", "slab_unpack", work, 1.0, "unpacking the factor holds two chunks of its columns in memory"), {}};
     c.l = m == k ? c.returned("L", {k, k, dt, Structure::TRIANGULAR, true}, core::How::Once) : c.returned("L", {m, k, dt}, core::How::Once);
     c.u = n == k ? c.returned("U", {k, k, dt, Structure::TRIANGULAR, true}, core::How::Once) : c.returned("U", {k, n, dt}, core::How::Once);
     c.p = c.returned("p", core::Shape::vector<int64_t>(m), core::How::Once);
     c.add_operand(nullptr, m * n * elem);
-    // (Two chunks of a file F's columns, slab_lu_unpack's: the factor's own buffers are given back by now.)
-    const uint64_t work = std::min(2 * chunk_columns(slab_columns(m, n, elem)), n) * m * elem;
-    c.routes[0] = core::Route{"slab_unpack", work, work, 0, 1.0};
-    c.why = "unpacking the factor holds two chunks of its columns in memory";
     return c;
 }
 

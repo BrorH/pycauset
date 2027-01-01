@@ -175,16 +175,13 @@ protected:
     // Default constructor for subclasses that initialize later
     PersistentObject();
 
-    void initialize_storage(uint64_t size_in_bytes,
-                           const std::string& backing_file,
-                           const std::string& fallback_prefix,
-                           uint64_t min_size_bytes,
-                           pycauset::Structure structure,
-                           pycauset::DataType data_type,
-                           uint64_t rows,
-                           uint64_t cols,
-                           size_t offset = 0,
-                           bool create_new = true);
+    // New storage of `bytes` (at least `min_bytes`), zeros, where the call's plan puts it: RAM, or a temporary file
+    // named after `prefix`.
+    void new_storage(pycauset::key::New, uint64_t bytes, const std::string& prefix, uint64_t min_bytes,
+                     pycauset::Structure structure, pycauset::DataType data_type, uint64_t rows, uint64_t cols);
+    // The storage of `bytes` in `file` at `offset`. Of no bytes (an identity, a block matrix): nothing is opened.
+    void open_storage(uint64_t bytes, const std::string& file, uint64_t min_bytes, pycauset::Structure structure,
+                      pycauset::DataType data_type, uint64_t rows, uint64_t cols, size_t offset = 0);
 
     void gate(std::span<const WriteRun> runs, bool whole);  // ensure_unique and its whole form
     void block_write(uint64_t count, uint64_t bits, void (*f)(void*), void* g);
@@ -193,8 +190,8 @@ protected:
     void written(bool whole);
 
     
-    static std::string resolve_backing_file(const std::string& requested,
-                                          const std::string& fallback_prefix);
+    // What it stores, seen plain.
+    void describe(pycauset::Structure structure, pycauset::DataType data_type, uint64_t rows, uint64_t cols);
 
     std::shared_ptr<MemoryMapper> mapper_;
     bool closed_ = false;

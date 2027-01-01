@@ -15,23 +15,9 @@
 
 namespace pycauset {
 
-// --- Matrix Creation ---
-
-std::unique_ptr<MatrixBase> ObjectFactory::create_matrix(
-    uint64_t rows,
-    uint64_t cols,
-    DataType dtype,
-    Structure mtype,
-    const std::string& backing_file,
-    const MatrixOptions& opts
-) {
-    // Which (structure, dtype) pairs exist is decided by the catalogue (DTypeDispatch.hpp).
-    return make_matrix(mtype, dtype, rows, cols, backing_file, opts);
-}
-
 std::unique_ptr<MatrixBase> identity_matrix(uint64_t rows, uint64_t cols, DataType dtype,
                                             std::complex<double> factor, bool conjugated) {
-    auto id = make_matrix(Structure::IDENTITY, dtype, rows, cols, "", {});
+    auto id = ObjectFactory::make({rows, cols, dtype, Structure::IDENTITY}, core::How::Placed);
     if (factor != 1.0) id->set_scalar(factor);
     if (conjugated) id->set_conjugated(true);
     return id;
@@ -59,36 +45,29 @@ uint64_t ObjectFactory::storage_bytes(const core::Shape& s) {
     }));
 }
 
-std::unique_ptr<MatrixBase> ObjectFactory::make(const core::Shape& s, core::How how) {
-    const auto made = [&] { return create_matrix(s.rows, s.cols, s.dtype, s.structure, "", MatrixOptions{s.has_diagonal}); };
+namespace {
+// made() under `how`: not cleared for storage written whole.
+template <typename F>
+auto made_as(core::How how, const F& made) {
     if (how != core::How::Once) return made();
     const UninitializedStorage written;
     return made();
 }
+}  // namespace
 
-std::unique_ptr<VectorBase> ObjectFactory::make_vector(const core::Shape& s, core::How how) {
-    if (how != core::How::Once) return create_vector(s.rows, s.dtype, s.structure);
-    const UninitializedStorage written;
-    return create_vector(s.rows, s.dtype, s.structure);
+std::unique_ptr<MatrixBase> ObjectFactory::make(const core::Shape& s, core::How how) {
+    // Which (structure, dtype) pairs exist is decided by the catalogue (DTypeDispatch.hpp).
+    detail::BuildArgs a;
+    a.rows = s.rows, a.cols = s.cols, a.opts.has_diagonal = s.has_diagonal;
+    return made_as(how, [&] { return detail::build_matrix<detail::Build::Create>(s.structure, s.dtype, a, key::New()); });
 }
 
-// --- Vector Creation ---
-
-std::unique_ptr<VectorBase> ObjectFactory::create_vector(
-    uint64_t n, 
-    DataType dtype, 
-    Structure mtype, 
-    const std::string& backing_file
-) {
-    if (mtype == Structure::VECTOR) {
-        // The catalogue's dtype -> class map (DenseVectorOf), as for matrices.
-        return visit_dtype(dtype, [&](auto tag) -> std::unique_ptr<VectorBase> {
-            using V = typename DenseVectorOf<typename decltype(tag)::type>::type;
-            return std::make_unique<V>(n, backing_file);
+std::unique_ptr<VectorBase> ObjectFactory::make_vector(const core::Shape& s, core::How how) {
+    return made_as(how, [&] {
+        return visit_dtype(s.dtype, [&](auto tag) -> std::unique_ptr<VectorBase> {
+            return std::make_unique<typename DenseVectorOf<typename decltype(tag)::type>::type>(key::New(), s.rows);
         });
-    }
-
-    throw std::runtime_error("Unknown Vector Type");
+    });
 }
 
 std::unique_ptr<MatrixBase> ObjectFactory::clone_matrix(

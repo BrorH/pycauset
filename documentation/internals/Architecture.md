@@ -217,7 +217,7 @@ flowchart LR
 | **Dtype: promotion** | every result dtype and the dtype a loop computes in | `core/PromotionResolver.hpp/.cpp` | `promotion::common` (any number of operands), `resolve`, `scalar_dtype`, `resolve_number`, `resolve_scalar`, `resolve_power`, `resolve_float`, `resolve_accumulate`, `resolve_compare`, `resolve_linalg`, `resolve_real`, `resolve_complex`, `resolve_int_loop`, `resolve_binary_fn`, `compute_dtype_for` (Python: `_native._resolve_dtype(rule, dtype)`) | [[internals/DType System|DType System]], `TIERS.md` |
 | **Dtype: rulebook** | per-type answers inside kernels (kind, wide type, wrapping, complex order, isnan) | `math/DtypeRules.hpp` | `rules::Rules<T>`, `float_dtype`, `float_part_bits`, `compute_dtype` | [[internals/DType System|DType System]], `documentation/dev/Dtype Exceptions.md` |
 | **Dtype: value bounds** | an integer result widened by its operands' exact range: kept extremes, or measured on the operation's own read (`measured`, `ReadProbe`); a full reduction pass first where neither is there | `math/ValueBounds.hpp/.cpp`, `math/Reductions.hpp` | `int_range`, `bounded_int_dtype`, `pending_int_bound`, `widen`, `measured` | [[internals/DType System|DType System]] §5.1 |
-| **Dtype: dispatch** | a runtime (structure, dtype) to the concrete class; which of the 83 pairs exist | `core/DTypeDispatch.hpp`, `core/ClassQuestions.hpp`, `core/Types.hpp` | `visit_dtype`, `visit_matrix`, `make_matrix`, `open_matrix`, `cls::as`, `cls::expect` | [[project/protocols/Adding Types|Adding Types]], [[internals/engine-map/Objects, lazy and derived values|Objects, lazy and derived values]] |
+| **Dtype: dispatch** | a runtime (structure, dtype) to the concrete class; which of the 83 pairs exist | `core/DTypeDispatch.hpp`, `core/ClassQuestions.hpp`, `core/Types.hpp` | `visit_dtype`, `visit_matrix`, `open_matrix`, `cls::as`, `cls::expect` | [[project/protocols/Adding Types|Adding Types]], [[internals/engine-map/Objects, lazy and derived values|Objects, lazy and derived values]] |
 | **Bits as words** | bool storage packed, unpacked, counted and combined 64 bits at a time (whether a result is bits at all is its dtype) | `core/BitWords.hpp` (the masks, the word count, one bit, bits to bytes or two values and back, up to three runs of bits into the results they pick), `math/RawRows.hpp`, `compute/cpu/Popcount.hpp/.cpp` | `low_bits`, `words_of`, `bit_at`, `set_bit`, `put_bit`, `last_word_mask`, `unpack_bits`, `pack_bytes`, `select_words`, `pick4`, `pick4_words`, `pick_bits`, `values::bit_words`, `lower_bits`, `row_window`, `popcount_and`, `popcount_words` | [[internals/engine-map/Element-wise, reductions and shapes|Element-wise, reductions and shapes]] |
 | **Operator: structure algebra** | the class of f(a), f(a, b), f(a, b, c), a @ b from the operation's declared algebra; O(1) zero results | `core/StructureResolver.hpp/.cpp`, `src/math/Pattern.hpp` | `resolve_result_structure`, `resolve_product_structure`, `pattern::unary_result`, `zero_result`, `class_under` | section 5.1, [[internals/engine-map/Element-wise, reductions and shapes|Element-wise, reductions and shapes]], `OPERATOR_LAYER.md` (why) |
 | **Operator: families** | one loop per kind of operation; the operator is a functor | `src/math/MapFamily.hpp`, `ZipFamily.hpp` + `ZipEntry.hpp`, `ReduceFamily.hpp` + `ReduceAccumulators.hpp`, `StreamFamily.hpp` | `map::unary`, `map::made`, `map::two_valued`, `zip::result_class`, `zip::run`, `zip::binary`, `zip::nary`, `reduce::run`, `each_row`, `each_column`, `stream::run`, `stream::elements` | [[project/protocols/Adding Operations|Adding Operations]], the same chapter, `STREAM_FAMILY.md` |
@@ -470,7 +470,7 @@ flowchart TB
     plan --> writes["Plan::writes: Mapped or Explicit (in the mapper's constructor)"]
     plan --> of["Plan::of: Resident or Streamed"]
     plan --> step["Plan::step: a band's claim"]
-    place --> po["PersistentObject::initialize_storage"]
+    place --> po["PersistentObject::new_storage"]
     po --> mm["MemoryMapper: pool block or mapped file, copy on write, pending, sections"]
     writes --> mm
     stored["io::Stored: the one writer per storage per call"] --> rw["RangeWriter: 4 writer threads, stripes"]
@@ -750,7 +750,7 @@ Under `A += x` or `out=` (`_internal/api/inplace.py`, matrices only) the call ha
 class, dtype and shape are the result's, and otherwise the destination takes the result's storage.
 A product's dense kernel result is one too (its operand copies never are: `Destination::Aside`),
 and so is a pending result's payload section when `save` computes it into its file. That section
-(and `save_npy`'s) is a fresh destination: `PersistentObject::initialize_storage`, where every new
+(and `save_npy`'s) is a fresh destination: `PersistentObject::new_storage`, where every new
 storage is made, gives it to the first new storage of its class, dtype, shape and size made outside
 an `Aside`, so the routine does not have to ask (`dev/design/ONE_PASS.md`). A lazy result
 computed inside another call is never that call's, nor is an operand's preparation. A packed bool
@@ -839,7 +839,7 @@ chapter); the chapters name each file again where it plugs in.
 | `MatrixTraits.hpp` | compile-time traits of element types, and a class's element type (`element_t`) |
 | `PromotionResolver.hpp` / `PromotionResolver.cpp` | the promotion table: result and compute dtypes |
 | `StructureResolver.hpp` / `StructureResolver.cpp` | the class of an element-wise or product result from the algebra |
-| `DTypeDispatch.hpp` | runtime (structure, dtype) to the concrete class; `visit_dtype`, `visit_matrix`, `make_matrix`, `open_matrix` |
+| `DTypeDispatch.hpp` | runtime (structure, dtype) to the concrete class; `visit_dtype`, `visit_matrix`, `open_matrix` |
 | `ClassQuestions.hpp` | "which class is this operand?", tag-checked, no RTTI |
 | `ScalarArg.hpp`, `ScalarUtils.hpp` | a scalar operand and its value as complex128 |
 | `Float16.hpp`, `Int128.hpp` | float16 conversions; 128-bit integers (never `__int128`) |
@@ -1300,12 +1300,11 @@ date.
 - `src/math/ReduceFamily.hpp`
 - `src/order/StoredBits.cpp`
 
-**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 30 files outside its own.
+**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 29 files outside its own.
 
 - `include/pycauset/core/PersistentObject.hpp`
 - `include/pycauset/math/ViewRead.hpp`
 - `include/pycauset/order/Families.hpp`
-- `src/bindings/bind_diagnostics.cpp`
 - `src/bindings/bind_persistence.cpp`
 - `src/causet/Sprinkler.cpp`
 - `src/compute/cpu/CpuIterative.cpp`
@@ -1350,10 +1349,9 @@ date.
 - `src/math/StructureChecks.cpp`
 - `src/order/families/Products.cpp`
 
-**`plan.questions`**: the plan's static questions asked below the entry (Plan::of, keep, place, derived_fits); 11 files outside its own.
+**`plan.questions`**: the plan's static questions asked below the entry (Plan::of, keep, place, derived_fits); 10 files outside its own.
 
 - `src/bindings/bind_diagnostics.cpp`
-- `src/bindings/bind_persistence.cpp`
 - `src/compute/cpu/CpuIterative.cpp`
 - `src/core/IOAccelerator.cpp`
 - `src/core/MemoryMapper.cpp`
@@ -1402,13 +1400,11 @@ date.
 - `src/compute/ooc/TiledGemm.cpp`
 - `src/compute/ooc/TiledGemm.hpp`
 
-**`write.destination`**: out= and in-place results (core/Destination); 10 files outside its own.
+**`write.destination`**: out= and in-place results (core/Destination); 8 files outside its own.
 
 - `src/bindings/bind_matrix.cpp`
 - `src/bindings/bind_persistence.cpp`
 - `src/core/MemoryMapper.cpp`
-- `src/core/MemoryPlan.cpp`
-- `src/core/PersistentObject.cpp`
 - `src/math/BinaryFunctions.cpp`
 - `src/math/Conversions.cpp`
 - `src/math/LinearAlgebra.cpp`
@@ -1769,9 +1765,8 @@ its line (and the matching cell of its chapter's adoption table).
 
 - **The families read no size back from their plan**: it claims what the walk holds of a file as far as
   the room goes, and the bands are separate `Plan::step` claims.
-- **Only the loop families' and the products' storages are made by the plan** (`Plan::make`). The gathers,
-  the factorizations and matrix functions make their own, matched to the plan by its bytes
-  (MEMORY_PLAN.md §3.6 lists what waits).
+- **Every new storage is made by a plan** (`Plan::make`, `key::New`; MEMORY_PLAN.md §3.6), but one: the private copy of a
+  shared storage before a write (`PersistentObject::copy_storage_now`).
 - **One plan is handed no operand** by its entry: the order layer's row pass (its
   buffers only). Its operand is left to a `Plan::of` record on the first ask.
 - **Nested plans starve the slab LU.** `slab_factor` reads `plan.claimed()`, 0 in a nested plan

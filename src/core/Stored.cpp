@@ -122,8 +122,22 @@ access::Bands Stored::held_rows(uint64_t row_bytes, uint64_t min_rows, uint64_t 
     return b;
 }
 
+// The bytes of a storage in RAM of at most one chunk (whole_chunk's least), written in place by one thread: a line sum's
+// few values, a scalar as 1 x 1. Null for any other, which goes through the sink.
+static char* one_chunk(PersistentObject& o) {
+    MemoryMapper& m = *o.require_mapper();
+    return m.is_heap() && m.get_data_size() <= (size_t{1} << 16) ? static_cast<char*>(m.get_data(PYCAUSET_RAW)) : nullptr;
+}
+
 void fill_whole(MatrixBase& m, const void* value, size_t width, void (*put)(char*, uint64_t, const void*)) {
+    if (char* const p = one_chunk(m)) return put(p, stored_rows_of(m).bytes, value);
     write_whole(m, width, [&](char* p, uint64_t, uint64_t len) { put(p, len, value); });
+}
+
+void fill_values(VectorBase& v, const void* f, void (*put)(const void*, char*, uint64_t, uint64_t)) {
+    v.ensure_unique_whole();
+    if (char* const p = one_chunk(v)) return put(f, p, 0, v.size());
+    write_rows<char>(v, 1, [&](uint64_t i0, uint64_t i1, char* p) { put(f, p, i0, i1); });
 }
 
 }  // namespace pycauset::io

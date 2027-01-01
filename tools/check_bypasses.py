@@ -302,9 +302,9 @@ RULES = (
         "own_storage",
         "a result is made by its family (or pending_result), under the call's plan and with the class "
         "StructureResolver gives, not by this routine",
-        rx(rf"\bObjectFactory::create_\w+|\bmake_(?:unique|shared)<\s*(?:const\s+)?{_CLASS}"),
+        rx(rf"\bmake_(?:unique|shared)<\s*(?:const\s+)?{_CLASS}"),
         ("core/ObjectFactory", *FAMILIES),
-        ("auto r = ObjectFactory::create_matrix(n, n, dt, st);", "auto r = std::make_unique<TriangularBitMatrix>(n);"),
+        ("auto r = std::make_unique<TriangularBitMatrix>(n);",),
         ("auto r = map::run(a, f, dt);", "auto p = std::make_shared<ProductRecipe>();"),
     ),
     Rule(

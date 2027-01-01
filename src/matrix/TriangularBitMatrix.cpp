@@ -18,31 +18,19 @@
 
 namespace pycauset {
 
-TriangularMatrix<bool>::TriangularMatrix(uint64_t n, const std::string& backing_file, bool has_diagonal)
+TriangularMatrix<bool>::TriangularMatrix(key::New made, uint64_t n, bool has_diagonal)
     : TriangularMatrixBase(n, pycauset::Structure::TRIANGULAR, pycauset::DataType::BIT) {
     has_diagonal_ = has_diagonal;
-    // Calculate offsets for bits (1 bit per element), aligned to 64 bits
-    uint64_t size_in_bytes = init_layout(1, kRowAlignmentBits);
-    initialize_storage(size_in_bytes, backing_file, "causal_matrix", 8, 
-                      pycauset::Structure::TRIANGULAR, pycauset::DataType::BIT,
-                      n, n);
+    new_storage(made, init_layout(1, kRowAlignmentBits), "causal_matrix", 8, pycauset::Structure::TRIANGULAR,
+                pycauset::DataType::BIT, n, n);
 }
 
-TriangularMatrix<bool>::TriangularMatrix(uint64_t n, 
-                                         const std::string& backing_file,
-                                         size_t offset,
-                                         uint64_t seed,
-                                         std::complex<double> scalar,
-                                         bool is_transposed,
-                                         bool has_diagonal)
+TriangularMatrix<bool>::TriangularMatrix(uint64_t n, const std::string& file, size_t offset, uint64_t seed,
+                                         std::complex<double> scalar, bool is_transposed, bool has_diagonal)
     : TriangularMatrixBase(n, pycauset::Structure::TRIANGULAR, pycauset::DataType::BIT) {
     has_diagonal_ = has_diagonal;
-    
-    uint64_t size_in_bytes = init_layout(1, kRowAlignmentBits);
-    initialize_storage(size_in_bytes, backing_file, "", 8, 
-                      pycauset::Structure::TRIANGULAR, pycauset::DataType::BIT,
-                      n, n, offset, false);
-    
+    open_storage(init_layout(1, kRowAlignmentBits), file, 8, pycauset::Structure::TRIANGULAR, pycauset::DataType::BIT, n, n,
+                 offset);
     set_seed(seed);
     set_scalar(scalar);
     set_transposed(is_transposed);

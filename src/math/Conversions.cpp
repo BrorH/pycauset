@@ -33,6 +33,7 @@
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/math/ViewRead.hpp"
+#include "pycauset/matrix/BitClosureMatrix.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/matrix/DiagonalMatrix.hpp"
@@ -274,7 +275,7 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
     const uint64_t n = a.rows(), cols = a.cols();
     has_diagonal = has_diagonal && s == Structure::TRIANGULAR;
     if (s != Structure::DENSE) detail::require_square(s, n, cols);
-    if (s == Structure::IDENTITY || !is_offered(s, dt)) return make_matrix(s, dt, n, cols);  // (raises for a pair not offered)
+    if (s == Structure::IDENTITY || !is_offered(s, dt)) return new_matrix({n, cols, dt, s}, core::How::Placed).out;  // (raises for a pair not offered)
     // The same class, plain (A.copy() of a dense matrix, a triangle or a symmetric matrix): its
     // storage copied. (Element by element, copy() of a 1900 x 2950 window took 80-90 ms in every
     // dtype, NumPy 1-13.) Not a view over bits: another storage behind the same class.
@@ -316,6 +317,11 @@ std::unique_ptr<MatrixBase> written_copy(const TriangularMatrixBase& written, co
     a->set_scalar(view.get_scalar());
     a->set_conjugated(view.is_conjugated());
     return convert_operand(*a, a->get_data_type(), Keep::Structure);
+}
+
+std::unique_ptr<MatrixBase> new_packed(const core::Shape& shape, const MatrixBase& bits) {  // (BitClosureMatrix.hpp)
+    const MatrixBase* const in[] = {&bits};
+    return new_matrix(shape, core::How::Placed, in).out;
 }
 
 std::unique_ptr<MatrixBase> diagonal_row(const MatrixBase& m) {

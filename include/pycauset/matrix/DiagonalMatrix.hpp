@@ -24,36 +24,19 @@ class DiagonalMatrix : public DiagonalMatrixBase {
 public:
     // The bytes of a new storage of this class (ObjectFactory::storage_bytes; the constructors' size).
     static uint64_t storage_bytes(uint64_t n, uint64_t, bool = false) { return n * sizeof(T); }
-    DiagonalMatrix(uint64_t n, const std::string& backing_file = "")
+    // New storage (the plan's to make: key::New).
+    DiagonalMatrix(key::New made, uint64_t n)
         : DiagonalMatrixBase(n, pycauset::Structure::DIAGONAL, MatrixTraits<T>::data_type) {
-        uint64_t size_in_bytes = storage_bytes(n, n);
-        initialize_storage(size_in_bytes, backing_file, 
-                         std::string("diagonal_") + pycauset::dtype_name(MatrixTraits<T>::data_type), 
-                         sizeof(T),
-                         pycauset::Structure::DIAGONAL, 
-                         MatrixTraits<T>::data_type,
-                         n, n);
+        new_storage(made, storage_bytes(n, n), std::string("diagonal_") + pycauset::dtype_name(MatrixTraits<T>::data_type),
+                    sizeof(T), pycauset::Structure::DIAGONAL, MatrixTraits<T>::data_type, n, n);
     }
 
-    // Constructor for loading with explicit metadata
-    DiagonalMatrix(uint64_t n, 
-                const std::string& backing_file,
-                size_t offset,
-                uint64_t seed,
-                std::complex<double> scalar,
-                bool is_transposed)
+    // The storage in a file, with the view saved beside it.
+    DiagonalMatrix(uint64_t n, const std::string& file, size_t offset, uint64_t seed, std::complex<double> scalar,
+                   bool is_transposed)
         : DiagonalMatrixBase(n, pycauset::Structure::DIAGONAL, MatrixTraits<T>::data_type) {
-        
-        uint64_t size_in_bytes = storage_bytes(n, n);
-        initialize_storage(size_in_bytes, backing_file, 
-                         "", 
-                         sizeof(T),
-                         pycauset::Structure::DIAGONAL, 
-                         MatrixTraits<T>::data_type,
-                         n, n,
-                         offset,
-                         false);
-        
+        open_storage(storage_bytes(n, n), file, sizeof(T), pycauset::Structure::DIAGONAL, MatrixTraits<T>::data_type, n, n,
+                     offset);
         set_seed(seed);
         set_scalar(scalar);
         set_transposed(is_transposed);

@@ -25,10 +25,13 @@ constexpr uint64_t kMiB = uint64_t{1} << 20;
 
 // A new storage file the test reads back through a handle of its own: not a temporary's name (a
 // ".pycauset-tmp" file loses its name at open on Windows, and a second open then read nothing:
-// every test here failed at its read there and checked nothing).
+// every test here failed at its read there and checked nothing). Empty: opened as the section a save
+// writes, which extends it and which the sink writes as a new file (new bytes take a key: key::NewBytes).
 std::string test_file(const char* prefix) {
     std::filesystem::path p = pycauset::make_unique_storage_file(prefix);
-    return p.replace_extension(".bin").string();
+    p.replace_extension(".bin");
+    std::ofstream(p, std::ios::binary).close();
+    return p.string();
 }
 
 // Byte `pos` of the result.
@@ -52,7 +55,7 @@ void write_and_check(uint64_t size, const std::vector<Piece>& pieces, uint64_t b
     set_explicit_write_bound(bound);
     const std::string file = test_file("range_writer");
     {
-        MemoryMapper m(file, size, 0, true);
+        MemoryMapper m(file, size, 0, MemoryMapper::Open::Section);
         const uint64_t spilled = explicit_write_spilled_stripes();
         const uint64_t written = explicit_write_bytes();
         explicit_write_held_peak();
@@ -196,7 +199,7 @@ TEST(RangeWriterBound, ASpilledStripeKeepsItsBytesOverResidentPages) {
     const std::string file = test_file("range_writer_resident");
     uint64_t offset = 0;
     {
-        MemoryMapper m(file, size, 0, true);
+        MemoryMapper m(file, size, 0, MemoryMapper::Open::Section);
         offset = m.get_offset();
         const uint64_t s1 = S - offset % S;  // data position of stripe 1
         const volatile char* d = static_cast<const char*>(m.get_data(PYCAUSET_READ));

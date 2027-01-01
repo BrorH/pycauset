@@ -8,6 +8,7 @@
 #include <random>
 #include <vector>
 
+#include "made.hpp"
 #include "pycauset/math/Access.hpp"
 
 using namespace pycauset;
@@ -45,7 +46,8 @@ TEST(AccessLayout, ByteTriangleAndItsTransposeReadTheirZeros) {
     const uint64_t n = 77;
     std::mt19937_64 rng(5);
     for (const bool diag : {true, false}) {
-        TriangularMatrix<double> U(n, "", diag);
+        const auto made_u = made<TriangularMatrix<double>>(core::Shape::of<double>(n, n, Structure::TRIANGULAR, diag));
+        TriangularMatrix<double>& U = *made_u;
         for (uint64_t i = 0; i < n; ++i)
             for (uint64_t j = i + (diag ? 0 : 1); j < n; ++j) U.set(i, j, static_cast<double>(rng() % 19) - 9.0);
         const std::unique_ptr<MatrixBase> t = U.transpose();
@@ -60,7 +62,8 @@ TEST(AccessLayout, ByteTriangleAndItsTransposeReadTheirZeros) {
 
 TEST(AccessLayout, SymmetricMatrixIsFolded) {
     const uint64_t n = 70;
-    SymmetricMatrix<double> S(n, "");
+    const auto made_s = made<SymmetricMatrix<double>>(core::Shape::of<double>(n, n, Structure::SYMMETRIC));
+    SymmetricMatrix<double>& S = *made_s;
     for (uint64_t i = 0; i < n; ++i)
         for (uint64_t j = i; j < n; ++j) S.set(i, j, static_cast<double>((i * 7 + j * 3) % 11) - 5.0);
     const access::Layout L = access::layout_of(S);
@@ -73,7 +76,8 @@ TEST(AccessLayout, BitTriangleRowsAndItsTransposeAreNotMirrored) {
     const uint64_t n = 131;
     std::mt19937_64 rng(9);
     for (const bool diag : {true, false}) {
-        TriangularMatrix<bool> C(n, "", diag);
+        const auto made_c = made<TriangularMatrix<bool>>(core::Shape::of<bool>(n, n, Structure::TRIANGULAR, diag));
+        TriangularMatrix<bool>& C = *made_c;
         for (uint64_t i = 0; i < n; ++i)
             for (uint64_t j = i + (diag ? 0 : 1); j < n; ++j)
                 if (rng() % 3 == 0) C.set(i, j, true);

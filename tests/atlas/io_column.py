@@ -78,7 +78,6 @@ KNOWN: set[str] = {
     # (CI, 2026-12-25: tests/scale and Windows, not in the first collection.)
     # finding 6: the walk's buffers join the plan's floor (ONE_READ_PATH.md, phase C)
     'io check: a walk\'s read buffers found no room: read through the mapping',
-    'unplanned: transitive percolation placed # bytes with no plan',  # (r2's order layer, 2026-12-25)
     'io check: abs read a storage of # MiB # times (declared #)',
     'io check: computing a lazy result made a file of # MiB and wrote it past the shared writer',
     'io check: matrix product made a file of # MiB and wrote it past the shared writer',
@@ -96,13 +95,6 @@ KNOWN: set[str] = {
     'io check: inverse made a file of # MiB and wrote it past the shared writer',
     'io check: linear solve made a file of # MiB and wrote it past the shared writer',
     'io check: element-wise arithmetic read a storage of # MiB # times (declared #)',
-    'unplanned: causal matrix placed # bytes with no plan',
-    'unplanned: compute k placed # bytes with no plan',
-    'unplanned: computing a lazy result placed # bytes with no plan',
-    'unplanned: eigenvalues and vectors placed # bytes with no plan',
-    'unplanned: export to NumPy placed # bytes with no plan',
-    'unplanned: load placed # bytes with no plan',
-    'unplanned: save placed # bytes with no plan',
 }
 
 SNAPSHOT = "documentation/dev/atlas/io.json.gz"

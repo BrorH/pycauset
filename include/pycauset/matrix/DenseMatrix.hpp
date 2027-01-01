@@ -39,50 +39,19 @@ public:
     // The bytes of a new storage of this class (ObjectFactory::storage_bytes; the constructors' size).
     static uint64_t storage_bytes(uint64_t rows, uint64_t cols, bool = false) { return rows * cols * sizeof(T); }
 
-    DenseMatrix(uint64_t n, const std::string& backing_file = "")
-        : DenseMatrix(n, n, backing_file) {}
-
-    DenseMatrix(uint64_t rows, uint64_t cols, const std::string& backing_file = "")
+    // New storage (the plan's to make: key::New).
+    DenseMatrix(key::New made, uint64_t rows, uint64_t cols)
         : DenseMatrixBase(rows, cols, pycauset::Structure::DENSE, MatrixTraits<T>::data_type) {
-        const uint64_t size_in_bytes = storage_bytes(rows, cols);
-        initialize_storage(size_in_bytes,
-                           backing_file,
-                           std::string("dense_") + pycauset::dtype_name(MatrixTraits<T>::data_type),
-                           sizeof(T),
-                           pycauset::Structure::DENSE,
-                           MatrixTraits<T>::data_type,
-                           rows,
-                           cols);
+        new_storage(made, storage_bytes(rows, cols), std::string("dense_") + pycauset::dtype_name(MatrixTraits<T>::data_type),
+                    sizeof(T), pycauset::Structure::DENSE, MatrixTraits<T>::data_type, rows, cols);
     }
 
-    DenseMatrix(uint64_t n,
-                const std::string& backing_file,
-                size_t offset,
-                uint64_t seed,
-                std::complex<double> scalar,
-                bool is_transposed)
-        : DenseMatrix(n, n, backing_file, offset, seed, scalar, is_transposed) {}
-
-    DenseMatrix(uint64_t rows,
-                uint64_t cols,
-                const std::string& backing_file,
-                size_t offset,
-                uint64_t seed,
-                std::complex<double> scalar,
-                bool is_transposed)
+    // The storage in a file, with the view saved beside it.
+    DenseMatrix(uint64_t rows, uint64_t cols, const std::string& file, size_t offset, uint64_t seed,
+                std::complex<double> scalar, bool is_transposed)
         : DenseMatrixBase(rows, cols, pycauset::Structure::DENSE, MatrixTraits<T>::data_type) {
-        const uint64_t size_in_bytes = storage_bytes(rows, cols);
-        initialize_storage(size_in_bytes,
-                           backing_file,
-                           "",
-                           sizeof(T),
-                           pycauset::Structure::DENSE,
-                           MatrixTraits<T>::data_type,
-                           rows,
-                           cols,
-                           offset,
-                           false);
-
+        open_storage(storage_bytes(rows, cols), file, sizeof(T), pycauset::Structure::DENSE, MatrixTraits<T>::data_type,
+                     rows, cols, offset);
         set_seed(seed);
         set_scalar(scalar);
         set_transposed(is_transposed);

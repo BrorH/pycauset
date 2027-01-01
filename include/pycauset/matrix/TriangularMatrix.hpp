@@ -77,39 +77,21 @@ public:
     static uint64_t storage_bytes(uint64_t n, uint64_t, bool has_diagonal) {
         return triangular_bytes(n, has_diagonal, sizeof(T) * 8, kRowAlignmentBits);
     }
-    TriangularMatrix(uint64_t n, const std::string& backing_file = "", bool has_diagonal = false)
+    // New storage (the plan's to make: key::New).
+    TriangularMatrix(key::New made, uint64_t n, bool has_diagonal)
         : TriangularMatrixBase(n, pycauset::Structure::TRIANGULAR, MatrixTraits<T>::data_type) {
         has_diagonal_ = has_diagonal;
-        // Calculate offsets for T (sizeof(T)*8 bits per element), aligned to 64 bits
-        uint64_t size_in_bytes = init_layout(sizeof(T) * 8, kRowAlignmentBits);
-        initialize_storage(size_in_bytes, backing_file, 
-                         std::string("triangular_") + pycauset::dtype_name(MatrixTraits<T>::data_type), 
-                         8,
-                         pycauset::Structure::TRIANGULAR, 
-                         MatrixTraits<T>::data_type,
-                         n, n);
+        new_storage(made, init_layout(sizeof(T) * 8, kRowAlignmentBits), std::string("triangular_") + pycauset::dtype_name(MatrixTraits<T>::data_type),
+                    8, pycauset::Structure::TRIANGULAR, MatrixTraits<T>::data_type, n, n);
     }
 
-    // Constructor for loading with explicit metadata
-    TriangularMatrix(uint64_t n, 
-                     const std::string& backing_file,
-                     size_t offset,
-                     uint64_t seed,
-                     std::complex<double> scalar,
-                     bool is_transposed,
-                     bool has_diagonal = false)
+    // The storage in a file, with the view saved beside it.
+    TriangularMatrix(uint64_t n, const std::string& file, size_t offset, uint64_t seed, std::complex<double> scalar,
+                     bool is_transposed, bool has_diagonal)
         : TriangularMatrixBase(n, pycauset::Structure::TRIANGULAR, MatrixTraits<T>::data_type) {
         has_diagonal_ = has_diagonal;
-        uint64_t size_in_bytes = init_layout(sizeof(T) * 8, kRowAlignmentBits);
-        initialize_storage(size_in_bytes, backing_file, 
-                         "", 
-                         8,
-                         pycauset::Structure::TRIANGULAR, 
-                         MatrixTraits<T>::data_type,
-                         n, n,
-                         offset,
-                         false);
-        
+        open_storage(init_layout(sizeof(T) * 8, kRowAlignmentBits), file, 8, pycauset::Structure::TRIANGULAR,
+                     MatrixTraits<T>::data_type, n, n, offset);
         set_seed(seed);
         set_scalar(scalar);
         set_transposed(is_transposed);

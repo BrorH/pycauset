@@ -1226,7 +1226,6 @@ static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType
     const double ab = double(std::max<uint64_t>(m * k + k * n, 1));
     auto passes = [=](uint64_t strips) { return (double(m * k) + double(k * n) * double(strips)) / ab; };
     cost.label = "matmul";
-    cost.makes_all = true;
     // A BLAS product (m, n > 1, k > 0: ?gemm with beta = 0; a packed one its triangle) writes every element: not
     // cleared first (42 us of a 400 us float32 product at n = 384). Computed in another dtype than the result's: a
     // temporary, cast at the end.

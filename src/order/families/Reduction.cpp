@@ -81,7 +81,7 @@ std::shared_ptr<const Edges> links(const Relation& m) {
     if (auto e = links_without_rows(m)) return e;
     if (auto e = links_by_probe(m)) return e;  // rows on demand from points: never their whole rows
     // The rows in order and the links' rows on demand: the stored bits read about twice.
-    const core::Plan plan = family_plan(m, 0, 2.0);
+    const core::Plan plan = family_plan({&m}, 2.0);
     const uint64_t n = L.rows;
     EdgesBuilder out(n);
     if (n < 2) {

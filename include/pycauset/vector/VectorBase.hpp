@@ -22,22 +22,6 @@ public:
                pycauset::Structure structure,
                pycauset::DataType data_type);
 
-    VectorBase(uint64_t n, 
-               uint64_t size_in_bytes, 
-               const std::string& backing_file, 
-               const std::string& default_prefix, 
-               pycauset::Structure structure, 
-               pycauset::DataType data_type);
-
-    VectorBase(uint64_t n, 
-               uint64_t size_in_bytes, 
-               const std::string& backing_file, 
-               size_t offset,
-               uint64_t seed,
-               std::complex<double> scalar,
-               pycauset::Structure structure, 
-               pycauset::DataType data_type);
-
     virtual ~VectorBase() = default;
 
     std::unique_ptr<PersistentObject> clone() const override;

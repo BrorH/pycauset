@@ -1,6 +1,5 @@
 #include <atomic>
 #include "pycauset/core/PersistentObject.hpp"
-#include "pycauset/core/Destination.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
@@ -123,7 +122,8 @@ pycauset::core::Plan PersistentObject::separate(bool whole, pycauset::EntryCost 
     if (size == 0) return pycauset::entry_plan(cost);
     const auto id = cost.returned("the written matrix's own storage", pycauset::core::Shape::vector<uint8_t>(size),
                                   pycauset::core::How::Once);
-    if (!whole) cost.copied = mapper_.get();
+    const pycauset::core::Operand left{mapper_.get(), size};
+    if (!whole) cost.storages = {&left, 1};
     pycauset::core::Plan plan = pycauset::entry_plan(cost);
     const auto own = plan.make_vector(id)->shared_mapper();
     if (!whole) pycauset::core::copy_into(*own, *mapper_, /*written_next=*/true);
@@ -199,77 +199,43 @@ void PersistentObject::refuse_too_big(pycauset::Structure structure, pycauset::D
             "array is too big; `arr.size * arr.dtype.itemsize` is larger than the maximum possible size.");
 }
 
-void PersistentObject::initialize_storage(uint64_t size_in_bytes,
-                                   const std::string& backing_file,
-                                   const std::string& fallback_prefix,
-                                   uint64_t min_size_bytes,
-                                   pycauset::Structure structure,
-                                   pycauset::DataType data_type,
-                                   uint64_t rows,
-                                   uint64_t cols,
-                                   size_t offset,
-                                   bool create_new) {
-    if (create_new) refuse_too_big(structure, data_type, rows, cols);
-    uint64_t final_size = size_in_bytes;
-    if (final_size < min_size_bytes) {
-        final_size = min_size_bytes;
-    }
-    
-    // A storage the call's plan bounds refuses here, before anything is allocated or written; one
-    // its claim covers is placed in RAM (MemoryPlan.hpp). A named file is charged, not placed.
-    // A new storage that is the call's fresh destination (a save's payload section): the section
-    // itself, so the result is written once, into the file it ends in (core/Destination.hpp).
-    if (create_new && (backing_file.empty() || backing_file == ":memory:")) {
-        if (auto into = pycauset::core::Destination::take_new_storage(structure, data_type, rows, cols, final_size)) {
-            mapper_ = std::move(into);
-            accelerator_.reset();
-            structure_ = structure;
-            data_type_ = data_type;
-            rows_ = rows;
-            cols_ = cols;
-            scalar_ = 1.0;
-            is_transposed_ = false;
-            seed_ = 0;
-            return;
-        }
-    }
-    std::string path;
-    bool use_ram = false;
-    // An opened storage of no bytes (an identity: its values are its shape
-    // and seed) maps nothing of the file. The mapper's "size 0" reads as "to the end of the
-    // file", so a loaded identity held the file's metadata block as its storage: its pickle
-    // and deepcopy were refused ("storage holds 676 bytes, 0 expected"), and on Windows its
-    // mapping kept the file from being replaced by the next save.
-    const bool opens_nothing = !create_new && final_size == 0;
-    if (opens_nothing) {
-        path = ":memory:";  // no bytes: nothing to place, never a file
-    } else if (backing_file.empty() || backing_file == ":memory:") {
-        use_ram = place_in_ram(final_size, create_new);
-        path = use_ram ? std::string(":memory:") : resolve_backing_file("", fallback_prefix);
-    } else {
-        if (create_new) pycauset::core::Plan::place(final_size);
-        path = resolve_backing_file(backing_file, fallback_prefix);
-    }
-
-    // An existing file is a saved snapshot: map it copy-on-write, so writes never reach it; or,
-    // under SectionStorage, a section being written (save's payload: MemoryMapper.hpp).
-    const bool section = !create_new && !opens_nothing && pycauset::SectionStorage::active();
-    mapper_ = opens_nothing ? std::make_shared<MemoryMapper>(path, 0, 0, /*create_new=*/true)
-                            : std::make_shared<MemoryMapper>(path, final_size, offset, create_new,
-                                                             /*private_writes=*/!create_new, section);
-    accelerator_.reset();
-    // Auto-named files and explicit `.tmp` names are deleted with the storage.
-    if (create_new && !use_ram && (backing_file.empty() || backing_file.ends_with(".pycauset-tmp"))) mapper_->set_temporary(true);
+void PersistentObject::new_storage(pycauset::key::New, uint64_t bytes, const std::string& prefix, uint64_t min_bytes,
+                                   pycauset::Structure structure, pycauset::DataType data_type, uint64_t rows, uint64_t cols) {
+    bytes = std::max(bytes, min_bytes);
+    describe(structure, data_type, rows, cols);
+    // A storage past its plan's bound is refused here, before anything is allocated or written.
+    const bool use_ram = place_in_ram(bytes, true);
+    mapper_ = std::make_shared<MemoryMapper>(
+        pycauset::key::NewBytes(), use_ram ? std::string(":memory:") : pycauset::make_unique_storage_file(prefix), bytes);
+    if (!use_ram) mapper_->set_temporary(true);
 
 #ifdef _WIN32
     // Prefetch a new file its plan writes through the mapping (it fits in RAM) to populate page
     // tables before it is written (Linux: MAP_POPULATE in MemoryMapper, the same answer).
-    if (create_new && !use_ram && mapper_->written_mapped()) {
-        get_accelerator()->prefetch(0, final_size);
+    if (!use_ram && mapper_->written_mapped()) {
+        get_accelerator()->prefetch(0, bytes);
     }
 #endif
+}
 
-    // Initialize members
+void PersistentObject::open_storage(uint64_t bytes, const std::string& file, uint64_t min_bytes, pycauset::Structure structure,
+                                    pycauset::DataType data_type, uint64_t rows, uint64_t cols, size_t offset) {
+    bytes = std::max(bytes, min_bytes);
+    describe(structure, data_type, rows, cols);
+    // No bytes (an identity: its values are its shape and seed): nothing of the file is mapped.
+    // The mapper's "size 0" reads as "to the end of the file", so a loaded identity held the file's
+    // metadata block as its storage: its pickle and deepcopy were refused ("storage holds 676 bytes,
+    // 0 expected"), and on Windows its mapping kept the file from being replaced by the next save.
+    // An existing file is a saved snapshot: mapped copy-on-write, so writes never reach it; or, under
+    // SectionStorage, a section being written (save's payload: MemoryMapper.hpp).
+    using Open = MemoryMapper::Open;
+    mapper_ = bytes == 0 ? std::make_shared<MemoryMapper>(pycauset::key::NewBytes(), ":memory:", 0)
+                         : std::make_shared<MemoryMapper>(file, bytes, offset,
+                                                          pycauset::SectionStorage::active() ? Open::Section : Open::Private);
+}
+
+void PersistentObject::describe(pycauset::Structure structure, pycauset::DataType data_type, uint64_t rows, uint64_t cols) {
+    accelerator_.reset();
     structure_ = structure;
     data_type_ = data_type;
     rows_ = rows;
@@ -278,7 +244,6 @@ void PersistentObject::initialize_storage(uint64_t size_in_bytes,
     is_transposed_ = false;
     seed_ = 0;
 }
-
 
 void PersistentObject::set_scalar(std::complex<double> s) {
     scalar_ = s;
@@ -325,14 +290,6 @@ const MemoryMapper* PersistentObject::require_mapper() const {
         throw std::invalid_argument("operation on a closed matrix or vector (close() released its storage)");
     }
     return mapper_.get();
-}
-
-std::string PersistentObject::resolve_backing_file(const std::string& requested,
-                                           const std::string& fallback_prefix) {
-    if (!requested.empty()) {
-        return requested;
-    }
-    return pycauset::make_unique_storage_file(fallback_prefix);
 }
 
 pycauset::core::IOAccelerator* PersistentObject::get_accelerator() const {
