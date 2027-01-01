@@ -79,10 +79,10 @@ struct WriteRun {
     uint64_t disk_bytes(uint64_t places) const {
         constexpr uint64_t kPage = 4096;
         if (places == 0 || bytes == 0 || count == 0) return 0;
-        const uint64_t value = std::max<uint64_t>(bytes / places, 1);
+        const uint64_t value = std::max<uint64_t>(bytes / places, 1);  // (where they follow one another)
         const uint64_t held = count > 1 && stride % kPage != 0 ? bytes + kPage - std::min(value, kPage)
                                                               : (offset + bytes + kPage - 1) / kPage * kPage - offset / kPage * kPage;
-        return std::min(extent(), count * std::min(held, places * std::max(value, kPage)));
+        return std::min(extent(), count * std::min(held, places * kPage));
     }
 };
 

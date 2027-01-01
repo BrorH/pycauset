@@ -617,7 +617,9 @@ class TestAnAssignmentsStorage:
 
     @pytest.mark.parametrize("dtype", ["float64", "int8", "bool"])
     @pytest.mark.parametrize("key", [np.s_[100:400, :], np.s_[:, 5], np.s_[:, 0:10], np.s_[:, 100:1100],
-                                     np.s_[100:200, 100:200], np.s_[::7, 3000:]], ids=str)
+                                     np.s_[100:200, 100:200], np.s_[::7, 3000:], np.s_[::7, ::2000],
+                                     (np.arange(0, 500, 9), np.arange(0, 4000, 72))],
+                             ids=lambda k: str(k)[:30])
     def test_a_windows_plan_and_report_are_the_pages_it_writes(self, key, dtype):
         """One figure (WriteRun::disk_bytes): a narrow window was reported as a page a value (`A[:, :10]` as the whole
         file) and planned as its values (a column as 1/512 of its pages)."""
