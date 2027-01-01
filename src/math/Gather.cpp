@@ -1733,56 +1733,51 @@ IndexResult positions_of(const Mask& mask, IndexForm form) {
 // its storage's columns, and its points go through the pieces): each mask row's set bits read
 // the values straight into the row's slice of the result, no position lists between them (they
 // cost two int64 vectors and a check of every position: B[B > 0] of 2000 x 2000 took 7.2 ms
-// against NumPy's 2.3). Null for bits and a transposed source.
+// against NumPy's 2.3).
 template <typename T>
 std::unique_ptr<VectorBase> masked_dense(const DenseMatrix<T>& a, CountedMask& counted) {
-    if constexpr (rules::Rules<T>::is_bool) {
-        return nullptr;
-    } else {
-        if (a.is_transposed()) return nullptr;
-        MaskBits& src = counted.src;
-        const uint64_t* const off = counted.off;
-        const uint64_t count = counted.count;
-        Made<VectorBase> made = gather_result<VectorBase>(a, count, 1, counted.matrix);
-        auto& out = cls::expect<DenseVector<T>>(*made.out);
-        const int64_t k = keep_view(a, out);
-        if (count == 0) return std::move(made.out);
-        const auto pin = a.shared_mapper();
-        const access::Layout L = access::layout_of(a);  // (the window's rows and columns)
-        const auto at = [&](uint64_t i, uint64_t j) { return *reinterpret_cast<const T*>(L.at(i, j)); };
-        // Each mask row's values into its slice of the result, through the shared writer (past the
-        // memory each stripe one explicit write).
-        io::Stored s(out, /*whole=*/true);
-        auto w = s.rows<T>();
-        fill_rows_by(src, off, [&](uint64_t q0, uint64_t q1, const auto& fill) {
-            if (q1 == q0) return;
-            T* const p = w.flat(q0, q1 - q0);
-            T* const d = p - q0;
-            if (k == 1) fill([&](uint64_t q, uint64_t i, uint64_t j) { d[q] = at(i, j); });
-            else fill([&](uint64_t q, uint64_t i, uint64_t j) { d[q] = scalar::wrap_scale(at(i, j), k); });
-            w.put_flat(p, q0, q1 - q0);
-        });
-        s.finish();
-        return std::move(made.out);
-    }
+    MaskBits& src = counted.src;
+    const uint64_t* const off = counted.off;
+    const uint64_t count = counted.count;
+    Made<VectorBase> made = gather_result<VectorBase>(a, count, 1, counted.matrix);
+    auto& out = cls::expect<DenseVector<T>>(*made.out);
+    const int64_t k = keep_view(a, out);
+    if (count == 0) return std::move(made.out);
+    const auto pin = a.shared_mapper();
+    const access::Layout L = access::layout_of(a);  // (the window's rows and columns)
+    const auto at = [&](uint64_t i, uint64_t j) { return *reinterpret_cast<const T*>(L.at(i, j)); };
+    // Each mask row's values into its slice of the result, through the shared writer (past the
+    // memory each stripe one explicit write).
+    io::Stored s(out, /*whole=*/true);
+    auto w = s.rows<T>();
+    fill_rows_by(src, off, [&](uint64_t q0, uint64_t q1, const auto& fill) {
+        if (q1 == q0) return;
+        T* const p = w.flat(q0, q1 - q0);
+        T* const d = p - q0;
+        if (k == 1) fill([&](uint64_t q, uint64_t i, uint64_t j) { d[q] = at(i, j); });
+        else fill([&](uint64_t q, uint64_t i, uint64_t j) { d[q] = scalar::wrap_scale(at(i, j), k); });
+        w.put_flat(p, q0, q1 - q0);
+    });
+    s.finish();
+    return std::move(made.out);
 }
 
 template <class Mask>
 std::unique_ptr<VectorBase> masked(const MatrixBase& a, const Mask& mask, uint64_t rows, uint64_t cols) {
     std::unique_ptr<VectorBase> out;
-    dense_typed(a, [&](auto tag) {  // (bits: masked_dense's null)
+    dense_typed(a, [&](auto tag) {
         using T = typename decltype(tag)::type;
         if (a.rows() != rows || a.cols() != cols) throw std::invalid_argument("gather_dense_masked: the mask's shape");
         const auto& d = cls::expect<DenseMatrix<T>>(a);
-        // (Transposed, or read by tiles (a file past the memory): the positions and
+        // (Bits, transposed, or read by tiles (a file past the memory): the positions and
         // gather_dense_points, whose points_pieces walks the planner's pieces.)
         using R = std::conditional_t<std::is_same_v<T, float16_t>, wide_t<T>, T>;
-        if (d.is_transposed()) return;
-        if constexpr (!rules::Rules<T>::is_bool)
-            if (reads_by_tiles<R>(a)) return;
-        CountedMask counted(mask);
-        debug_trace::set_last("gather_dense_masked");
-        out = masked_dense<T>(d, counted);
+        if constexpr (!rules::Rules<T>::is_bool) {
+            if (d.is_transposed() || reads_by_tiles<R>(a)) return;
+            CountedMask counted(mask);
+            debug_trace::set_last("gather_dense_masked");
+            out = masked_dense<T>(d, counted);
+        }
     });
     return out;
 }
