@@ -640,5 +640,5 @@ class TestAnAssignmentsStorage:
         reported = max(e["mapped_written"] for e in entries)
         planned = sum(st["write"] for st in plan["storages"]) if plan else None
         print(pages, reported, planned)
-        assert pages <= reported * 1.01 and reported <= 1.3 * pages + 4096
+        assert reported * 0.77 - 4096 <= pages <= reported * 1.01 + 4096  # (the first and the last page may be cut)
         assert planned in (None, reported)
