@@ -146,10 +146,19 @@ void copy_into(MemoryMapper& m, const void* src, size_t bytes, bool written_next
     if (bytes == 0) return;
     RangeWriter w(m, !written_next && bytes == m.get_data_size());
     const char* from = static_cast<const char*>(src);
-    if (!w.explicit_route() && !w.route().tracked) {
-        char* to = w.get(0, bytes);
-        ParallelCopy(to, from, bytes);
-        return w.put(to, 0, bytes);
+    if (!w.explicit_route()) {
+        // Up the file, a segment at a time on the pool's threads: a new Windows file's first write far up fills the file
+        // below it with zeros, which are written, read back and written again (pieces handed out over the whole
+        // file: a 23 GB copy read 37 GB and wrote 40).
+        constexpr uint64_t kSegment = uint64_t{64} << 20;
+        for (uint64_t at = 0; at < bytes; at += kSegment) {
+            if (at != 0) check_interrupt();
+            const uint64_t n = std::min<uint64_t>(kSegment, bytes - at);
+            char* to = w.get(at, n);
+            ParallelCopy(to, from + at, n);
+            w.put(to, at, n);
+        }
+        return;
     }
     // A piece per stripe of the file (none across two: no buffer of its own), on the pool's threads.
     const uint64_t a = w.route().file_offset, k0 = a / RangeWriter::kStripe;

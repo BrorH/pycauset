@@ -425,7 +425,7 @@ template <typename T>
 struct AssignmentValue {
     bool is_scalar = true;
     T scalar{};
-    std::shared_ptr<DenseMatrix<T>> mat;  // a 1-D value is stored 1 x n
+    std::shared_ptr<const DenseMatrix<T>> mat;  // a 1-D value is stored 1 x n
 };
 
 // Two paired index arrays pick this many elements: equal lengths, or one of length 1 repeated.
@@ -461,7 +461,7 @@ struct AssignmentTarget {
 // The value converted to T, its shape checked against the target: an array's before its cast (a
 // refused array gives no cast warning or error, and is not copied), a list's after, as NumPy.
 template <typename T>
-inline AssignmentValue<T> normalize_assignment_value(const py::object& value_in, const AssignmentTarget& target) {
+inline AssignmentValue<T> normalize_assignment_value(const py::object& value_in, const AssignmentTarget& target, const MatrixBase& into) {
     AssignmentValue<T> out;
     py::object value = value_in;
     // Sequences and pycauset objects are array-likes, as in NumPy (they were rejected).
@@ -475,14 +475,18 @@ inline AssignmentValue<T> normalize_assignment_value(const py::object& value_in,
         const auto& src = value.cast<const pycauset::MatrixBase&>();
         target.check(src.rows(), src.cols(), 2);
         if (src.get_data_type() == MatrixTraits<T>::data_type) {
-            auto dense = std::shared_ptr<MatrixBase>(pycauset::convert(src, src.get_data_type()).release());
-            auto typed = std::dynamic_pointer_cast<DenseMatrix<T>>(dense);
-            if (typed && pycauset::is_plain(*typed) && typed->rows() == typed->base_rows() &&
-                typed->cols() == typed->base_cols()) {
+            const auto as_stored = [&](std::shared_ptr<const MatrixBase> m) {
+                auto typed = std::dynamic_pointer_cast<const DenseMatrix<T>>(std::move(m));
+                if (!typed || !pycauset::is_plain(*typed) || typed->rows() != typed->base_rows() || typed->cols() != typed->base_cols())
+                    return false;
                 out.is_scalar = false;
                 out.mat = std::move(typed);
-                return out;
-            }
+                return true;
+            };
+            // Read where it lies (`value_in` holds it; a storage it shares with the target is left by the write gate), but
+            // for the target itself, whose values the write changes.
+            if (&src != &into && as_stored({std::shared_ptr<const MatrixBase>(), &src})) return out;
+            if (as_stored(pycauset::convert(src, src.get_data_type()))) return out;
         }
     }
     if (python_seq || is_matrix_object(value) || is_vector_object(value)) {
@@ -582,7 +586,7 @@ inline py::object dense_getitem(const DenseMatrix<T>& mat, const ParsedIndex& pa
 // each), B[idx] = 1.0 of a 200 x 200 float64 took 82 us (NumPy 3).
 template <typename T>
 inline void dense_assign(DenseMatrix<T>& mat, const pycauset::Targets& to, const AssignmentTarget& shape, const py::object& value) {
-    const AssignmentValue<T> vinfo = normalize_assignment_value<T>(value, shape);
+    const AssignmentValue<T> vinfo = normalize_assignment_value<T>(value, shape, mat);
     (void)shape.width();  // (positions that do not pair: an error for a scalar too, after its own)
     pycauset::ScatterValues values;
     values.matrix = vinfo.is_scalar ? nullptr : vinfo.mat.get();

@@ -1477,7 +1477,7 @@ date.
 - `src/order/families/Products.cpp`
 - `src/order/families/Sweeps.cpp`
 
-**`run.long`**: Ctrl-C and progress inside a routine (core/LongRun); 27 files outside its own.
+**`run.long`**: Ctrl-C and progress inside a routine (core/LongRun); 28 files outside its own.
 
 - `include/pycauset/compute/cpu/WorkEstimate.hpp`
 - `include/pycauset/core/ParallelUtils.hpp`
@@ -1498,6 +1498,7 @@ date.
 - `src/compute/ooc/TiledGemm.cpp`
 - `src/compute/ooc/TiledGemm.hpp`
 - `src/core/ParallelUtils.cpp`
+- `src/core/RangeWriter.cpp`
 - `src/core/ReadRoute.cpp`
 - `src/core/WriteBehind.cpp`
 - `src/math/StreamFamily.hpp`

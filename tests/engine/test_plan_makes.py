@@ -603,6 +603,29 @@ class TestAnAssignmentsStorage:
         np.testing.assert_array_equal(np.asarray(a), want)
         np.testing.assert_array_equal(np.asarray(held), self.X.T)
 
+    @pytest.mark.parametrize("value", ["a scalar", "a matrix", "the target itself", "a block of the target"])
+    def test_a_preview_of_a_write_in_part_shows_its_copy(self, value):
+        """A matrix was copied before it was assigned, and the preview stopped at that copy's plan: it showed no copy
+        of the shared file. Read where it lies, the write's own plan is the first."""
+        with pinned_room(1 << 20):
+            a = pc.matrix(self.X)
+            want, size = self.X.copy(), self.X.nbytes
+            held = a[:, :]
+            key = np.s_[:, :] if value == "the target itself" else np.s_[3:9]
+            x = {"a scalar": -1.0, "a matrix": pc.matrix(self.X[20:26]), "the target itself": a,
+                 "a block of the target": a[4:10]}[value]
+            want[key] = np.asarray(x).copy()
+
+            def write():
+                a[key] = x
+
+            if value in ("a scalar", "a matrix"):
+                plan = nat._plan_preview(write, 1 << 20)
+                assert plan["read"] >= size and plan["write"] >= size, plan["text"]
+            write()
+            np.testing.assert_array_equal(np.asarray(a), want)
+            np.testing.assert_array_equal(np.asarray(held), self.X)
+
     def test_a_window_written_into_a_file_reports_its_bytes(self, tmp_path):
         with pinned_room(1 << 20):
             a = pc.matrix(self.X)
