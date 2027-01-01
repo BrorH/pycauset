@@ -368,14 +368,14 @@ progress ticks), **Lazy** (deferred or cached).
 | comparisons, bitwise, binary functions, `where`, `clip` (EW) | part: the binary functions' rule table; `where`, `clip`: yes (`promotion::common`) | part | zip | yes (band walk) | yes | own | yes | yes | no |
 | element-wise math, scalar ops, powers, `astype` (EW) | yes (+ bounds) | part: local `algebra_of`, `imag` of real dense | map | yes (band walk; tiles path still the mapping) | yes (`"map"`); none for bool casts, `pack_as` to bits | own | yes (bool casts, `pack_as` bits raw) | yes | `abs`, casts pending; factor views |
 | whole reductions (EW) | yes | n/a | reduce | yes (flat route through StoredRows) | yes (`"reduce"`) | own | n/a | yes | `sum`, `trace` cached; others not |
-| axis reductions (EW) | yes | n/a | reduce (`each_row`, `each_column`: the once-through loop's `line_totals`) | yes (band walk on the row parts) | **no** | own | raw (`vector_of`) | yes | pending product: Python `ones @ A` |
+| axis reductions (EW) | yes | n/a | reduce (`each_row`, `each_column`: the once-through loop's `line_totals`) | yes (band walk on the row parts) | **no** | own | yes (`Plan::make`) | yes | pending product: Python `ones @ A` |
 | scans (EW) | part: `dtype=` by NumPy in Python | yes | scan | yes (band walk) | yes | own (4 MB bands) | yes (`Plan::make`) | yes | no |
 | gathers, shapes, `triu` / `tril` (EW) | a's dtype | no: dense; `triu` / `tril` triangular by a Python rule | own loops | own row reader, Layout, StoredRows | gathers yes, scatters and `index_positions` no | part: private `Plan::step` copy | part: `reshape` by `make_unique`, band zeroing and scatters raw | yes | selections pending |
 | structure checks, `kron`, `outer`, `dot`, `cross`, `diagonal` (EW) | part: `kron_dtype`, local mixed rules | no: dense | own | `read_rows` | structure checks, `kron`, `outer` yes; `dot` **no** | own | raw (`kron`, `outer`), `make_unique` (`dot`) | part | no cache |
-| dense `A @ B` (RAM, tiled, thin) ([[internals/engine-map/Linear algebra|LA]]) | yes | yes | `gemm_watched`, `tiled_gemm`, `panel_gemm` | mapping; StoredRows on the tiled route | yes (`matmul_cost`) | part: `tiled_work` only on `ooc.tiled_gemm` | private writer; split DGEMM raw | yes | pending product |
+| dense `A @ B` (RAM, tiled, thin) ([[internals/engine-map/Linear algebra|LA]]) | yes | yes | `gemm_watched`, `tiled_gemm`, `panel_gemm` | mapping; StoredRows on the tiled route | yes (`matmul_cost`; result and digits by `Plan::make`) | part: `tiled_work` only on `ooc.tiled_gemm` | private writer; the digits' sums raw | yes | pending product |
 | integer products (LA) | yes + bounds | yes | `int_product_panels` | yes | yes | **yes** (`working()`) | yes | yes | yes |
-| structured products: bits, triangles, diagonals, `int_matmul_exact`, capped power (LA) | yes | yes | own | mapping by pointer | `int_matmul_exact`, capped power, bits, triangles yes; diagonals **no** | own | sink; popcount products and the capped power raw | part | `C @ C` pending |
-| `A @ v`, `v @ A`, block products (LA) | yes | n/a | gemv, packed, half, order layer | StoredRows + ReadRoute | yes (`matvec_cost`), never read back | own (16 / 64 MB) | RAM vector | yes | reads recipes |
+| structured products: bits, triangles, diagonals, `int_matmul_exact`, capped power (LA) | yes | yes | own | mapping by pointer | yes (`product_step`: `Plan::make`) | own | sink; popcount products and the capped power raw | part | `C @ C` pending |
+| `A @ v`, `v @ A`, block products (LA) | yes | n/a | gemv, packed, half, order layer | StoredRows + ReadRoute | yes (`matvec_plan`; results by `Plan::make`) | own (16 / 64 MB) | the plan's vector | yes | reads recipes |
 | `lu`, `cholesky`, `det`, `slogdet` (LA) | yes | yes | `slab_lu_factor`, `slab_cholesky` | reader; the factor by StoredRows (windowed chunks, explicit reads past the memory) | yes (`passes_at`) | yes (`working()`: groups of slabs) | private writer | yes | cached |
 | `solve`, `inv` past one slab (LA) | part | yes | `solve_by_chunks` | StoredRows (windowed chunks, explicit reads past the memory) | yes (`passes_at`) | yes (`solve_group`: X's blocks a group per pass, from the plan's work; `inv` one plan of two parts, F kept before X by their sweeps) | private writer | yes | `inv` cached |
 | triangular `solve` / `inv`, `compute_k` (LA) | yes | yes | `?trsm`, `?trtri` | mapping | yes (they declare X, K and the dense scratch) | own (512-wide blocks) | raw | yes (`cpu::blocking`) | `inv` cached |
@@ -503,7 +503,7 @@ Chapter: [[internals/engine-map/Linear algebra|Linear algebra]].
 
 ```mermaid
 flowchart TB
-    mm["dispatch_matmul (LinearAlgebra.cpp)"] --> rules["rules: identity, bits, triangles, diagonals (no plan)"]
+    mm["dispatch_matmul (LinearAlgebra.cpp)"] --> rules["rules: identity (no plan); bits, triangles, diagonals: product_step"]
     mm --> lazy["lazy_product: pending, ProductRecipe"]
     mm --> now["product_now: Plan(matmul_cost)"]
     now --> cmm["cpu::matmul (CpuMatmul.cpp)"]
@@ -511,9 +511,9 @@ flowchart TB
     gw --> tg["ooc::tiled_gemm (TiledGemm)"]
     gw --> pg["ooc::panel_gemm (PanelProduct)"]
     cmm --> bit["bit_triangular_kernel: C @ C"]
-    cmm --> split["int_matmul_via_split_dgemm"]
+    now --> split["cpu::int_product_digits"]
     now --> ipp["cpu::int_product_panels (CpuProductPanels)"]
-    mv["matrix_vector_multiply (MatVec.cpp): Plan(matvec_cost)"] --> dg["cpu::dense_gemv: panel_gemm"]
+    mv["matrix_vector_multiply (MatVec.cpp): matvec_plan"] --> dg["cpu::dense_gemv: panel_gemm"]
     mv --> pk["cpu::packed_gemv (CpuMatvecPacked)"]
     mv --> half["half_matvec_rows (CpuMatvecHalf)"]
     mv --> obit["order::product, closure_block_product"]
@@ -1065,9 +1065,10 @@ date.
 - `src/math/VectorProducts.cpp`
 - `src/matrix/BlockMatrix.cpp`
 
-**`dtype.dispatch`**: runtime dtype and class to a C++ type (core/DTypeDispatch, core/ClassQuestions); 47 files outside its own.
+**`dtype.dispatch`**: runtime dtype and class to a C++ type (core/DTypeDispatch, core/ClassQuestions); 48 files outside its own.
 
 - `include/pycauset/math/DerivedAlgebra.hpp`
+- `include/pycauset/math/EntryPlan.hpp`
 - `include/pycauset/math/ScalarOps.hpp`
 - `src/bindings/bind_matrix.cpp`
 - `src/bindings/bind_vector.cpp`
@@ -1297,13 +1298,14 @@ date.
 - `src/math/ReduceFamily.hpp`
 - `src/order/StoredBits.cpp`
 
-**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 24 files outside its own.
+**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 25 files outside its own.
 
 - `include/pycauset/order/Families.hpp`
 - `src/bindings/bind_diagnostics.cpp`
 - `src/bindings/bind_persistence.cpp`
 - `src/causet/Sprinkler.cpp`
 - `src/compute/cpu/CpuIterative.cpp`
+- `src/compute/cpu/CpuMatmul.cpp`
 - `src/compute/cpu/CpuSolver.cpp`
 - `src/math/Conversions.cpp`
 - `src/math/Decompositions.cpp`
@@ -1753,12 +1755,11 @@ its line (and the matching cell of its chapter's adoption table).
 
 - **The families read no size back from their plan**: it claims what the walk holds of a file as far as
   the room goes, and the bands are separate `Plan::step` claims.
-- **Only the loop families' storages are made by the plan** (`Plan::make`). The products, gathers, `kron`,
+- **Only the loop families' and the products' storages are made by the plan** (`Plan::make`). The gathers,
   the factorizations and matrix functions make their own, matched to the plan by its bytes
   (MEMORY_PLAN.md §3.6 lists what waits).
-- **Two plans are handed no operand** by their entry: the matrix-vector product's (`matvec_cost`
-  holds the file's pages as working memory, `Route::pages`) and the order layer's row pass (its
-  buffers only). Theirs are left to a `Plan::of` record on the first ask.
+- **One plan is handed no operand** by its entry: the order layer's row pass (its
+  buffers only). Its operand is left to a `Plan::of` record on the first ask.
 - **Nested plans starve the slab LU.** `slab_factor` reads `plan.claimed()`, 0 in a nested plan
   (`Decompositions.cpp:236`), so `lu`, `inv` past one slab and the RAM `solve` get one slab group
   (`SlabLu.cpp:76-83`); `tiled_work` reads `claimed()` or else `work_want`

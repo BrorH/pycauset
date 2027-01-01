@@ -954,8 +954,7 @@ Plan::Plan(const Cost& cost, Handed handed) : s_(std::make_unique<State>()), sto
         for (size_t p = 0; p < model.parts.size(); ++p)
             work_min = std::max(work_min, model.parts[p].cost->routes[pick.routes[p]].work_min);
         const uint64_t min = std::min(sat_add(work_min, cost.in_ram_bytes()), room);  // (a nested plan's rest is its caller's)
-        const Route& r = model.parts[0].cost->routes[pick.routes[0]];
-        s.claim = std::make_unique<budget::Claim>(min, wanted(), budget::Pages{r.pages, r.pages_bytes});
+        s.claim = std::make_unique<budget::Claim>(min, wanted());
         // Granted less than the decision needs (the machine's free memory fell since it was read):
         // decided again within the grant, which is the call's now. The work is grown to fill the
         // room, so any fall, however small, left a kept storage uncovered: it went to a file while
@@ -1273,6 +1272,12 @@ std::unique_ptr<VectorBase> Plan::make_vector(StoreId id, DataType as) {
     return making(id, [&] { return stores_.build_vector(id, as); });
 }
 
+std::shared_ptr<MatrixBase> Plan::make_words(StoreId id, void*& data) {
+    std::shared_ptr<MatrixBase> storage = make(id);
+    data = storage->require_mapper()->get_data(PYCAUSET_RAW);
+    return storage;
+}
+
 Writes Plan::writes(uint64_t bytes, std::shared_ptr<void>& share) {
     const State* const s = t_governing;
     if (!s) return budget::fits(bytes) ? Writes::Mapped : Writes::Explicit;
@@ -1335,7 +1340,7 @@ Plan Plan::step(const char*, uint64_t min, uint64_t useful, uint64_t want) {
     if (min <= useful) min = 0;
     const uint64_t more = std::min(want, budget::room() / 2);
     if (more <= useful && !min) return p;
-    auto claim = std::make_unique<budget::Claim>(min, more > useful ? more : min, budget::Pages{}, budget::Min::overdraft);
+    auto claim = std::make_unique<budget::Claim>(min, more > useful ? more : min, budget::Min::overdraft);
     if (claim->bytes() <= useful && !min) return p;
     if (State* gov = t_governing) {
         const std::lock_guard<std::mutex> lock(gov->records_m);

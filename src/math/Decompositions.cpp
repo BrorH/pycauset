@@ -1519,12 +1519,11 @@ static std::unique_ptr<MatrixBase> pinv_compute(const MatrixBase& a) {
     // it they were placed on the room after the SVD's plan had ended: pinv of a bool 3,000 in a
     // 400 MB container was OOM-killed (catalog 810). Declared: V S^+ and U^H, which replace the
     // SVD's own U and V^H (its peak, measured 402 MB at 3,000; counting both claimed 618). The
-    // product is dispatch_matmul's (its storage its own until it declares it: MEMORY_PLAN.md §10).
+    // product is dispatch_matmul's, made by its own plan.
     const uint64_t m = a.rows(), n = a.cols(), k = std::min(m, n);
     const DataType dt = promotion::resolve_linalg(a.get_data_type());
     core::Cost cost = cpu::lapack_cost("pinv", dt, 0);
     cost.routes[0] = cpu::svd_cost(m, n, k, k, dt, {&a}).routes[0];
-    cost.bound_storage = cost.makes_all = false;
     const core::StoreId vs_id = cost.temp("V S^+", {n, k, dt}, core::How::Once), uh_id = cost.temp("U^H", {k, m, dt}, core::How::Once);
     core::Plan plan = entry_plan({&a}, std::move(cost));
     auto [u, s, vt] = svd(a, false);

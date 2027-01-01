@@ -67,23 +67,6 @@ static std::unique_ptr<MatrixBase> mm_dense_operand(const MatrixBase& x, DataTyp
     return convert(x, c);
 }
 
-// The dense kernel's result, m x n of dtype c: the call's destination when it is one (a save's
-// payload section, an out=), else new storage. A BLAS product (float and complex, m, n > 1,
-// k > 0: ?gemm with beta = 0) writes every element: RAM storage is not zeroed first (42 us of a
-// 400 us float32 product at n = 384; NumPy's result is not zeroed either).
-// `st`: DENSE, or the symmetric / Hermitian class of a product known to have it (the BLAS dtypes:
-// the dense kernel writes its packed upper triangle, every element).
-static std::unique_ptr<MatrixBase> mm_dense_result(core::Destination::Aside& dest, const MatrixBase& a,
-                                                   const MatrixBase& b, uint64_t m, uint64_t n, DataType c, Structure st) {
-    const uint64_t k = a.cols();
-    const bool whole = is_blas_dtype(c) && ((m > 1 && n > 1 && k > 0) || st != Structure::DENSE);
-    const MatrixBase* operands[] = {&a, &b};
-    if (auto out = dest.take(m, n, c, st, false, whole, operands)) return out;
-    std::optional<UninitializedStorage> u;
-    if (whole) u.emplace();
-    return ObjectFactory::create_matrix(m, n, c, st);
-}
-
 // Triangular kernel contract: upper TriangularMatrix<r>, no window, factor as above (a
 // conjugated complex triangle too: the kernel passes BLAS's conj op, as the dense kernel does).
 bool mm_triangular_ready(const MatrixBase& m, DataType r) {
@@ -96,12 +79,6 @@ bool mm_triangular_ready(const MatrixBase& m, DataType r) {
 bool mm_has_triangular_kernel(DataType r) {
     return r == DataType::FLOAT64 || r == DataType::FLOAT32 || r == DataType::COMPLEX128 ||
            r == DataType::COMPLEX64 || mm_int(r);
-}
-
-// The triangular kernels' result: TriangularMatrix<r> from the catalogue (a
-// per-dtype switch repeated it).
-std::unique_ptr<MatrixBase> mm_make_triangular(DataType r, uint64_t n, bool diag) {
-    return ObjectFactory::create_matrix(n, n, r, Structure::TRIANGULAR, "", MatrixOptions{diag});
 }
 
 // R2's operands: bit-packed, plain or transposed, dense or triangular, a factor the kernels take.
@@ -137,6 +114,24 @@ static E diag_elem_from_int(int128 v) {
 
 std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBase& b);
 
+namespace {
+// A route's plan and its result, made by it: `a` and `b` read, `work` bytes of working memory. (A product reads any
+// element of an operand after it wrote any of its result: never over an operand's storage.)
+struct ProductStep {
+    core::Plan plan;
+    std::unique_ptr<MatrixBase> res;
+};
+ProductStep product_step(const MatrixBase& a, const MatrixBase& b, const core::Shape& shape, core::How how,
+                         uint64_t work = 0, Work need = Work::needed) {
+    const MatrixBase* in[] = {&a, &b};
+    EntryCost cost(in, work, need);
+    const core::StoreId id = cost.result(shape, how, in, core::Reads::Whole);
+    core::Plan plan = entry_plan(cost);
+    auto res = plan.make(id);
+    return {std::move(plan), std::move(res)};
+}
+}  // namespace
+
 // An integer matrix product computed exactly: each element's sum in 128 bits, every product and
 // partial sum checked, stored in `target` (OverflowError past it). b is read whole as int64 (its
 // own size), a a block of rows at a time. O(n k m) 128-bit steps: for the corners the fast
@@ -145,19 +140,16 @@ static std::unique_ptr<MatrixBase> int_matmul_exact(const MatrixBase& a, const M
     const uint64_t n = a.rows(), k = a.cols(), m = b.cols();
     // The call's plan before anything is made: b's int64 copy claimed as working memory, the
     // result placed by the claim.
-    const MatrixBase* in[] = {&a, &b};
-    const core::Plan plan = entry_plan(in, result_bytes_of(n, m, target, Structure::DENSE), true,
-                                       k * m * sizeof(int64_t));
+    ProductStep step = product_step(a, b, {n, m, target}, core::How::Once, k * m * sizeof(int64_t));
     std::vector<int64_t> bv(k * m);
     if (k * m != 0) read_rows(b, 0, k, bv.data());
     const bool ua = a.get_data_type() == DataType::UINT64, ub = b.get_data_type() == DataType::UINT64;
-    auto out = ObjectFactory::create_matrix(n, m, target, Structure::DENSE);
     std::atomic<bool> overflow{false};
     const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 15) / std::max<uint64_t>(k, 1));
     visit_dtype(target, [&](auto tag) {
         using T = typename decltype(tag)::type;
         if constexpr (rules::Rules<T>::is_int) {
-            io::write_rows<T>(*out, k * m, [&](uint64_t b0, uint64_t b1, T* o) {
+            io::write_rows<T>(*step.res, k * m, [&](uint64_t b0, uint64_t b1, T* o) {
                 const core::PoolScratch<int64_t> av_buf(std::min(block, b1 - b0) * k);  // (a block's rows, the pool's)
                 int64_t* av = av_buf.get();
                 const core::PoolScratch<int128> acc_buf(m);
@@ -193,7 +185,7 @@ static std::unique_ptr<MatrixBase> int_matmul_exact(const MatrixBase& a, const M
     });
     if (overflow) throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
     debug_trace::set_last("cpu.matmul.int_exact");
-    return out;
+    return std::move(step.res);
 }
 
 // Value bounds: an integer product's entries lie in k x the operands' corner
@@ -281,15 +273,15 @@ std::unique_ptr<MatrixBase> nonnegative_int_power(const MatrixBase& a, uint64_t 
     if (!past) return nullptr;
 
     debug_trace::set_last("matrix_power.capped");
-    // The call's plan before its first matrix: the uint64 copy of a, the running power and the
-    // product being made live together (three n x n uint64 storages), placed once by its claim.
+    // The call's plan: a read. Every power (three n x n uint64 storages alive at once: the uint64 copy of a, the
+    // running power, the product being made) is a step's own, made inside it.
     const MatrixBase* in[] = {&a};
-    const core::Plan plan = entry_plan(in, 3 * result_bytes_of<uint64_t>(n, n, Structure::DENSE));
+    const core::Plan plan = entry_plan(EntryCost(in));
     const bool upper = s == Structure::TRIANGULAR && !a.is_transposed() && !a.is_subview();
     auto words = [](const MatrixBase& m) { return cls::expect<DenseMatrix<uint64_t>>(m).data(PYCAUSET_READ); };
     auto product = [&](const MatrixBase& x, const MatrixBase& y) {
-        auto z = std::make_unique<DenseMatrix<uint64_t>>(n, n, std::string());  // zeroed
-        capped_product(words(x), words(y), z->data(PYCAUSET_RAW), n, upper);
+        auto z = zeros(core::Shape::of<uint64_t>(n, n));
+        capped_product(words(x), words(y), cls::expect<DenseMatrix<uint64_t>>(*z).data(PYCAUSET_RAW), n, upper);
         return z;
     };
     // a's logical values (>= 0, below 2^64: exact in uint64) as plain dense storage.
@@ -541,7 +533,7 @@ std::unique_ptr<MatrixBase> pending_product_window(const MatrixBase& mat, Positi
                 out = std::move(piece);
                 break;
             }
-            if (!out) out = ObjectFactory::create_matrix(rows.size(), width, dt, Structure::DENSE, "");
+            if (!out) out = zeros({rows.size(), width, dt});
             ScatterValues values;
             values.matrix = piece.get();
             if (!scatter_dense(*out, Positions::run(a0 - r0, a1 - a0), Positions::run(s0 - c0, s1 - s0), false, values))
@@ -608,7 +600,7 @@ std::unique_ptr<VectorBase> pending_product_diagonal(const MatrixBase& mat, int6
             out = std::move(row);
             break;
         }
-        if (!out) out = ObjectFactory::create_matrix(1, n, dt, Structure::DENSE, "");
+        if (!out) out = zeros({1, n, dt});
         ScatterValues values;
         values.matrix = row.get();
         if (!scatter_dense(*out, Positions::run(0, 1), Positions::run(b0, b1 - b0), false, values))
@@ -935,7 +927,7 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
                     return finite(w->get_scalar()) ? std::move(w) : write_out(m);  // (never the same view again)
                 }
                 if (m.rows() != m.cols() || is_complex_dtype(m.get_data_type())) return write_out(m);
-                auto d = ObjectFactory::create_matrix(m.rows(), m.cols(), m.get_data_type(), Structure::DIAGONAL, "");
+                auto d = zeros({m.rows(), m.cols(), m.get_data_type(), Structure::DIAGONAL});
                 const double val = m.rows() > 0 ? m.get_element_as_double(0, 0) : 0.0;
                 visit_dtype(m.get_data_type(), [&](auto tag) {
                     io::write_elements<typename decltype(tag)::type>(*d, [&](uint64_t) { return val; });
@@ -1138,24 +1130,6 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
     return rs.structure == Structure::DENSE ? std::move(out) : pack_as(*out, rs.structure, false);
 }
 
-// The plan of a panel product (cpu::int_panel_route, cpu::panel_route): its one route, the panel
-// buffers' working memory beside a result of `elems` elements of `t` (written into once).
-static core::Cost panel_cost(const core::Route& route, uint64_t elems, DataType t) {
-    uint64_t e = 0;
-    visit_dtype(t, [&](auto tag) { e = sizeof(typename decltype(tag)::type); });
-    core::Cost cost;
-    cost.label = "matmul";
-    cost.result_bytes = elems * e;
-    cost.routes[0] = route;
-    cost.routes[0].temp_bytes = ooc::kPanelBytes;
-    return cost;
-}
-
-// The integer panels' working memory under the plan: its claim on the route (less the result's part
-// when the claim holds the result too), or the route's want when a caller's claim or no limit
-// covers it.
-static uint64_t panel_work(const core::Plan& plan) { return std::min(plan.working(), plan.route().work_want); }
-
 // R5i integer products (integer or bool operands, not bool @ bool: the popcount kernels), in the
 // dtype the value bounds give: exact float GEMM panels through the shared reader
 // (cpu::int_product_panels), every class and view read a panel at a time, nothing written out
@@ -1176,24 +1150,24 @@ static std::unique_ptr<MatrixBase> int_panel_product(const MatrixBase& a, const 
     if (!is_int_dtype(target) || !bounded_int_dtype(IntRange{std::min<int128>(sum.lo, 0), std::max<int128>(sum.hi, 0)}, target))
         return nullptr;
     auto mag = [](const IntRange& x) { return std::max<int128>(x.hi, -x.lo); };
-    const auto route = cpu::int_panel_route(a, b, mag(*ra), mag(*rb));
-    if (!route) return nullptr;
+    const auto want = cpu::int_panel_bytes(a, b, mag(*ra), mag(*rb));
+    if (!want) return nullptr;
     // The plan before the result: the panels are its working memory (catalog 695: four 64 MB
     // buffers taken whatever the room, a 300 MB cgroup's int32 product at n = 6000 killed).
-    const core::Plan plan = entry_plan({&a, &b}, panel_cost(*route, a.rows() * b.cols(), target));
-    auto out = ObjectFactory::create_matrix(a.rows(), b.cols(), target, Structure::DENSE);
-    if (!cpu::int_product_panels(a, b, *out, mag(*ra), mag(*rb), panel_work(plan))) return nullptr;
-    return out;
+    auto [plan, out] = product_step(a, b, {a.rows(), b.cols(), target}, core::How::Once, *want, Work::wanted);
+    // (What the plan granted of it; a small call's plan holds no figure.)
+    const uint64_t work = *want < core::budget::kSmallBytes ? *want : std::min(plan.working(), *want);
+    if (!cpu::int_product_panels(a, b, *out, mag(*ra), mag(*rb), work)) return nullptr;
+    return std::move(out);
 }
 
 // The plan of a dense product (R5; core/MemoryPlan.hpp, §3.4.4). The RAM route runs the BLAS
-// product on the operands' storage: its working memory is the operands' files and the copies
-// written out for it (nothing for storage already in RAM); past the room it still runs, each row
+// product on the operands' storage, or on copies written out for it; past the room it still runs, each row
 // panel of C reading B again. The tiled route (float and complex, a product of more than one
 // panel) holds a strip of one operand while the other one's strips stream past it: at least
 // three strips of the grid's larger block side, wanted all of the operands and two 64 MB panels; B is read once per held strip. Both give the same bits (ooc/TiledGemm.hpp), so the
-// plan picks only how often the files are read. The temporaries: the written-out operands
-// (twice), a cast of the result and 64 MB.
+// plan picks only how often the files are read. Beside the storages it declares: the written-out operands
+// and a cast of the result (steps of their own).
 // The class R5 stores a dense product as (matmul_now): the symmetric or Hermitian class its
 // algebra gives it (X @ X.T, X @ X.H, S @ S), written packed by the kernel, for the BLAS dtypes.
 static Structure packed_product(const MatrixBase& a, const MatrixBase& b, DataType c) {
@@ -1202,18 +1176,25 @@ static Structure packed_product(const MatrixBase& a, const MatrixBase& b, DataTy
     return s == Structure::SYMMETRIC || s == Structure::HERMITIAN ? s : Structure::DENSE;
 }
 
-// `tiled`: the index of the tiled route (none: -1).
-static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType c, DataType r, int& tiled) {
-    tiled = -1;
+// What a dense product's cost declares beside its routes.
+struct MatmulStores {
+    core::StoreId out;     // the product in c (Into::Sum: none, its tile is there)
+    cpu::IntDigits digits;  // (an integer c)
+    int tiled = -1;        // the index of the tiled route (none: -1)
+};
+// The product is the call's result, the first term of a tile's sum (dense_product_sum: the step's own storage), or
+// added to that tile.
+enum class Into { Result, Tile, Sum };
+
+static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType c, DataType r, Into into, MatmulStores& made) {
     const uint64_t m = a.rows(), k = a.cols(), n = b.cols();
-    uint64_t e = 0;  // the BLAS element's bytes (0: no tiled route)
-    visit_dtype(c, [&](auto tag) {
-        if constexpr (rules::is_blas_v<typename decltype(tag)::type>) e = sizeof(typename decltype(tag)::type);
-    });
+    uint64_t size = 0;  // an element's bytes
+    visit_dtype(c, [&](auto tag) { size = sizeof(typename decltype(tag)::type); });
+    const uint64_t e = is_blas_dtype(c) ? size : 0;  // (0: no tiled route)
     const uint64_t ce = e ? e : 16;
     // The operands the kernel reads in place are the cost's operands (their residency and their
-    // sweeps the plan's); the others are written out first, a copy in the RAM route's work.
-    uint64_t want = 0, copies = 0, a_file = 0, files = 0;  // (a_file: A's bytes read from its file)
+    // sweeps the plan's); the others are written out first, a copy each.
+    uint64_t copies = 0, a_file = 0, files = 0;  // (a_file: A's bytes read from its file)
     core::Cost cost;
     bool stored_a = false, stored_b = false;
     for (const MatrixBase* x : {&a, &b}) {
@@ -1221,8 +1202,7 @@ static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType
         const bool stored = mp && !mp->is_pending() && mm_dense_ready(*x, c);
         (x == &a ? stored_a : stored_b) = stored;
         if (!stored) {
-            copies += x->rows() * x->cols() * ce;
-            want += x->rows() * x->cols() * ce;
+            copies += x->rows() * x->cols() * size;
             continue;
         }
         // (A window is read at its base's stride: about its own rows' bytes.)
@@ -1244,24 +1224,34 @@ static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType
     const double ab = double(std::max<uint64_t>(m * k + k * n, 1));
     auto passes = [=](uint64_t strips) { return (double(m * k) + double(k * n) * double(strips)) / ab; };
     cost.label = "matmul";
-    // (A packed result: its upper triangle.)
-    cost.result_bytes = (packed_product(a, b, c) == Structure::DENSE ? m * n : m * (m + 1) / 2) * ce;
-    uint64_t temps = 2 * copies + (c != r ? m * n * 16 : 0) + ooc::kPanelBytes;
-    if (is_int_dtype(c)) {  // (the dense kernel's digits past one exact dgemm: their bounds, or the dtype's)
+    cost.makes_all = true;
+    // A BLAS product (m, n > 1, k > 0: ?gemm with beta = 0; a packed one its triangle) writes every element: not
+    // cleared first (42 us of a 400 us float32 product at n = 384). Computed in another dtype than the result's: a
+    // temporary, cast at the end.
+    const core::Shape shape{m, n, c, into == Into::Result ? packed_product(a, b, c) : Structure::DENSE};
+    const core::How how = e && ((m > 1 && n > 1 && k > 0) || shape.structure != Structure::DENSE) ? core::How::Once : core::How::Placed;
+    const MatrixBase* in[] = {&a, &b};
+    if (into == Into::Result && c == r) made.out = cost.result(shape, how, in, core::Reads::Whole);
+    else if (into != Into::Sum) made.out = cost.temp("the product", shape, how);
+    if (is_int_dtype(c)) {  // (past one exact dgemm: the digits of the operands' bounds, or the dtype's)
         const auto ra = int_range(a), rb = int_range(b);
         auto mag = [](const std::optional<IntRange>& x) { return x ? std::max<int128>(x->hi, -x->lo) : int128(1) << 64; };
-        temps += cpu::int_split_storage_bytes(m, k, n, mag(ra), mag(rb));
+        made.digits = cpu::declare_int_digits(cost, m, k, n, mag(ra), mag(rb));
     }
+    uint64_t temps = copies + (c != r ? result_bytes_of(m, n, r, Structure::DENSE) : 0);
+    for (int i = 0; i < cost.stores(); ++i)
+        if (cost.store(i).kind == core::Store::Temp) temps += cost.store(i).bytes;
     const uint64_t ram_strips = (rows + step - 1) / step;
-    cost.routes[0] = core::Route{"ram.gemm", 0, want, temps, a_file || want ? passes(ram_strips) : 1.0};
+    cost.routes[0] = core::Route{"ram.gemm", 0, 0, temps, a_file || copies ? passes(ram_strips) : 1.0};
     cost.n_routes = 1;
     // Past the memory A is read once and B once per strip of C's rows (the RAM route's strips, or
     // the tiled route's held strips at its work); one storage for both (A @ A.T): B's.
     const int ia = stored_a ? 0 : -1, nops = cost.n_operands;
     const int ib = !stored_b ? -1 : b.shared_mapper() == a.shared_mapper() && stored_a ? ia : (stored_a ? 1 : 0);
-    auto sweeps = [ia, ib, nops](uint64_t strips) {
-        return [ia, ib, nops, strips](int i, uint64_t) {
-            if (i >= nops) return core::Sweeps{0, 1};
+    const int cast = c != r ? nops : -1;  // (read once for the cast)
+    auto sweeps = [ia, ib, nops, cast](uint64_t strips) {
+        return [ia, ib, nops, cast, strips](int i, uint64_t) {
+            if (i >= nops) return core::Sweeps{i == cast ? 1.0 : 0.0, 1};
             return core::Sweeps{i == ib ? double(strips) : i == ia ? 1.0 : 0.0, 0};
         };
     };
@@ -1271,24 +1261,17 @@ static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType
     cost.routes[0].arithmetic = [mnk](uint64_t) { return mnk; };
     // (A thin product is the panel product on every route: one read of A, no tiled route.)
     const bool thin = m > 1 && n <= static_cast<uint64_t>(ooc::kThinColumns) && k >= 2;
-    if (thin) cost.routes[0].passes = 1.0, cost.routes[0].sweeps = sweeps(1);
-    // A thin product of a file, as A @ v's (matvec_cost): the RAM route while its operands fit
-    // (its minimum), else the panel product's streaming route, two panels of working memory. The
-    // RAM route past the room claimed what was left and no walk had room for its read buffers, so
-    // the file was read in the mapping, fault by fault (A @ X of 4 columns, a 14.8 GB float64 file
-    // on 15 GB: 12.6 s, A @ v 6.0).
-    if (thin && a_file) {
-        // (Its operands' pages are the RAM route's work, not kept beside it: undeclared.)
-        cost.n_operands = 0;
-        cost.routes[0].work_min = cost.routes[0].work_want = want + files;
-        cost.routes[0].sweeps = nullptr;
-        cost.routes[1] = core::Route{"ooc.panel_product", 0, 2 * ooc::kPanelBytes, temps, 1.0};
-        cost.routes[1].arithmetic = cost.routes[0].arithmetic;
-        cost.n_routes = 2;
+    // (What a walk of A's file holds is its working memory, as A @ v's: matvec_plan.)
+    if (thin) cost.routes[0].passes = 1.0, cost.routes[0].sweeps = sweeps(1), cost.routes[0].work_want = band_walk_bytes(a);
+    if (made.digits.p) {  // (A and B read once, into digits)
+        cost.routes[0].passes = 1.0;
+        cost.routes[0].sweeps = [digits = made.digits, first = cost.index(made.digits.a), once = sweeps(1)](int i, uint64_t work) {
+            return i >= first && i < first + 4 ? digits.sweeps(i - first) : once(i, work);
+        };
     }
-    if (e && want + files && step < m && k >= 2 && !thin) {
-        tiled = 1;
-        cost.routes[1] = core::Route{"ooc.tiled_gemm", ooc::tiled_gemm_min(k, e, grid), want + files + 2 * ooc::kPanelBytes, temps, 1.0};
+    if (e && copies + files && step < m && k >= 2 && !thin) {
+        made.tiled = 1;
+        cost.routes[1] = core::Route{"ooc.tiled_gemm", ooc::tiled_gemm_min(k, e, grid), copies + files + 2 * ooc::kPanelBytes, temps, 1.0};
         // (B is read once per held strip of the work the plan grants.)
         cost.routes[1].passes_at = [=](uint64_t work) {
             const uint64_t held = static_cast<uint64_t>(ooc::tiled_strips(static_cast<blas_int>(m), static_cast<blas_int>(n), k * e,
@@ -1316,10 +1299,12 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
     if (a.cols() != b.rows()) {
         throw std::invalid_argument("Dimension mismatch");
     }
-    // The call's destination is its result's alone (the dense kernel's): no operand copy or
-    // other step on the way writes into it. A fresh one (a save's section) stays open: every
+    // The call's destination is its result's alone (the dense kernel's, declared with the destination back): no
+    // operand copy or other step on the way writes into it. A fresh one (a save's section) stays open: every
     // route's result is new storage of its class, written there (operand copies set it aside).
-    core::Destination::Aside dest(core::Destination::Aside::Keep::Fresh);
+    std::optional<core::Destination::Aside> aside;
+    const auto set_aside = [&] { aside.emplace(core::Destination::Aside::Keep::Fresh); };
+    set_aside();
     const DataType da = a.get_data_type(), db = b.get_data_type();
     if (uint64_with_signed(da, db)) {
         // uint64 with a signed integer (see bounded_elementwise): int64 when the bound fits it, else uint64 when the
@@ -1419,25 +1404,15 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
     if (sa == Structure::IDENTITY && a.rows() == a.cols()) return identity_times(a, b);
     if (sb == Structure::IDENTITY && b.rows() == b.cols()) return identity_times(b, a);
 
-    // A route's plan before it places its result: a and b read, the result (`dt`, class `st`)
-    // placed by it, `work` the route's scratch (matmul's routes below; the rest still place with
-    // none: the KNOWN "matrix product" breach, tests/atlas/io_column.py).
-    auto route_plan = [&](DataType dt, Structure st, uint64_t work = 0) {
-        const MatrixBase* in[] = {&a, &b};
-        return entry_plan(in, result_bytes_of(m, n, dt, st), true, work);
-    };
-
     // R2 bit-packed.
     const auto bit_ready = mm_bit_ready;
     if (r == DataType::INT32 && bit_ready(a) && bit_ready(b)) {
         if (mm_path_count_pair(a, b)) {  // the path-count kernel: strict operands
-            const core::Plan plan = route_plan(path_count_dtype(m), Structure::TRIANGULAR);
-            auto res = mm_make_triangular(path_count_dtype(m), m, false);
+            auto [plan, res] = product_step(a, b, {m, m, path_count_dtype(m), Structure::TRIANGULAR}, core::How::Placed);
             cpu::matmul(a, b, *res);
-            return res;
+            return std::move(res);
         }
-        const core::Plan plan = route_plan(r, Structure::DENSE);
-        auto res = std::make_unique<DenseMatrix<int32_t>>(m, n);
+        auto [plan, res] = product_step(a, b, {m, n, r}, core::How::Placed);
         // M M^T / M^T M of one stored bit matrix (C @ C.T, C.T @ C): written out once, the other
         // operand its transposed view, so the kernel sees one storage (a symmetric product over
         // one set of packed rows).
@@ -1447,23 +1422,22 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
             const auto d = write_out(stored);
             const auto dt = d->transpose();
             cpu::matmul(a.is_transposed() ? *dt : *d, a.is_transposed() ? *d : *dt, *res);
-            return res;
+            return std::move(res);
         }
         std::unique_ptr<MatrixBase> ha = sa == Structure::DENSE ? nullptr : write_out(a);
         std::unique_ptr<MatrixBase> hb = sb == Structure::DENSE ? nullptr : write_out(b);
         cpu::matmul(ha ? *ha : a, hb ? *hb : b, *res);
-        return res;
+        return std::move(res);
     }
     if (bit_ready(a) && sa == Structure::DENSE && mm_dense_ready(b, r) &&
         (r == DataType::FLOAT64 || r == DataType::FLOAT32 || r == DataType::INT32 || r == DataType::INT16)) {
-        const core::Plan plan = route_plan(r, Structure::DENSE);
-        auto res = ObjectFactory::create_matrix(m, n, r, Structure::DENSE);
+        auto [plan, res] = product_step(a, b, {m, n, r}, core::How::Placed);
         // mm_dense_ready lets a window through for the BLAS kernel, which reads it with its base's
         // stride; the bit kernel reads whole storage, so a window is written out first (a 4 x 2
         // window of float32 raised the kernel's contract error).
         const auto hb = b.is_subview() ? convert(b, r) : nullptr;
         cpu::matmul(a, hb ? *hb : b, *res);
-        return res;
+        return std::move(res);
     }
 
     // R3 triangular. Operands are brought to TriangularMatrix<r> (cast keeps the structure);
@@ -1486,12 +1460,12 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
             const uint64_t scratch = !mm_int(tc) && m >= 128 ? 2 * result_bytes_of(m, m, tc, Structure::DENSE) +
                                                                   result_bytes_of(block, m, tc, Structure::DENSE)
                                                             : 0;
-            const core::Plan plan = route_plan(tc, Structure::TRIANGULAR, scratch);
             // Upper x upper; the diagonal is a(i,i) b(i,i), stored only if both have one.
-            auto res = mm_make_triangular(tc, m, cls::stored_diagonal(A) && cls::stored_diagonal(B));
+            auto [plan, res] = product_step(
+                a, b, {m, m, tc, Structure::TRIANGULAR, cls::stored_diagonal(A) && cls::stored_diagonal(B)}, core::How::Placed, scratch);
             cpu::matmul(A, B, *res);
             if (tc != r) return convert(*res, r, Keep::Structure);
-            return res;
+            return std::move(res);
         }
     }
 
@@ -1499,7 +1473,8 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
     // and raise when they leave the result dtype.
     if (sa == Structure::DIAGONAL && sb == Structure::DIAGONAL && m == n && r != DataType::BIT &&
         !a.is_subview() && !b.is_subview()) {
-        auto res = ObjectFactory::create_matrix(m, n, r, Structure::DIAGONAL);
+        ProductStep step = product_step(a, b, {m, n, r, Structure::DIAGONAL}, core::How::Placed);
+        std::unique_ptr<MatrixBase>& res = step.res;
         auto write = [&](auto&& value_at) {
             visit_dtype(r, [&](auto tag) {
                 using E = typename decltype(tag)::type;
@@ -1525,17 +1500,17 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
             }
             debug_trace::set_last("cpu.matmul.diagonal");
             write([&]<typename E>(uint64_t i) { return diag_elem_from_int<E>(p[i]); });
-            return res;
+            return std::move(res);
         } else if (is_complex_dtype(r)) {
             auto x = diagonal_values<std::complex<double>>(a), y = diagonal_values<std::complex<double>>(b);
             debug_trace::set_last("cpu.matmul.diagonal");
             write([&]<typename E>(uint64_t i) { return rules::Rules<E>::from_complex(x[i] * y[i]); });
-            return res;
+            return std::move(res);
         } else {
             auto x = diagonal_values<double>(a), y = diagonal_values<double>(b);
             debug_trace::set_last("cpu.matmul.diagonal");
             write([&]<typename E>(uint64_t i) { return rules::Rules<E>::from_complex(std::complex<double>(x[i] * y[i], 0.0)); });
-            return res;
+            return std::move(res);
         }
     }
 
@@ -1551,9 +1526,8 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
             const MatrixBase& T = d_tri ? b : a;
             const bool hd = cls::stored_diagonal(T);
             const bool lower = T.is_transposed();
-            MatrixOptions opts;
-            opts.has_diagonal = hd;
-            auto res = make_matrix(Structure::TRIANGULAR, r, m, n, "", opts);
+            ProductStep step = product_step(a, b, {m, n, r, Structure::TRIANGULAR, hd}, core::How::Placed);
+            std::unique_ptr<MatrixBase>& res = step.res;
             res->set_transposed(lower);
             auto stored = [&](uint64_t i, uint64_t j) { return lower ? (hd ? j <= i : j < i) : (hd ? j >= i : j > i); };
             auto run = [&](auto wtag) -> bool {
@@ -1590,7 +1564,7 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
                             : is_complex_dtype(r) ? run(type_tag<std::complex<double>>{}) : run(type_tag<double>{});
             if (done) {
                 debug_trace::set_last("cpu.matmul.diagonal_triangular");
-                return res;
+                return std::move(res);
             }
         }
     }
@@ -1610,19 +1584,14 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
         if ((left || right) && r != DataType::BIT && m > 0 && n > 0) {
             // Zeroed only when rows or columns lie past the diagonal (a rectangular identity).
             const uint64_t nd = std::min((left ? a : b).rows(), (left ? a : b).cols());
-            std::unique_ptr<MatrixBase> res;
-            {
-                std::optional<UninitializedStorage> u;
-                if (nd >= (left ? m : n) && r != DataType::BIT) u.emplace();
-                res = ObjectFactory::create_matrix(m, n, r, Structure::DENSE);
-            }
+            auto [plan, res] = product_step(a, b, {m, n, r}, nd >= (left ? m : n) ? core::How::Once : core::How::Placed);
             const bool done = mm_int(r) ? diag_dense_product<int64_t>(left ? a : b, left ? b : a, left, r, *res)
                             : is_complex_dtype(r)
                                 ? diag_dense_product<std::complex<double>>(left ? a : b, left ? b : a, left, r, *res)
                                 : diag_dense_product<double>(left ? a : b, left ? b : a, left, r, *res);
             if (done) {
                 debug_trace::set_last("cpu.matmul.diagonal_dense");
-                return res;
+                return std::move(res);
             }
         }
     }
@@ -1635,14 +1604,18 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
     // stored order).
     if (is_blas_dtype(c) && n <= static_cast<uint64_t>(ooc::kThinColumns) && m > 1 && a.cols() > 1 &&
         !mm_dense_ready(a, c) && !(a.get_structure() == Structure::DENSE && a.is_transposed())) {
-        const core::Plan plan = entry_plan({&a, &b}, panel_cost(cpu::panel_route(a, b, c), m * n, c));
-        auto res = mm_dense_result(dest, a, b, m, n, c, Structure::DENSE);
+        aside.reset();
+        auto [plan, res] = product_step(a, b, {m, n, c}, n > 1 ? core::How::Once : core::How::Placed, cpu::panel_bytes(a, b, c), Work::wanted);
+        set_aside();
         cpu::product_panels(a, b, *res);
         if (c != r) return convert(*res, r, Keep::Structure);
-        return res;
+        return std::move(res);
     }
-    int tiled;
-    const core::Plan plan = entry_plan({&a, &b}, matmul_cost(a, b, c, r, tiled));
+    aside.reset();
+    MatmulStores made;
+    core::Plan plan = entry_plan({&a, &b}, matmul_cost(a, b, c, r, Into::Result, made));
+    auto res = plan.make(made.out);
+    set_aside();
     // Operands as DenseMatrix<c> (mm_dense_operand). One operand used twice (A @ A) is written
     // out once; a symmetric one is S @ S^T, one stored matrix with its transpose (?syrk).
     const bool same = &a == &b;
@@ -1651,8 +1624,7 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
     const MatrixBase& A = ha ? *ha : a;
     std::unique_ptr<MatrixBase> at = same && ha && sa == Structure::SYMMETRIC ? ha->transpose() : nullptr;
     const MatrixBase& B = same ? (at ? *at : A) : (hb ? *hb : b);
-    auto res = mm_dense_result(dest, a, b, m, n, c, packed_product(a, b, c));
-    cpu::matmul(A, B, *res, tiled_work(plan, tiled));
+    if (!made.digits.p || !cpu::int_product_digits(A, B, *res, made.digits, plan)) cpu::matmul(A, B, *res, tiled_work(plan, made.tiled));
     if (c != r) return convert(*res, r, Keep::Structure);
     return res;
 }
@@ -1679,14 +1651,10 @@ std::unique_ptr<MatrixBase> dense_product_sum(std::span<const std::pair<const Ma
     std::unique_ptr<MatrixBase> res;
     for (size_t t = 0; t < terms.size(); ++t) {
         const auto& [a, b] = terms[t];
-        int tiled;
-        const core::Plan plan = entry_plan({a, b}, matmul_cost(*a, *b, c, c, tiled));
-        if (t == 0) {
-            std::optional<UninitializedStorage> u;
-            if (m > 1 && n > 1 && a0.cols() > 0) u.emplace();  // the first term's ?gemm writes every element
-            res = ObjectFactory::create_matrix(m, n, c, Structure::DENSE);
-        }
-        cpu::matmul(*a, *b, *res, tiled_work(plan, tiled), t > 0);
+        MatmulStores made;
+        core::Plan plan = entry_plan({a, b}, matmul_cost(*a, *b, c, c, t == 0 ? Into::Tile : Into::Sum, made));
+        if (t == 0) res = plan.make(made.out);
+        cpu::matmul(*a, *b, *res, tiled_work(plan, made.tiled), t > 0);
     }
     return res;
 }

@@ -31,8 +31,8 @@ arguments) and the top-k eigensolvers' block product `M @ X` (four vectors a rea
 panel for dense float64 or integer storage, the packed kernel w columns wide for a float64
 triangle or symmetric / antisymmetric class). The panels are the same in RAM and in a file (they
 depend on the shape and the dtype only), so the values never depend on where the matrix lives.
-The matrix-vector plan names the route: `ram.matvec` while the file fits in the room,
-`ooc.panel_product` past it (`pc.last_io_trace(op)["plan"]`). The block solver's basis (2 n m
+The matrix-vector plan declares one read of the matrix, whether its file fits in the room or not
+(`pc.last_io_trace(op)["plan"]`: its passes, and what it wants to hold of the file). The block solver's basis (2 n m
 doubles) is planned too: in RAM while it fits, a file past the room, and refused with the
 numbers when even its projected problem does not fit.
 
@@ -88,11 +88,11 @@ split of the same call changes last bits.) At n = 16,000 under a 3 GB limit `A @
 (236 GB on the mapped files) in 60 s (388 s); in RAM 32.5 s.
 Integer products keep their exact k-panels (`cpu::int_product_panels`). Their three panel buffers
 (B's k-panel, A's row block, its product) are the working memory of the entry's
-plan (`cpu::int_panel_route`): wanted a 64 MB panel each, shorter k-panels and row blocks with
+plan (`cpu::int_panel_bytes`): wanted a 64 MB panel each, shorter k-panels and row blocks with
 less room (exact sums in any panels: the same values), at least 16 MB held whatever the grant. They
 took 256 MB whatever the room, and a 300 MB container's int32 product at n = 6,000 was killed;
 it runs there in 6 s. A float panel product's (`cpu::product_panels`, the thin
-route) are the shape's alone, claimed by its plan (`cpu::panel_route`).
+route) are the shape's alone, claimed by its plan (`cpu::panel_bytes`).
 
 ## Dense factorizations: the slab LU and Cholesky
 

@@ -139,23 +139,14 @@ PYCAUSET_DOOR(budget) bool place_in_ram(uint64_t bytes, bool claimed = false);
 // cgroup's total less PyCauset's private memory, its other mapped files' pages and the claims.
 // Pages past it are let go first after their use (io::StoredRows), so a pass reads only
 // the range less what stays, where the LRU would evict every page before its next use (528: a
-// 1.02 GB file in 1 GiB read 130 GB in 155 passes). A claim made for the range's own pages (a
-// plan's RAM route whose working memory is the operand's file: Claim's `pages`) is left out of
-// the claims, as the write-behind's resident part is (counted against it, a 128 MB file in a
-// 346 MB container was let go at every pass: 117 ms against 19). An estimate: it moves reads,
-// never values.
+// 1.02 GB file in 1 GiB read 130 GB in 155 passes). An estimate: it moves reads, never values.
 PYCAUSET_DOOR(budget) uint64_t keep_resident(const void* p, uint64_t bytes, uint64_t in_flight);
 
 // Working memory for the length of a call. Granted: `want` when it fits the room, else what fits
 // (halved while the pressure is rising, `min` only while it is high), never below `min`; below
 // `min` the claim throws pycauset::storage_error naming the call before anything is allocated.
-// `pages`, when given, is the mapped range whose pages the claim is for (keep_resident).
 // Min::overdraft: `min` is granted past the room, never refused (Plan::step's floor: the memory
 // below which a step reads its operand several times over; counted in claimed() like any claim).
-struct Pages {
-    const void* p = nullptr;
-    uint64_t bytes = 0;
-};
 // The memory a step may take by giving back PyCauset's file pages in memory: the larger of
 // room_for_files() and those pages (the process's mapped file pages; on Windows the working set's
 // shared part). Past the memory they are all the cache there is: 3.4 GB of an operand's pages,
@@ -167,17 +158,15 @@ PYCAUSET_DOOR(budget) uint64_t room_giving_back_files();
 enum class Min { refused, overdraft };
 class Claim {
 public:
-    Claim(uint64_t min, uint64_t want, Pages pages = {}, Min floor = Min::refused);
+    Claim(uint64_t min, uint64_t want, Min floor = Min::refused);
     ~Claim();
     Claim(const Claim&) = delete;
     Claim& operator=(const Claim&) = delete;
     uint64_t bytes() const { return bytes_; }
     uint64_t min() const { return min_; }
-    Pages pages() const { return pages_; }
 
 private:
     uint64_t bytes_;
-    Pages pages_;
     uint64_t min_;
 };
 

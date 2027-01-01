@@ -572,7 +572,7 @@ core::Cost krylov_cost(const MatrixBase& a, double basis, double held, double pa
     // A, read once a block product: declared, so its residency is the plan's from the start (it
     // was settled by the first product's own plan, after the basis had taken its room).
     if (const auto mp = a.shared_mapper(); mp && !mp->is_pending()) c.add_operand(mp.get(), mp->get_data_size());
-    c.bound_storage = false;  // (the products' storage is their own plans')
+    c.makes_all = true;
     c.why = "the block Krylov basis's projected problem and Ritz vectors";
     c.hint = "Ask for fewer eigenvalues (k) or a smaller subspace (m)";
     return c;

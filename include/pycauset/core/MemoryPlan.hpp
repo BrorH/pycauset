@@ -75,6 +75,13 @@ enum class How : uint8_t {
     Placed,  // some values placed among zeros, or none at all: cleared first
 };
 
+// How the call reads its operands while it writes its result: whether the result may go over the storage of one
+// (Destination.hpp: A += x, out=).
+enum class Reads : uint8_t {
+    ByElement,  // each element is read before the result's at its place is written: over an operand of its own layout
+    Whole,      // any element of an operand may be read after any of the result is written (a product): over none
+};
+
 // What a new storage holds: a matrix of a class (`has_diagonal`: a triangle's), or a vector of rows values.
 struct Shape {
     uint64_t rows = 0, cols = 1;
@@ -126,9 +133,9 @@ public:
         return *this;
     }
     // The call's result. The open destination is asked first (Destination.hpp: `A += x`, out=, a save's section):
-    // where it takes the result, the call declares no new bytes. `reads`: the operands read while it is written.
-    // A second result is new storage.
-    StoreId result(const Shape& shape, How how, std::span<const MatrixBase* const> reads);
+    // where it takes the result, the call declares no new bytes. `reads`: the operands read while it is written, as
+    // `as` says. A second result is new storage.
+    StoreId result(const Shape& shape, How how, std::span<const MatrixBase* const> reads, Reads as = Reads::ByElement);
     // A result that is never a destination's storage: one of several (svd's U, s and V^H), or one returned as
     // another view of what is stored (lu_factor's F, its columns the stored rows).
     StoreId returned(const char* name, const Shape& shape, How how);
@@ -137,6 +144,12 @@ public:
     // A temporary the call works on in memory (a kernel's square buffers): kept there by the plan, or the call refused
     // (but for a thread that asked for files).
     StoreId temp_in_ram(const char* name, const Shape& shape, How how);
+    // A temporary of rows x cols words of a type no matrix holds (int128 sums): Plan::make_block.
+    template <typename T>
+    StoreId block(const char* name, uint64_t rows, uint64_t cols, How how) {
+        static_assert(sizeof(T) % sizeof(int64_t) == 0);
+        return temp(name, Shape::of<int64_t>(rows, cols * (sizeof(T) / sizeof(int64_t))), how);
+    }
     int stores() const { return n_; }
     const Declared& store(int i) const { return at_[i]; }
     // The first result declared, the one a route's `sweeps` and `result_in_ram` speak of; -1: none.
@@ -172,15 +185,24 @@ private:
     int n_ = 0;
 };
 
+// A declared block of words (Stores::block), row by row, while it lives.
+template <typename T>
+class Block {
+public:
+    T* data() const { return data_; }
+
+private:
+    friend class Plan;
+    Block(std::shared_ptr<MatrixBase> storage, void* data) : storage_(std::move(storage)), data_(static_cast<T*>(data)) {}
+    std::shared_ptr<MatrixBase> storage_;
+    T* data_;
+};
+
 struct Route {
     const char* name = "ram";
     uint64_t work_min = 0, work_want = 0;  // working memory claimed for the call, bytes
     uint64_t temp_bytes = 0;               // storage the route may write out beside its result (a bound)
     double passes = 1.0;                   // reads of the operands' storage (the default sweeps)
-    // The mapped operand whose pages the working memory is (a RAM route over a file), named on the
-    // claim so that keeping those pages (budget::keep_resident) does not count it against them.
-    const void* pages = nullptr;
-    uint64_t pages_bytes = 0;
     // The passes at a given working memory, for a route whose reads depend on what it holds (the
     // tiled product's held strips): the plan asks it at the work it would claim, so the cost asks
     // the budget nothing. None: `passes` at any work.
@@ -354,6 +376,13 @@ public:
     // The same for a declared vector. `as`: its dtype where it is known only now (an exact sum's int64 or uint64),
     // of the declared bytes.
     std::unique_ptr<VectorBase> make_vector(StoreId id, DataType as = DataType::UNKNOWN);
+    // The same for a declared block of T (Stores::block).
+    template <typename T>
+    Block<T> make_block(StoreId id) {
+        void* data = nullptr;
+        auto storage = make_words(id, data);
+        return {std::move(storage), data};
+    }
 
     const Route& route() const;
     int route_index() const;  // its index in the cost (Cost::routes); 0 with no plan
@@ -538,6 +567,7 @@ private:
     static const char* name_of(const Cost& cost);
     void take_part(const Cost& cost, Handed handed);
     int of_whole(StoreId id) const;
+    std::shared_ptr<MatrixBase> make_words(StoreId id, void*& data);
     template <typename Build>
     auto making(StoreId id, const Build& build);
     std::unique_ptr<State> s_;

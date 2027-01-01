@@ -30,21 +30,34 @@ void matmul(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, uint64
 // An integer product (operands of any class and view, values integers with |a| <= A, |b| <= B)
 // into a plain DenseMatrix of an integer dtype, as exact float GEMM panels read through the shared
 // reader. Contract at the definition (CpuProductPanels.cpp); false outside it. `work`: the working
-// memory of the entry plan made from int_panel_route (its panels: Plan::working).
+// memory of the entry's plan, of int_panel_bytes wanted (its panels: Plan::working).
 bool int_product_panels(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, int128 A, int128 B,
                         uint64_t work);
-// The storage the dense kernel's exact integer product past one dgemm (digits of A and B, summed
-// in 128 bits: CpuMatmul.cpp) makes beside its result, for operands of magnitudes at most A, B.
-uint64_t int_split_storage_bytes(uint64_t m, uint64_t k, uint64_t n, int128 A, int128 B);
+// An exact integer product past one dgemm, in digits of A and B summed in 128 bits (CpuMatmul.cpp): p digits
+// of w bits, and its storages, declared in the entry's cost for operands of magnitudes at most A, B (p 0, none
+// declared: no digit width is exact). Then the product under that cost's plan: dense operands and result of one
+// integer dtype, plain values. False (nothing written) where a partial sum passes 128 bits.
+struct IntDigits {
+    int w = 0, p = 0;
+    core::StoreId a, b, product, sums;
+    // The traffic past the memory of the nth of these: the digits are written once and read once for every digit of
+    // the other operand; the product and the sums are rewritten for every pair.
+    core::Sweeps sweeps(int nth) const {
+        const double x = p;
+        return nth < 2 ? core::Sweeps{x, 1} : core::Sweeps{x * x, x * x};
+    }
+};
+IntDigits declare_int_digits(core::Cost& cost, uint64_t m, uint64_t k, uint64_t n, int128 A, int128 B);
+bool int_product_digits(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, const IntDigits& digits, core::Plan& plan);
 // A product of any classes, dtypes and views into a plain DenseMatrix of a BLAS dtype, as GEMM
 // panels of A's rows read in that dtype through the shared reader (CpuProductPanels.cpp), under
-// the plan made from panel_route(a, b, the result's dtype).
+// a plan that wants panel_bytes(a, b, the result's dtype).
 void product_panels(const MatrixBase& a, const MatrixBase& b, MatrixBase& result);
-// The panel products' route for the entry's plan (core::Cost): their panel buffers' working
-// memory, wanted a 64 MB panel each (the integer product's shorter with less room, at least 16 MB
-// held). int_panel_route: none outside int_product_panels' exact panels.
-std::optional<core::Route> int_panel_route(const MatrixBase& a, const MatrixBase& b, int128 A, int128 B);
-core::Route panel_route(const MatrixBase& a, const MatrixBase& b, DataType t);
+// The panel products' working memory for the entry's plan, in bytes: their panel buffers, wanted a
+// 64 MB panel each (the integer product's shorter with less room, at least 16 MB
+// held). int_panel_bytes: none outside int_product_panels' exact panels.
+std::optional<uint64_t> int_panel_bytes(const MatrixBase& a, const MatrixBase& b, int128 A, int128 B);
+uint64_t panel_bytes(const MatrixBase& a, const MatrixBase& b, DataType t);
 
 void matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, VectorBase& result);
 // y = M x, one ?gemv a panel of stored rows (the panel product, src/compute/ooc/PanelProduct.cpp).

@@ -1,0 +1,570 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5796",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868573184,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "007665a97cf2886ac588c19744140833a23005eb",
+  "time": "2026-12-31T23:12:13+00:00",
+  "author_time": "2026-12-31T23:12:13+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-v6ovri",
+  "subject": "Drop a variable the claim no longer reads"
+ },
+ "benchmarks": [
+  {
+   "group": null,
+   "name": "trace XY[new]",
+   "fullname": "products_past_memory::::trace XY[new]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 14.4,
+    "max": 14.4,
+    "mean": 14.4,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 14.4,
+    "iqr": 0.0,
+    "q1": 14.4,
+    "q3": 14.4,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 14.4,
+    "hd15iqr": 14.4,
+    "ops": 0.06944444444444445,
+    "total": 14.4,
+    "iterations": 1
+   }
+  },
+  {
+   "group": null,
+   "name": "trace XY files written[new]",
+   "fullname": "products_past_memory::::trace XY files written[new]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "MB",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 58.0,
+    "max": 58.0,
+    "mean": 58.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 58.0,
+    "iqr": 0.0,
+    "q1": 58.0,
+    "q3": 58.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 58.0,
+    "hd15iqr": 58.0,
+    "ops": 0.017241379310344827,
+    "total": 58.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": null,
+   "name": "trace XX[new]",
+   "fullname": "products_past_memory::::trace XX[new]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 56.1,
+    "max": 56.1,
+    "mean": 56.1,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 56.1,
+    "iqr": 0.0,
+    "q1": 56.1,
+    "q3": 56.1,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 56.1,
+    "hd15iqr": 56.1,
+    "ops": 0.017825311942959002,
+    "total": 56.1,
+    "iterations": 1
+   }
+  },
+  {
+   "group": null,
+   "name": "trace XX files written[new]",
+   "fullname": "products_past_memory::::trace XX files written[new]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "MB",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 4282.0,
+    "max": 4282.0,
+    "mean": 4282.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4282.0,
+    "iqr": 0.0,
+    "q1": 4282.0,
+    "q3": 4282.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4282.0,
+    "hd15iqr": 4282.0,
+    "ops": 0.00023353573096683791,
+    "total": 4282.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": null,
+   "name": "X@v[new]",
+   "fullname": "products_past_memory::::X@v[new]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.1,
+    "max": 1.1,
+    "mean": 1.1,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.1,
+    "iqr": 0.0,
+    "q1": 1.1,
+    "q3": 1.1,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.1,
+    "hd15iqr": 1.1,
+    "ops": 0.9090909090909091,
+    "total": 1.1,
+    "iterations": 1
+   }
+  },
+  {
+   "group": null,
+   "name": "X@v files written[new]",
+   "fullname": "products_past_memory::::X@v files written[new]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "MB",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 0.0,
+    "max": 0.0,
+    "mean": 0.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0,
+    "iqr": 0.0,
+    "q1": 0.0,
+    "q3": 0.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0,
+    "hd15iqr": 0.0,
+    "ops": 0.0,
+    "total": 0.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": null,
+   "name": "X@v again[new]",
+   "fullname": "products_past_memory::::X@v again[new]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.1,
+    "max": 1.1,
+    "mean": 1.1,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.1,
+    "iqr": 0.0,
+    "q1": 1.1,
+    "q3": 1.1,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.1,
+    "hd15iqr": 1.1,
+    "ops": 0.9090909090909091,
+    "total": 1.1,
+    "iterations": 1
+   }
+  },
+  {
+   "group": null,
+   "name": "X@v again files written[new]",
+   "fullname": "products_past_memory::::X@v again files written[new]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "MB",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 0.0,
+    "max": 0.0,
+    "mean": 0.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0,
+    "iqr": 0.0,
+    "q1": 0.0,
+    "q3": 0.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0,
+    "hd15iqr": 0.0,
+    "ops": 0.0,
+    "total": 0.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": null,
+   "name": "trace XY[old]",
+   "fullname": "products_past_memory::::trace XY[old]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 14.0,
+    "max": 14.0,
+    "mean": 14.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 14.0,
+    "iqr": 0.0,
+    "q1": 14.0,
+    "q3": 14.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 14.0,
+    "hd15iqr": 14.0,
+    "ops": 0.07142857142857142,
+    "total": 14.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": null,
+   "name": "trace XY files written[old]",
+   "fullname": "products_past_memory::::trace XY files written[old]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "MB",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 58.0,
+    "max": 58.0,
+    "mean": 58.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 58.0,
+    "iqr": 0.0,
+    "q1": 58.0,
+    "q3": 58.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 58.0,
+    "hd15iqr": 58.0,
+    "ops": 0.017241379310344827,
+    "total": 58.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": null,
+   "name": "trace XX[old]",
+   "fullname": "products_past_memory::::trace XX[old]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 53.2,
+    "max": 53.2,
+    "mean": 53.2,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 53.2,
+    "iqr": 0.0,
+    "q1": 53.2,
+    "q3": 53.2,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 53.2,
+    "hd15iqr": 53.2,
+    "ops": 0.018796992481203006,
+    "total": 53.2,
+    "iterations": 1
+   }
+  },
+  {
+   "group": null,
+   "name": "trace XX files written[old]",
+   "fullname": "products_past_memory::::trace XX files written[old]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "MB",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 4282.0,
+    "max": 4282.0,
+    "mean": 4282.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4282.0,
+    "iqr": 0.0,
+    "q1": 4282.0,
+    "q3": 4282.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4282.0,
+    "hd15iqr": 4282.0,
+    "ops": 0.00023353573096683791,
+    "total": 4282.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": null,
+   "name": "X@v[old]",
+   "fullname": "products_past_memory::::X@v[old]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.1,
+    "max": 1.1,
+    "mean": 1.1,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.1,
+    "iqr": 0.0,
+    "q1": 1.1,
+    "q3": 1.1,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.1,
+    "hd15iqr": 1.1,
+    "ops": 0.9090909090909091,
+    "total": 1.1,
+    "iterations": 1
+   }
+  },
+  {
+   "group": null,
+   "name": "X@v files written[old]",
+   "fullname": "products_past_memory::::X@v files written[old]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "MB",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 0.0,
+    "max": 0.0,
+    "mean": 0.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0,
+    "iqr": 0.0,
+    "q1": 0.0,
+    "q3": 0.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0,
+    "hd15iqr": 0.0,
+    "ops": 0.0,
+    "total": 0.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": null,
+   "name": "X@v again[old]",
+   "fullname": "products_past_memory::::X@v again[old]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.1,
+    "max": 1.1,
+    "mean": 1.1,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.1,
+    "iqr": 0.0,
+    "q1": 1.1,
+    "q3": 1.1,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.1,
+    "hd15iqr": 1.1,
+    "ops": 0.9090909090909091,
+    "total": 1.1,
+    "iterations": 1
+   }
+  },
+  {
+   "group": null,
+   "name": "X@v again files written[old]",
+   "fullname": "products_past_memory::::X@v again files written[old]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "MB",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 0.0,
+    "max": 0.0,
+    "mean": 0.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0,
+    "iqr": 0.0,
+    "q1": 0.0,
+    "q3": 0.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0,
+    "hd15iqr": 0.0,
+    "ops": 0.0,
+    "total": 0.0,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-31T23:48:44.671129+00:00",
+ "version": "5.1.0",
+ "suite": "products_past_memory",
+ "argv": [],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "n": 33000,
+  "operands": "two 8.7 GB float64 .npy files",
+  "base": "r2 at f284b5d8",
+  "env": {
+   "PYCAUSET_GUARD_PID": "30963"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 161.688
+}
