@@ -5,7 +5,6 @@
 "src/compute/cpu/CpuBlockKrylov.cpp",
 "src/compute/cpu/CpuLinalg.cpp",
 "src/compute/cpu/CpuMatmul.cpp",
-"src/compute/cpu/CpuMatrixFunctions.cpp",
 "src/compute/cpu/CpuMatvecHalf.cpp",
 "src/compute/cpu/CpuMatvecPacked.cpp",
 "src/compute/cpu/CpuProductPanels.cpp",

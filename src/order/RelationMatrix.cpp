@@ -325,11 +325,15 @@ std::unique_ptr<TriangularMatrix<bool>> moved_matrix(const MatrixBase& before, s
     return std::move(out);
 }
 
-bool build_planned(const MatrixBase& m) {
+bool unbuilt(const MatrixBase& m) {
     const auto mp = m.shared_mapper();
-    if (!mp || !mp->is_pending() || !std::dynamic_pointer_cast<const RelationRecipe>(mp->recipe())) return false;
+    return mp && mp->is_pending() && std::dynamic_pointer_cast<const RelationRecipe>(mp->recipe());
+}
+
+bool build_planned(const MatrixBase& m) {
+    if (!unbuilt(m)) return false;
     const PlannedBuild planned;
-    mp->ensure();
+    m.shared_mapper()->ensure();
     return true;
 }
 

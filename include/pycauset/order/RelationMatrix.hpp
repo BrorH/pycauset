@@ -91,6 +91,8 @@ public:
     PlannedBuild& operator=(const PlannedBuild&) = delete;
 };
 
+// Whether the bits behind m's storage (a causal matrix of a relation, or a view or closure sharing it) are not built yet.
+bool unbuilt(const MatrixBase& m);
 // Builds the bits behind m's storage now, on this thread, as planned (no notice), when m (a causal
 // matrix of a relation, or a view or closure sharing its storage) has them pending; true if it did.
 // A planned build must happen here, not inside a parallel loop: PlannedBuild is per thread.

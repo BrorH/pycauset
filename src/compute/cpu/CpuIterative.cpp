@@ -1,7 +1,7 @@
 // cpu::eig_topk (the top-k eigenpairs: structure rules, the dense route, the block solver
 // call, Spectra Arnoldi for general input; eigvals_skew / eig_skew too) and eigvals_arnoldi (a
 // forwarder to it).
-#include "pycauset/core/InMemory.hpp"
+#include "pycauset/math/Load.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include <Spectra/GenEigsSolver.h>
 #include <Spectra/Util/SimpleRandom.h>
@@ -52,22 +52,6 @@
 
 namespace pycauset {
 using namespace cpu_detail;
-
-namespace {
-core::PoolScratch<double> to_memory_flat_real_square(const MatrixBase& m) {
-    const uint64_t rows = m.rows();
-    const uint64_t cols = m.cols();
-    if (rows != cols) {
-        throw std::runtime_error("Operation requires square matrix");
-    }
-
-    const uint64_t n = rows;
-    core::PoolScratch<double> mat(n * n);
-    pycauset::read_rows(m, 0, n, mat.data());
-    return mat;
-}
-
-} // namespace
 
 namespace {
 
@@ -560,14 +544,12 @@ namespace {
 core::Line<double> skew_hermitian_solve(const MatrixBase& a, core::PoolScratch<std::complex<double>>& h, bool vectors,
                                          const char* op) {
     const uint64_t n = a.rows();
-    auto data = to_memory_flat_real_square(a);  // folds in the matrix scalar
+    h = load_copy<std::complex<double>>(a, Order::Rows);
     // ?heevd returns nan for an infinite element with info 0 (an exactly skew-symmetric matrix has
     // no nan: nan != -nan fails the check). NumPy's eigvalsh / eigh raise here.
-    if (!std::all_of(data.begin(), data.end(), [](double x) { return std::isfinite(x); }))
+    if (!std::all_of(h.begin(), h.end(), [](const std::complex<double>& x) { return std::isfinite(x.real()); }))
         throw std::runtime_error(std::string(op) + ": the matrix has an inf or nan element");
-    h = core::PoolScratch<std::complex<double>>(n * n);
-    for (uint64_t idx = 0; idx < n * n; ++idx) h[idx] = std::complex<double>(0.0, data[idx]);
-    data = {};
+    for (auto& x : h) x = std::complex<double>(0.0, x.real());
     core::Line<double> mu(n);
     lapack_int info = blas::heevd(LAPACK_COL_MAJOR, vectors ? 'V' : 'N', 'U', static_cast<lapack_int>(n), h,
                                   static_cast<lapack_int>(n), mu);

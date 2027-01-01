@@ -9,13 +9,16 @@
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/ViewRead.hpp"
+#include "pycauset/order/RelationMatrix.hpp"
 
 namespace pycauset {
 
 namespace {
 template <typename T>
 uint64_t staging(const MatrixBase& a) {
-    return reads_stored<T>(a) || !(columns_by_bands<T>(a) || columns_by_bands<T>(*a.transpose())) ? 0 : std::min<uint64_t>(kLoadBand, a.rows() * a.cols() * sizeof(T));
+    // (A relation not built yet has no bits to ask of before the plan that builds them.)
+    if (!order::unbuilt(a) && (reads_stored<T>(a) || !(columns_by_bands<T>(a) || columns_by_bands<T>(*a.transpose())))) return 0;
+    return std::min<uint64_t>(kLoadBand, a.rows() * a.cols() * sizeof(T));
 }
 }  // namespace
 

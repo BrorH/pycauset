@@ -448,7 +448,7 @@ hand a mapping to a BLAS routine:
 | `DigitProduct` | an integer product's float64 digits | step 6, tiles |
 | `TriangularSolve` | `?trsm` on a triangle's dense form and the solution | step 5, slabs |
 | `CausalPropagator` | `compute_k`'s dense a I + C, inverted in place | step 5, slabs |
-| `ProductVectors` | the vectors beside a matrix read in panels | step 6, tiles |
+| `ProductVectors` | the vectors beside a matrix read in panels | step 3, piece F5 part 2 (`core::Line`) |
 | `DotBlocks` | blocks of 8,192 values read once in order | step 6, tiles |
 | `KrylovProjection` | the small projected problem, in Eigen's own matrix | step 7, sweeps |
 

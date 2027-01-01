@@ -207,14 +207,15 @@ SolveCost slab_solve_cost(uint64_t n, uint64_t nrhs, DataType dt, uint64_t temps
     c.x = c.returned("result", {n, nrhs, dt}, core::How::Once);
     c.add_operand(f.storage, f.bytes);
     // A block of X's columns (column-major) and two chunks of the factor (the one in use, the next).
-    const uint64_t work = slab_solve_work(n, nrhs, elem, 1);
+    const uint64_t pivots = std::max<uint64_t>(n, 1) * sizeof(lapack_int);
+    const uint64_t work = slab_solve_work(n, nrhs, elem, 1) + pivots;
     // One block at a time (the factor in memory: nothing to save by more), or a group of blocks
     // (solve_group, from the work the plan grants), up to every block at once: the factor read past
     // the memory once a group (its lower half forwards, its upper half backwards: an inverse at
     // n = 54,000 read its 23 GB factor about 95 times a block at a time, catalog 852), X written a
     // group's columns at a time. The plan weighs both by their bytes (sweeps).
     c.routes[0] = core::Route{"ram.slab_solve", work, work, temps, 2.0};
-    c.routes[1] = core::Route{"ooc.slab_solve", work, slab_solve_work(n, nrhs, elem, blocks), temps,
+    c.routes[1] = core::Route{"ooc.slab_solve", work, slab_solve_work(n, nrhs, elem, blocks) + pivots, temps,
                               1.0 + static_cast<double>(blocks)};
     c.routes[1].passes_at = [=](uint64_t granted) {
         const uint64_t g = solve_group(n, nrhs, elem, granted);
@@ -338,14 +339,14 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, MatrixBase& fs, uint
     if (m == 0 || n == 0) return;
     const uint64_t w = slab_columns(m, n, sizeof(T));
     const uint64_t slabs = (n + w - 1) / w;
-    const core::Line<lapack_int> ipiv(std::max<uint64_t>(k, 1));  // 1-based, absolute
     // Past the memory: a group of g slabs and two chunks of the earlier ones (in use, next) in
     // buffers; in memory the slabs are F's own columns, one at a time. The same calls either way.
     const uint64_t g = f_file ? slab_group(m, n, sizeof(T), work, false) : 1;
     const uint64_t u = chunk_columns(w);
     // (The earlier chunks' two buffers, the one in use and the next, are the stored-rows source's
     // past the memory: its reads, drawn from the plan's work; in memory F's own columns.)
-    const core::Plan least = past_work(f_file ? (g * w + 2 * u) * m * sizeof(T) : 0, work);
+    const core::Plan least = past_work((f_file ? (g * w + 2 * u) * m : 1) * sizeof(T) + std::max<uint64_t>(k, 1) * sizeof(lapack_int), work);
+    const core::Line<lapack_int> ipiv(std::max<uint64_t>(k, 1));  // 1-based, absolute
     const core::PoolScratch<T> sbuf(f_file ? g * w * m : 1);
     const core::Ram<T> own = core::InMemory<T>::storage(fs);  // (null: F is a file)
     const access::Layout F = factor_rows(f, m, n, sizeof(T), f_file);
@@ -481,8 +482,6 @@ void solve_by_chunks(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, 
     // in the same order whatever the group, so the group moves the factor's reads only, never a value.
     const uint64_t group = solve_group(n, nrhs, sizeof(T), work);
     const uint64_t span = std::min(nrhs, group * cb);  // X's columns of one group
-    const core::Line<lapack_int> ipiv(piv ? n : 0);
-    for (uint64_t i = 0; i < ipiv.size(); ++i) ipiv[i] = static_cast<lapack_int>(piv[i] + 1);
     // The inverse's p: the interchanges in order on 0 .. n-1 (row r of P^T v is v[p(r)]).
     std::vector<uint64_t> perm(inverse ? n : 0);
     for (uint64_t i = 0; i < perm.size(); ++i) perm[i] = i;
@@ -490,8 +489,10 @@ void solve_by_chunks(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, 
     // The factor read a chunk of a slab's columns at a time (two in memory: in use, next).
     const uint64_t u = chunk_columns(w);
     // (Its two buffers past the memory are the stored-rows source's, drawn from the plan's work.)
-    const core::Plan least = past_work((span + (f_file ? 2 * u : 0)) * n * sizeof(T), work);
+    const core::Plan least = past_work((span + (f_file ? 2 * u : 0)) * n * sizeof(T) + std::max<uint64_t>(n, 1) * sizeof(lapack_int), work);
     const core::PoolScratch<T> xbuf(span * n);
+    const core::Line<lapack_int> ipiv(piv ? n : 0);
+    for (uint64_t i = 0; i < ipiv.size(); ++i) ipiv[i] = static_cast<lapack_int>(piv[i] + 1);
     const access::Layout F = factor_rows(f, n, folded ? n + nrhs : n, sizeof(T), f_file);
     const std::optional<core::ReadRoute> route = factor_route(fs, F);  // (F is only read)
     const blas_int N = static_cast<blas_int>(n);

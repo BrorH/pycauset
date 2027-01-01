@@ -32,7 +32,7 @@ enum class Lies : uint8_t {
     DigitProduct,      // step 6 (tiles): an integer product's float64 digits, one digit product and their sums
     TriangularSolve,   // step 5 (slabs): ?trsm on a triangle's dense form, and the solution it overwrites
     CausalPropagator,  // step 5 (slabs): compute_k's dense a I + C, inverted in place
-    ProductVectors,    // step 6 (tiles): the vectors (or few columns) beside a matrix read in panels, and the product
+    ProductVectors,    // step 3, F5 part 2 (core::Line): the vectors (or few columns) beside a matrix read in panels, and the product
     DotBlocks,         // step 6 (tiles): blocks of 8,192 values, read once in order, of a dot product or a sum of squares
     KrylovProjection,  // step 7 (sweeps): a small projected eigenproblem in Eigen's own matrix
     kCount

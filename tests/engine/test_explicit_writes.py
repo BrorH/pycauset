@@ -290,7 +290,8 @@ def test_a_calls_mapped_files_together_stay_within_its_plans_room():
     F6): lu's L and U (19 MB each, 30 MB of room) went Mapped both, 38 MB through the mapping; now
     the first is and the second is past what is left (it goes through the mapping still, as
     scattered pieces: U's rows, written by columns). (The room is 30 MB past the factor's own
-    claim: the slab LU's buffers, 55 MB, claimed since catalog 676.)"""
+    claim: the slab LU's buffers, 55 MB, claimed since catalog 676. The factor's pivots and the row order are files
+    here too, written by the shared writer: the two other mapped ones.)"""
     n = 2200
     a = np.random.default_rng(0).standard_normal((n, n))
     with _Explicit():
@@ -305,7 +306,7 @@ def test_a_calls_mapped_files_together_stay_within_its_plans_room():
             P, L, U = pc.lu(A)
             log = [k for k in native._debug_kernel_log_stop() if k.startswith("io.write.")]
             ledger = {k: v >> 20 for k, v in native._memory_pressure().items() if k.startswith("held_")}
-        assert sorted(log) == ["io.write.mapped: fits in memory", "io.write.mapped: scattered pieces"], (log, ledger)
+        assert sorted(log) == ["io.write.mapped: fits in memory"] * 3 + ["io.write.mapped: scattered pieces"], (log, ledger)
         for x, e in zip((P, L, U), ref, strict=True):
             np.testing.assert_array_equal(np.asarray(x), e)
 
