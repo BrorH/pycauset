@@ -178,7 +178,9 @@ def _values(dtype, *shape):
     x = np.random.default_rng(5).integers(-4, 5, shape)
     if dtype == "bool":
         return x > 0
-    return (x / 8 + (1j * x[::-1] if dtype.startswith("complex") else 0) if np.dtype(dtype).kind in "fc" else x).astype(dtype)
+    if np.dtype(dtype).kind in "fc":
+        x = x / 8 + (1j * x[::-1] if dtype.startswith("complex") else 0)
+    return x.astype(dtype)
 
 
 @pytest.mark.parametrize("name", ["sum", "mean", "nanmean"])
@@ -213,7 +215,8 @@ def _matrices(dtype):
 @pytest.mark.parametrize("vector", ["bool", "int8", "float32", "float64", "complex128"])
 @pytest.mark.parametrize("dtype", ["bool", "int32", "int64", "float16", "float32", "float64", "complex128"])
 def test_a_matrix_times_a_vector_is_the_same_from_files(checked, dtype, vector):
-    """The vectors are read and written by parts (math/Load.hpp); the I/O check names a part that went around the writer."""
+    """The vectors are read and written by parts (math/Load.hpp); the I/O check names a part that went
+    around the writer."""
     for name, make in _matrices(dtype):
         want, got = (place(lambda: (lambda A: pc.materialize(A @ pc.vector(_values(vector, A.shape[1]))))(make()))
                      for place in (lambda f: f(), _in_files))
@@ -225,7 +228,7 @@ def test_a_matrix_times_a_vector_is_the_same_from_files(checked, dtype, vector):
 
 @pytest.mark.parametrize("thread", ["float64", "float32"])
 def test_a_sum_that_is_not_finite_is_read_again_as_complex(checked, thread):
-    """A real matrix takes a complex vector as two real ones, and the result's file is written a second time when a sum is
+    """A real matrix takes a complex vector as two real ones, and the result's file is written again when a sum is
     not finite: NumPy's nan of inf * 0j."""
     a = np.random.default_rng(6).standard_normal((400, 400)).astype(thread)
     v = np.ones(400, dtype=complex)
@@ -268,7 +271,8 @@ def test_a_stored_row_past_the_bound_of_a_line_is_taken_in_windows():
 
 @pytest.mark.parametrize("dtype", ["bool", "int8", "uint64", "float16", "float32", "complex128"])
 def test_an_export_is_a_copy_in_memory_for_every_class(dtype):
-    """Also where the plan puts every new storage on a file: no array lies on a temporary file (maintainer, 1 January 2027)."""
+    """Also where the plan puts every new storage on a file: no array lies on a temporary file (decided
+    1 January 2027)."""
     for name, make in _matrices(dtype):
         for view in (lambda m: m, lambda m: m.T, lambda m: m[1:5, 2:], lambda m: m.conj()):
             A = view(make())
@@ -281,7 +285,8 @@ def test_an_export_is_a_copy_in_memory_for_every_class(dtype):
             np.testing.assert_array_equal(got[:3, :3], want, err_msg=name)
 
 
-@pytest.mark.parametrize("name", ["dense", "transposed", "window", "triangle", "symmetric", "diagonal", "vector", "blocks"])
+@pytest.mark.parametrize("name", ["dense", "transposed", "window", "triangle", "symmetric", "diagonal", "vector",
+                                  "blocks"])
 def test_an_export_that_does_not_fit_is_refused(name):
     """Every class, by the same rule and before any work: the text points to a file NumPy can open itself."""
     n = 1800  # 26 MB of float64

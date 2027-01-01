@@ -231,7 +231,8 @@ def test_a_refusal_for_ram_is_one_text_naming_its_bound():
         text = str(info.value)
         assert "the machine's free memory (" in text and "bounds it" in text
         assert "refused rather than swap the machine" in text and "set_memory_limit" not in text
-        for export in (np.asarray, lambda m: pc.to_numpy(m, dtype="float32"), lambda m: pc.to_numpy(m, allow_huge=True)):
+        for export in (np.asarray, lambda m: pc.to_numpy(m, dtype="float32"),
+                       lambda m: pc.to_numpy(m, allow_huge=True)):
             with pytest.raises(MemoryError, match=r"^Export to NumPy: needs about \d+ MB of RAM \(the new array\)"):
                 export(a)
     finally:
