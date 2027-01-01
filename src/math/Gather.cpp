@@ -293,10 +293,11 @@ void dense_typed(const MatrixBase& a, F&& f) {
     if (a.get_structure() == Structure::DENSE) visit_dtype(a.get_data_type(), f);
 }
 
-// A gather's result, a dense matrix of rows x cols or a vector of rows * cols values of a's dtype, and the call's plan.
+// A gather's result, a dense matrix of rows x cols or a vector of rows * cols values of a's dtype, and the call's plan
+// (`mask`: what chooses them, read beside a; or null).
 template <class M>
-Made<M> gather_result(const MatrixBase& a, uint64_t rows, uint64_t cols) {
-    const MatrixBase* const in[] = {&a};
+Made<M> gather_result(const MatrixBase& a, uint64_t rows, uint64_t cols, const MatrixBase* mask = nullptr) {
+    const MatrixBase* const in[] = {&a, mask};
     const DataType dt = a.get_data_type();
     work::add(double(rows) * double(cols), work::Route::gather);  // (the values gathered: core/WorkCount.hpp)
     if constexpr (std::is_base_of_v<VectorBase, M>) return new_vector(rows * cols, dt, every_value(dt), in);
@@ -1373,8 +1374,8 @@ void rows_matrix(const MatrixBase& a, Positions rows, Positions cols, uint64_t q
     if (rows.empty() || cols.empty()) return;
     if constexpr (rules::Rules<T>::is_bool) {
         const uint64_t stride = out.stride_bytes() / 8;
-        bits_into(a, rows, cols, q == cols.size() ? BitSink{out.data(PYCAUSET_RAW), stride, q}
-                                                  : BitSink{out.data(PYCAUSET_RAW), 0, cols.size(), q, stride});
+        uint64_t* const w = out.data(PYCAUSET_RAW);
+        bits_into(a, rows, cols, q == cols.size() ? BitSink{w, stride, q} : BitSink{w, 0, cols.size(), q, stride});
     } else {
         rows_into<T>(a, rows, cols, out, q);
     }
@@ -1663,24 +1664,38 @@ void row_offsets(MaskBits& src, uint64_t* off) {
     for (uint64_t i = 0; i < nr; ++i) off[i + 1] += off[i];
 }
 
-// The positions of the set bits of `mask` (a matrix, or a NumPy mask's bytes), in two steps, each with its plan: the
-// bits counted, then the results made at their exact length and written.
+// The first step of every mask result: the set bits of `mask` (a matrix, or a NumPy mask's bytes) counted under a
+// plan of their own. The second declares its results at their exact length, and the mask again: it is read twice.
+struct CountedMask {
+    const MatrixBase* matrix = nullptr;  // (null: a NumPy mask)
+    std::optional<core::Plan> plan;
+    MaskBits src;
+    core::PoolScratch<uint64_t> offsets;
+    const uint64_t* off = offsets.get();
+    uint64_t count = 0;
+
+    template <class Mask>
+    explicit CountedMask(const Mask& mask)
+        : matrix(storage_of(mask)), plan(entry_plan(EntryCost(std::span(&matrix, 1)))), src(mask), offsets(src.rows() + 1) {
+        debug_trace::set_last(src.trace());  // (how the mask is read)
+        row_offsets(src, offsets.get());
+        count = off[src.rows()];
+        plan.reset();
+    }
+    static const MatrixBase* storage_of(const MatrixBase& mask) { return &mask; }
+    static const MatrixBase* storage_of(const MaskRows&) { return nullptr; }
+};
+
+// The positions of the set bits of `mask`.
 template <class Mask>
 IndexResult positions_of(const Mask& mask, IndexForm form) {
-    const MatrixBase* in[] = {nullptr};
-    if constexpr (std::is_base_of_v<MatrixBase, Mask>) in[0] = &mask;
-    std::optional<core::Plan> plan(entry_plan(EntryCost(in)));
-    MaskBits src(mask);
-    debug_trace::set_last(src.trace());
-    const uint64_t nr = src.rows();
-    core::PoolScratch<uint64_t> offsets(nr + 1);
-    const uint64_t* off = offsets.get();
-    row_offsets(src, offsets.get());
+    CountedMask counted(mask);
+    MaskBits& src = counted.src;
+    const uint64_t* const off = counted.off;
     IndexResult out;
-    out.count = off[nr];
+    out.count = counted.count;
     if (form == IndexForm::Count) return out;
-    plan.reset();
-    EntryCost cost(in);
+    EntryCost cost(std::span(&counted.matrix, 1));
     const core::Shape line = core::Shape::vector(out.count, promotion::kInt);
     core::StoreId first, second;
     if (form == IndexForm::Pairs) {
@@ -1691,10 +1706,10 @@ IndexResult positions_of(const Mask& mask, IndexForm form) {
     } else {
         first = cost.returned("positions", {out.count, form == IndexForm::Argwhere ? uint64_t{2} : 1, promotion::kInt}, core::How::Once);
     }
-    plan.emplace(entry_plan(cost));
-    if (form == IndexForm::Pairs) out.rows = plan->make_vector(first), out.cols = plan->make_vector(second);
-    else if (form == IndexForm::Flat) out.flat = plan->make_vector(first);
-    else out.matrix = plan->make(first);
+    core::Plan plan = entry_plan(cost);
+    if (form == IndexForm::Pairs) out.rows = plan.make_vector(first), out.cols = plan.make_vector(second);
+    else if (form == IndexForm::Flat) out.flat = plan.make_vector(first);
+    else out.matrix = plan.make(first);
     if (out.count == 0) return out;
     const auto nc = static_cast<int64_t>(src.cols());
     const auto s = [](uint64_t x) { return static_cast<int64_t>(x); };
@@ -1720,17 +1735,15 @@ IndexResult positions_of(const Mask& mask, IndexForm form) {
 // cost two int64 vectors and a check of every position: B[B > 0] of 2000 x 2000 took 7.2 ms
 // against NumPy's 2.3). Null for bits and a transposed source.
 template <typename T>
-std::unique_ptr<VectorBase> masked_dense(const DenseMatrix<T>& a, MaskBits& src) {
+std::unique_ptr<VectorBase> masked_dense(const DenseMatrix<T>& a, CountedMask& counted) {
     if constexpr (rules::Rules<T>::is_bool) {
         return nullptr;
     } else {
         if (a.is_transposed()) return nullptr;
-        const uint64_t nr = src.rows();
-        core::PoolScratch<uint64_t> offsets(nr + 1);
-        const uint64_t* off = offsets.get();
-        row_offsets(src, offsets.get());
-        const uint64_t count = off[nr];
-        Made<VectorBase> made = gather_result<VectorBase>(a, count, 1);
+        MaskBits& src = counted.src;
+        const uint64_t* const off = counted.off;
+        const uint64_t count = counted.count;
+        Made<VectorBase> made = gather_result<VectorBase>(a, count, 1, counted.matrix);
         auto& out = cls::expect<DenseVector<T>>(*made.out);
         const int64_t k = keep_view(a, out);
         if (count == 0) return std::move(made.out);
@@ -1767,10 +1780,9 @@ std::unique_ptr<VectorBase> masked(const MatrixBase& a, const Mask& mask, uint64
         if (d.is_transposed()) return;
         if constexpr (!rules::Rules<T>::is_bool)
             if (reads_by_tiles<R>(a)) return;
-        MaskBits src(mask);
-        debug_trace::set_last(src.trace());  // (how the mask is read, then the gather)
+        CountedMask counted(mask);
         debug_trace::set_last("gather_dense_masked");
-        out = masked_dense<T>(d, src);
+        out = masked_dense<T>(d, counted);
     });
     return out;
 }

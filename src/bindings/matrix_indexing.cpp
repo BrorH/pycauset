@@ -497,7 +497,8 @@ inline AssignmentValue<T> normalize_assignment_value(const py::object& value_in,
             if (target.basic && target.line && arr.ndim() > 1)
                 throw py::value_error("setting an array element with a sequence: the target has one dimension");
             py::list flat = np.attr("asarray")(value, py::arg("dtype") = "object").attr("ravel")().attr("tolist")();
-            std::shared_ptr m = as_class<DenseMatrix<T>>(new_matrix(core::Shape::of<T>(rows, cols), core::How::Placed).out);
+            auto made = new_matrix(core::Shape::of<T>(rows, cols), core::How::Placed);
+            std::shared_ptr m = as_class<DenseMatrix<T>>(std::move(made.out));
             for (uint64_t k = 0; k < rows * cols; ++k) m->set(k / cols, k % cols, py_to_element<T>(flat[k]));
             if (arr.ndim() == 0) {
                 out.scalar = m->get(0, 0);

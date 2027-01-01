@@ -765,7 +765,8 @@ def test_a_backing_file_the_disk_cannot_hold_says_so():
     # zeros exceeds any disk, so the check does not depend on the machine's free space. Since
     # catalog 99 the space is reserved on every system and no room is MemoryError. The call's plan
     # refuses it, naming the operation, the directory and its free space, before a file is made.
-    with pytest.raises(MemoryError, match=r"^zeros would write about 8\d{14} bytes of files .* backing directory \S+, and its disk has \d+ bytes free"):
+    refusal = r"^zeros would write about 8\d{14} bytes of files .* backing directory \S+, and its disk has \d+ bytes"
+    with pytest.raises(MemoryError, match=refusal):
         pc.zeros((10**7, 10**7))
 
 

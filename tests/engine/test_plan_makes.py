@@ -414,8 +414,21 @@ def test_nonzero_declares_exactly_what_it_found():
     assert plans[-1] == 2 * 8 * b.sum() and sum(plans[1:-1]) == 0  # (the import, the count, the results)
 
 
-@pytest.mark.parametrize("make", [lambda: nat.TriangularMatrix(2**45, dtype="bool"), lambda: nat.DenseVector(2**63 - 1, dtype="int8"),
-                                  lambda: pc.zeros((2**62, 4))])
+def test_a_masks_count_and_its_values_each_name_the_mask():
+    """The mask is read twice, so both plans have it as an operand; the values' plan has the matrix too."""
+    n = 3000
+    a, mask = pc.ones((n, n)), pc.matrix(np.ones((n, n), bool))
+    nat._debug_kernel_log_start()
+    try:
+        picked = a[mask]
+    finally:
+        log = nat._debug_kernel_log_stop()
+    operands = [re.findall(r"operand (\d+) MB", line) for line in log if line.startswith("plan:")]
+    assert len(picked) == n * n and operands == [["1"], ["72", "1"]], log
+
+
+@pytest.mark.parametrize("make", [lambda: nat.TriangularMatrix(2**45, dtype="bool"),
+                                  lambda: nat.DenseVector(2**63 - 1, dtype="int8"), lambda: pc.zeros((2**62, 4))])
 def test_a_shape_past_what_can_be_addressed_is_refused_as_too_big(make):
     """Its byte count wraps in 64 bits: the one size rule refuses it before the plan reads the number."""
     with pytest.raises(ValueError, match="too big"):
