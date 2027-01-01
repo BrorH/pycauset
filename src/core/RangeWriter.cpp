@@ -336,12 +336,12 @@ char* RangeWriter::get(uint64_t pos, uint64_t len) {
     return static_cast<char*>(pool_acquire(PYCAUSET_SCRATCH, static_cast<size_t>(len), false));  // across stripes: copied at put()
 }
 
-void RangeWriter::wrote(uint64_t pos, uint64_t extent, uint64_t n, uint64_t unit) {
+void RangeWriter::wrote(const WriteRun& r, uint64_t places) {
     if (r_.explicit_route()) throw std::logic_error("RangeWriter::wrote: pieces of the explicit route are put");
-    if (n == 0) return;
-    const uint64_t bytes = std::min(extent, n * std::max<uint64_t>(unit, kUnit));
+    const uint64_t bytes = r.disk_bytes(places);
+    if (bytes == 0) return;
     io_ledger::put(r_.data, bytes);
-    if (r_.tracked) write_behind_account(r_.data + pos, bytes, extent);
+    if (r_.tracked) write_behind_account(r_.data + r.offset, bytes, r.extent());
 }
 
 void RangeWriter::put(char* p, uint64_t pos, uint64_t len) {

@@ -57,6 +57,7 @@
 #include <vector>
 
 class MemoryMapper;
+struct WriteRun;
 
 namespace pycauset::core {
 namespace budget {
@@ -145,9 +146,9 @@ public:
     char* get(uint64_t pos, uint64_t len);
     // The piece get() returned as `p` is written.
     void put(char* p, uint64_t pos, uint64_t len);
-    // The mapped route: `n` values of `unit` bytes, apart, in data bytes [pos, pos + extent) are written. Counted as
-    // what goes to the disk for them: a page each, at most the extent.
-    void wrote(uint64_t pos, uint64_t extent, uint64_t n, uint64_t unit);
+    // The mapped route: `places` values of each of r's runs are written. Counted as what goes to the disk for them
+    // (WriteRun::disk_bytes).
+    void wrote(const WriteRun& r, uint64_t places);
     // Data bytes [pos, pos + len) the caller has put (a read_back sink; any thread) into `dst`: from
     // the stripe's buffer while the sink holds it, else from the mapping (written through the cache).
     // A builder that reads its own rows back (a closure's row ORs the rows above it) writes through

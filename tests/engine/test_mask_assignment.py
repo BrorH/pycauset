@@ -159,3 +159,36 @@ def test_a_write_into_a_scaled_view_keeps_its_other_values(make, dtype):
     want[4:5, 4:5] = 0
     np.testing.assert_array_equal(np.asarray(view), want)
     np.testing.assert_array_equal(np.asarray(source), before)
+
+
+@pytest.mark.parametrize("turned", [False, True])
+@pytest.mark.parametrize("dtype", ["float64", "bool"])
+@pytest.mark.parametrize("which", ["a few", "half", "whole rows"])
+def test_a_mask_writes_plan_and_report_are_the_pages_it_writes(which, dtype, turned):
+    """In a file: one figure for both, and no page twice, however many of its values the mask takes."""
+    shape = (512, 4096) if dtype == "float64" else (1024, 65536)
+    rng = np.random.default_rng(3)
+    mask = np.zeros(shape, bool)
+    if which == "whole rows":
+        mask[100:170] = True
+    else:
+        mask[:] = rng.random(shape) < (0.5 if which == "half" else 2e-5)
+    pages = np.unique(np.flatnonzero(mask) * (64 if dtype == "float64" else 1) // (8 * 4096)).size * 4096
+    with pinned_room(1 << 20):
+        a = pc.matrix(np.zeros(shape, dtype))
+        if a.backing_file == ":memory:":
+            pytest.skip("in memory")
+        target, key = (a.T, mask.T.copy()) if turned else (a, mask)
+
+        def write():
+            target[key] = 1
+
+        slot = nat._io_ledger_start()
+        write()
+        entries = nat._io_ledger_stop(slot)
+    reported = max(e["mapped_written"] for e in entries)
+    print(pages, reported)
+    assert pages * 0.99 <= reported
+    if not turned or which != "whole rows":  # (a turned target's: a page a value, at most the file)
+        assert reported <= 1.3 * pages + 4096 * 16
+    assert reported <= a.rows() * a.cols() * (8 if dtype == "float64" else 1 / 8) + 4096

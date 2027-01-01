@@ -1847,6 +1847,22 @@ std::unique_ptr<VectorBase> masked(const MatrixBase& a, const Mask& mask, uint64
 
 // ---------------------------------------------------------------- dense scatter
 
+// Bytes [first, second) of a storage line that places `at` lie in (bits: in whole words).
+template <typename T>
+std::pair<uint64_t, uint64_t> line_part(const DenseMatrix<T>& d, const Positions& at) {
+    const auto [lo, hi] = ends(at);
+    if constexpr (rules::Rules<T>::is_bool) return {word_of(lo) * 8, (word_of(hi) + 1) * 8};
+    else return {(d.col_offset() + lo) * sizeof(T), (d.col_offset() + hi + 1) * sizeof(T)};
+}
+// That part of `n` lines, the window's `lo` to `hi`, as runs (lines apart unevenly: as if evenly).
+template <typename T>
+WriteRun lines_run(const DenseMatrix<T>& d, uint64_t lo, uint64_t hi, uint64_t n, std::pair<uint64_t, uint64_t> part) {
+    uint64_t line, l0 = 0;
+    if constexpr (rules::Rules<T>::is_bool) line = d.stride_bytes();
+    else line = d.base_cols() * sizeof(T), l0 = d.row_offset();
+    return {(l0 + lo) * line + part.first, part.second - part.first, n > 1 ? (hi - lo) * line / (n - 1) : 0, n};
+}
+
 // The plan of a scatter into d, its write gate opened under it (PersistentObject::open_write), for the bytes it
 // changes: `lines` the storage's rows it writes (the target's rows, or the columns of a transposed one), `at` the
 // places in each. A loaded file is charged the pages it writes, so there the runs are said: a grid's lines from their
@@ -1855,9 +1871,23 @@ std::unique_ptr<VectorBase> masked(const MatrixBase& a, const Mask& mask, uint64
 template <typename T>
 core::Plan open_scatter(DenseMatrix<T>& d, const Targets& to, Positions lines, Positions at, uint64_t count, bool whole, EntryCost cost) {
     const WriteRun all{0, d.require_mapper()->get_data_size(), 0, 1};
-    const uint64_t bytes = whole ? all.bytes : rules::Rules<T>::is_bool ? count / 8 : count * sizeof(T);
+    const uint64_t nl = lines.size(), na = at.size();
+    uint64_t bytes = whole ? all.bytes : rules::Rules<T>::is_bool ? count / 8 : count * sizeof(T);
+    if (!whole && !d.require_mapper()->is_heap()) {  // (a file's: what scatter_t reports as written)
+        if (to.mask && !d.is_transposed()) {
+            const MaskSelection::Counted& m = to.mask->counted();
+            const auto part = line_part(d, Positions::run(0, d.cols()));
+            bytes = 0;
+            for (uint64_t i = 0, per = m.src.per_row(); i < d.rows(); ++i)
+                bytes += lines_run(d, i, i, 1, part).disk_bytes(m.off[(i + 1) * per] - m.off[i * per]);
+        } else if (to.mask || to.paired) {
+            bytes = all.disk_bytes(count);
+        } else {
+            const auto [l0, l1] = ends(lines);
+            bytes = lines_run(d, l0, l1, nl, line_part(d, at)).disk_bytes(na);
+        }
+    }
     if (whole || !d.require_mapper()->is_private()) return d.open_write({&all, 1}, bytes, whole, cost);
-    const uint64_t nl = lines.size();
     // In bits: an element, a storage line, and storage element (0, 0) of the view.
     uint64_t es, line, origin;
     if constexpr (rules::Rules<T>::is_bool) {
@@ -1998,20 +2028,29 @@ bool scatter_t(MatrixBase& a, const Targets& to, const ScatterValues& values) {
             if constexpr (kBits) put_bit(base + l * width, j, bit(k * step));
             else base[l * width + j] = x[k * step];
         };
-        // `n` of them in lines [lo, hi).
-        const auto reach = [&](uint64_t lo, uint64_t hi, uint64_t n) { out.wrote(sizeof(W), (l0 + lo) * width, (l0 + hi) * width, n); };
+        // Values [k0, k1) written in bytes `part` of lines [lo, hi). Anywhere in the storage (a transposed target's) a page
+        // is counted once, not again for each of its values: their share of the storage's pages.
+        const auto reach = [&](uint64_t lo, uint64_t hi, uint64_t k0, uint64_t k1, std::pair<uint64_t, uint64_t> part, bool anywhere) {
+            const double pages = static_cast<double>(d->require_mapper()->get_data_size()) / 4096 + 1;
+            const double share = anywhere ? std::min(1.0, pages / static_cast<double>(count)) : 1.0;
+            const auto places = [&](uint64_t k) { return share < 1.0 ? static_cast<uint64_t>(static_cast<double>(k) * share) : k; };
+            WriteRun r = lines_run(*d, lo, lo, 1, part);
+            r.bytes += (hi - 1 - lo) * width * sizeof(W);
+            out.wrote(r, places(k1) - places(k0));
+        };
+        const auto line_of = line_part(*d, Positions::run(0, t ? d->rows() : d->cols()));
         const uint64_t all = t ? d->cols() : d->rows();
         if (mask) {  // its set bits in order, rows in parallel (but bits where two pieces share a word: a transposed target's)
             MaskSelection::Counted& m = to.mask->counted();
             fill_pieces(m.src, m.off, [&](const MaskSelection::Piece& p, uint64_t q0, uint64_t q1, const auto& fill) {
                 if (t) {
                     fill([=](uint64_t k, uint64_t i, uint64_t j) { put(k, j, i); });
-                    return reach(p.first, p.first + p.bits, q1 - q0);
+                    return reach(0, all, q0, q1, line_of, true);
                 }
                 W* const line = base + p.i * width;
                 if constexpr (kBits) put_masked_bits(line, p.first, p.w, p.bits, x, q0 * step, step);
                 else fill([=](uint64_t k, uint64_t, uint64_t j) { line[j] = x[k * step]; });
-                reach(p.i, p.i + 1, q1 - q0);
+                reach(p.i, p.i + 1, q0, q1, line_part(*d, Positions::run(p.first, p.bits)), false);
             }, /*in_order=*/kBits && (t || !m.src.own_words()));
             return true;
         }
@@ -2025,10 +2064,10 @@ bool scatter_t(MatrixBase& a, const Targets& to, const ScatterValues& values) {
         if (!kBits && nr == nc && increasing(rows.pair_axis(), cols.pair_axis(), count))
             ParallelBlocks(count, 1, [&](size_t k0, size_t k1) {
                 body(k0, k1);
-                if (t) reach(0, all, k1 - k0);
-                else reach(lp[k0], lp[k1 - 1] + 1, k1 - k0);
+                if (t) reach(0, all, k0, k1, line_of, true);
+                else reach(lp[k0], lp[k1 - 1] + 1, k0, k1, line_of, false);
             });
-        else body(0, count), reach(0, all, count);
+        else body(0, count), reach(0, all, 0, count, line_of, true);
         return true;
     }
 
@@ -2108,8 +2147,9 @@ bool scatter_t(MatrixBase& a, const Targets& to, const ScatterValues& values) {
         body(q0, q1);
         if (!out.direct()) return;
         const auto [lo, hi] = std::minmax({lines[q0 / parts], lines[(q1 - 1) / parts]});
-        const auto [w0, w1] = parts == 1 ? whole_line : held(begin(q0), begin(q1));
-        out.wrote(sizeof(W), (l0 + lo) * width + w0, (l0 + hi) * width + w1, parts == 1 ? (q1 - q0) * na : begin(q1) - begin(q0));
+        const uint64_t p0 = parts == 1 ? 0 : begin(q0), p1 = parts == 1 ? na : begin(q1);
+        const auto [w0, w1] = parts == 1 ? whole_line : held(p0, p1);
+        out.wrote(lines_run(*d, lo, hi, parts == 1 ? q1 - q0 : 1, {w0 * sizeof(W), w1 * sizeof(W)}), p1 - p0);
     };
     const uint64_t a_part = parts == 1 ? na : kPiece;  // (a run of bits is written a word at a time)
     if (nl == 1 || whole || increasing(lines)) ParallelBlocks(nl * parts, kBits && run && spread.place <= 1 ? words_of(a_part) : a_part, work);
