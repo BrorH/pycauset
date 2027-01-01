@@ -411,10 +411,9 @@ void gather_tables(const BitRows& b, const int64_t* x, int64_t* up) {
 template <int W>
 void scatter_tables(const BitRows& b, const int64_t* x, int64_t* down) {
     const uint64_t chunks = words_of(b.cols);
-    std::vector<ChunkReader> rows;
-    rows.reserve(b.rows);
-    for (uint64_t i = 0; i < b.rows; ++i) rows.emplace_back(b, i);
-    const core::Plan held = scratch_plan<int64_t>(8 * 256 * W, core::Per::Thread);
+    const core::Plan held = scratch_plan<int64_t>(8 * 256 * W, core::Per::Thread), listed = scratch_plan<ChunkReader>(b.rows);
+    const core::PoolScratch<ChunkReader> rows(b.rows);
+    for (uint64_t i = 0; i < b.rows; ++i) std::construct_at(rows.get() + i, b, i);
     ParallelFor(0, chunks, [&](size_t q) {
         core::PoolScratch<int64_t> bucket_buf(8 * 256 * W);
         int64_t* const buckets_p = bucket_buf.get();

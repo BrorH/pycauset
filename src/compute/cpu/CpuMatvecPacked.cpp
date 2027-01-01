@@ -498,7 +498,7 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
     // float64 1.6x the time), the buffers (n x w each) at most 256 MB together; below 4 MB of
     // storage one chunk, as one thread is faster than waking the pool.
     const core::PoolScratch<W> acc(n * w, /*zeroed=*/true);
-    core::Plan parts;  // (the chunks' buffers)
+    core::Plan parts;  // (the chunks' buffers, and the threads')
     std::vector<core::PoolScratch<W>> part;
     // Integer storage under a MeasuredReads scope (math/Reductions.hpp): the stored values'
     // extremes on the product's own read (every stored row: no window), the logical ones below.
@@ -516,7 +516,11 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
             while (S && qchunks > 1 && double(qchunks) * double(n) * WD * sizeof(W) > double(uint64_t{1} << 28))
                 qchunks /= 2;
         }
-        parts = scratch_plan<W>(S ? qchunks * n * WD : 0);
+        // (With a thread's converted rows: each alone can be small and the two together not.)
+        EntryCost buffers({});
+        buffers.scratch<W>(S ? qchunks * n * WD : 0);
+        buffers.scratch<char>(kConvert ? n * (4 * sizeof(W) + 2 * sizeof(float)) : 0, core::Per::Thread);
+        parts = entry_plan(buffers);
         part = std::vector<core::PoolScratch<W>>(S ? qchunks : 0);
         if (mags) mags_c.assign(qchunks, {});
         using R = typename rules::Rules<W>::Real;
@@ -553,7 +557,6 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
         };
         panels([&](size_t p, uint64_t r0, uint64_t r1) {
             const uint64_t qa = r0 / 4, qb = (r1 + 3) / 4;
-            const core::Plan held = scratch_plan<char>(kConvert ? n * (4 * sizeof(W) + 2 * sizeof(float)) : 0, core::Per::Thread);
             ParallelFor(0, qchunks, [&](size_t c) {
                 W* dq = nullptr;
                 if constexpr (S) {

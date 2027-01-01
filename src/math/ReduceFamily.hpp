@@ -102,14 +102,14 @@ Acc of_values(const C* x, uint64_t n, Acc init) {
     return init;
 }
 
-// acc over each row of a (NumPy's axis 1), over each column (axis 0): one accumulator a line, from init(line).
-template <typename C, typename Acc, typename Init>
-std::vector<Acc> each_row(const MatrixBase& a, const Init& init) {
-    return stream::line_totals(Totals<C, Acc, Init>{init}, a, true);
-}
-template <typename C, typename Acc, typename Init>
-std::vector<Acc> each_column(const MatrixBase& a, const Init& init) {
-    return stream::line_totals(Totals<C, Acc, Init>{init}, a, false);
+// acc over each row of a (NumPy's axis 1) or each column (axis 0): one accumulator a line, from init(line), handed to
+// put(q0, q1, acc) as stream::LineSink says.
+template <typename C, typename Acc, typename Init, typename Put>
+void each_line(const MatrixBase& a, bool by_rows, const Init& init, const Put& put) {
+    stream::line_totals(Totals<C, Acc, Init>{init}, a, by_rows,
+                        stream::LineSink<Acc>{&put, [](const void* f, uint64_t q0, uint64_t q1, const Acc* acc) {
+                            (*static_cast<const Put*>(f))(q0, q1, acc);
+                        }});
 }
 
 // The reduction of every logical element of a, from `init`.

@@ -7,6 +7,7 @@
 #include <complex>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -85,7 +86,7 @@ core::Shape line_shape(const MatrixBase& m, AxisReduction op, int axis, DataType
 // NumPy 1e-5). Terms of the sum's dtype only (another pending sum recursively); false for
 // anything else (a pending product, a relation, a mixed dtype): the product route then.
 template <typename C>
-bool distributed_sums(const MatrixBase& m, int axis, std::complex<double> k, std::vector<typename SumOf<C>::Line>& out) {
+bool distributed_sums(const MatrixBase& m, int axis, std::complex<double> k, typename SumOf<C>::Line* out) {
     if (const auto s = pending_sum_view(m)) {
         const std::complex<double> f = k * s->factor;
         return s->left->get_data_type() == m.get_data_type() && s->right->get_data_type() == m.get_data_type() &&
@@ -104,31 +105,62 @@ constexpr bool narrow_float(DataType d) {
 
 }  // namespace
 
-// Entry: NumPy's vector norms of each line or of every element (Reductions.hpp).
+namespace {
+// The p-norm of nothing (`len` 0), else none: 0, or for p < 0 inf (0 ** (1 / p), as NumPy's).
+std::optional<double> empty_norm(uint64_t len, double p) {
+    if (std::isnan(p)) throw std::invalid_argument("norm: invalid norm order nan");
+    if (len) return std::nullopt;
+    if (std::isinf(p) && p < 0) throw std::invalid_argument("zero-size array to reduction operation minimum which has no identity");
+    return p < 0 ? std::numeric_limits<double>::infinity() : 0.0;
+}
+}  // namespace
+
+// Entries: NumPy's vector norms of each line, and of every element (Reductions.hpp).
 //   result:  float64 values (the caller casts to NumPy's dtype)
 //   kernel:  the reduce family: SquareSum (p = 2), Count (0), AbsPower (the others); a transpose
 //            read as stored, a symmetric matrix's columns as its rows (reduce_axis's rules)
-std::vector<double> vector_norms(const MatrixBase& m, double p, int axis) {
-    if (axis < -1 || axis > 1) throw std::invalid_argument("vector_norms: axis must be -1, 0 or 1");
-    if (std::isnan(p)) throw std::invalid_argument("norm: invalid norm order nan");
+std::unique_ptr<VectorBase> vector_norms(const MatrixBase& m, double p, int axis) {
+    if (axis != 0 && axis != 1) throw std::invalid_argument("vector_norms: axis must be 0 or 1");
     if (view_rounds_values(m)) return vector_norms(*write_out(m), p, axis);
-    const uint64_t lines = axis == -1 ? 1 : axis == 1 ? m.rows() : m.cols();
-    const uint64_t len = axis == -1 ? m.rows() * m.cols() : axis == 1 ? m.cols() : m.rows();
-    if (len == 0 && lines && std::isinf(p) && p < 0)
-        throw std::invalid_argument("zero-size array to reduction operation minimum which has no identity");
-    std::vector<double> out(lines, 0.0);
-    if (lines == 0) return out;
-    if (len == 0) {  // the sums of nothing, to their root (p < 0: 0 ** (1 / p) is inf, as NumPy's)
-        if (p < 0 && !std::isinf(p)) std::fill(out.begin(), out.end(), std::numeric_limits<double>::infinity());
-        return out;
-    }
+    const uint64_t lines = axis == 1 ? m.rows() : m.cols();
+    const std::optional<double> none = lines ? empty_norm(axis == 1 ? m.cols() : m.rows(), p) : std::optional<double>();
     std::unique_ptr<MatrixBase> keep;
     const MatrixBase& a = as_stored(m, keep);
     const bool by_rows = lines_are_rows(m, axis);
     const MatrixBase* const in[] = {&a};
-    const core::Plan plan = entry_plan(EntryCost(in, stream::walk_bytes(a), Work::wanted));  // (as reduce_axis's)
-    with_reduce_compute(m, value_kind(m), [&](auto c) { LineReductions<decltype(c)>::norms(a, p, axis, by_rows, out); });
-    debug_trace::set_last(axis == -1 ? "reduce.vector_norm" : by_rows ? "reduce.norm_rows" : "reduce.norm_columns");
+    EntryCost cost(in, stream::walk_bytes(a), Work::wanted);  // (as reduce_axis's)
+    const core::StoreId id = cost.result(core::Shape::vector(lines, rules::float_dtype(64, false)), core::How::Placed, {});
+    core::Plan plan = entry_plan(cost);
+    const LinesOut to{plan, id, Op::Sum, axis};
+    if (lines == 0 || none)
+        return vector_from<double>(to, lines, [&](const auto& put) { put(0, lines, [&](uint64_t) { return *none; }); });
+    std::unique_ptr<VectorBase> out;
+    with_reduce_compute(m, value_kind(m), [&](auto c) { out = LineReductions<decltype(c)>::norms(a, p, by_rows, to); });
+    debug_trace::set_last(by_rows ? "reduce.norm_rows" : "reduce.norm_columns");
+    return out;
+}
+std::pair<double, double> line_norm_range(const MatrixBase& m, int axis) {
+    if (view_rounds_values(m)) return line_norm_range(*write_out(m), axis);
+    std::unique_ptr<MatrixBase> keep;
+    const MatrixBase& a = as_stored(m, keep);
+    const bool by_rows = lines_are_rows(m, axis);
+    const MatrixBase* const in[] = {&a};
+    const core::Plan plan = entry_plan(EntryCost(in, stream::walk_bytes(a), Work::wanted));
+    std::pair<double, double> out;
+    with_reduce_compute(m, value_kind(m), [&](auto c) { out = LineReductions<decltype(c)>::norm_range(a, by_rows); });
+    debug_trace::set_last(by_rows ? "reduce.norm_rows" : "reduce.norm_columns");
+    return out;
+}
+double vector_norm(const MatrixBase& m, double p) {
+    if (view_rounds_values(m)) return vector_norm(*write_out(m), p);
+    if (const auto none = empty_norm(m.rows() * m.cols(), p)) return *none;
+    std::unique_ptr<MatrixBase> keep;
+    const MatrixBase& a = as_stored(m, keep);
+    const MatrixBase* const in[] = {&a};
+    const core::Plan plan = entry_plan(EntryCost(in, stream::walk_bytes(a), Work::wanted));
+    double out = 0.0;
+    with_reduce_compute(m, value_kind(m), [&](auto c) { out = LineReductions<decltype(c)>::norm(a, p); });
+    debug_trace::set_last("reduce.vector_norm");
     return out;
 }
 
@@ -152,8 +184,14 @@ std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, AxisReduction given
         with_reduce_compute(m, value_kind(m), [&](auto c) {
             using C = decltype(c);
             if constexpr (!rules::Rules<C>::is_int) {
-                std::vector<typename SumOf<C>::Line> v(axis == 1 ? m.rows() : m.cols());
-                if (distributed_sums<C>(m, axis, 1.0, v)) out = SumOf<C>::lines(v, dt, LinesOut{plan, id, op, axis});
+                using Line = typename SumOf<C>::Line;
+                const uint64_t lines = axis == 1 ? m.rows() : m.cols();
+                const core::Plan held = scratch_plan<Line>(lines);  // (the terms are added in the wide type, all lines of each)
+                const core::PoolScratch<Line> v(lines, /*zeroed=*/true);
+                if (distributed_sums<C>(m, axis, 1.0, v.get()))
+                    out = SumOf<C>::lines(LinesOut{plan, id, op, axis}, lines, [&](const auto& put) {
+                        put(0, lines, [&](uint64_t q) { return v[q]; });
+                    }, dt);
             }
         });
         if (out) {
@@ -203,7 +241,9 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<VectorBase>> nansum_count
         EntryCost cost({});
         const core::StoreId id = cost.result(counts, core::How::Placed, {});
         core::Plan plan = entry_plan(cost);
-        return {std::move(sums), vector_in<int64_t>(LinesOut{plan, id, Op::CountNotNan, axis}, lines, [&](uint64_t) { return static_cast<int64_t>(len); })};
+        return {std::move(sums), vector_from<int64_t>(LinesOut{plan, id, Op::CountNotNan, axis}, lines, [&](const auto& put) {
+                    put(0, lines, [&](uint64_t) { return len; });
+                })};
     }
     std::unique_ptr<MatrixBase> keep;
     const MatrixBase& a = as_stored(m, keep);

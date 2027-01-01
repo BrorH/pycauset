@@ -18,6 +18,7 @@
 #endif
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <limits>
 #include <cmath>
 #include <memory>
@@ -386,37 +387,72 @@ int128 int_span_sum(const T* __restrict p, uint64_t len) {
     return total;
 }
 
-// n line results f(0..n), as the vector the reduction's entry declared.
-template <typename T, typename F>
-std::unique_ptr<VectorBase> vector_in(const LinesOut& to, uint64_t n, const F& f) {
-    auto out = to.plan.make_vector(to.id, MatrixTraits<T>::data_type);
-    cls::expect<typename DenseVectorOf<T>::type>(*out).fill(f);
-    return out;
+// n line results as the vector the reduction's entry declared, each written once, as it is known: each(put) calls
+// put(q0, q1, line) for blocks of the lines, in any order, from any thread, line(q) being the result of line q (lines_of).
+template <typename T, typename Each>
+std::unique_ptr<VectorBase> vector_from(const LinesOut& to, uint64_t n, const Each& each) {
+    if constexpr (rules::Rules<T>::is_bool) {  // (a byte a line first: blocks of lines share words)
+        const core::Plan held = scratch_plan<bool>(n);
+        const core::PoolScratch<bool> x(n);
+        each([&](uint64_t q0, uint64_t q1, const auto& line) {
+            for (uint64_t q = q0; q < q1; ++q) x[q] = line(q);
+        });
+        auto out = to.plan.make_vector(to.id, MatrixTraits<T>::data_type);
+        cls::expect<typename DenseVectorOf<T>::type>(*out).fill(x.get());
+        return out;
+    } else {
+        auto out = to.plan.make_vector(to.id, MatrixTraits<T>::data_type);
+        io::Stored stored(*out, /*whole=*/true);
+        io::Rows<T> rows = stored.rows<T>();
+        each([&](uint64_t q0, uint64_t q1, const auto& line) {
+            for (uint64_t b0 = q0, b1; b0 < q1; b0 = b1) {
+                b1 = std::min(q1, b0 + (uint64_t{1} << 16));
+                T* const p = rows.flat(b0, b1 - b0);
+                for (uint64_t q = b0; q < b1; ++q) p[q - b0] = static_cast<T>(line(q));
+                rows.put_flat(p, b0, b1 - b0);
+            }
+        });
+        stored.finish();
+        return out;
+    }
 }
 
 // Exact integer line results (sums, products) as a vector of NumPy's dtype: int64 (signed and
-// bool; uint64 where a non-negative one passes int64) or uint64, else OverflowError.
-inline std::unique_ptr<VectorBase> int_sums_vector(const std::vector<int128>& v, bool is_signed, const LinesOut& to) {
-    bool fit64 = true, fitu = true;
-    for (const int128 x : v) {
-        fit64 = fit64 && x >= std::numeric_limits<int64_t>::min() && x <= std::numeric_limits<int64_t>::max();
-        fitu = fitu && x >= 0 && x <= static_cast<int128>(std::numeric_limits<uint64_t>::max());
-    }
-    if (is_signed && fit64) return vector_in<int64_t>(to, v.size(), [&](uint64_t q) { return static_cast<int64_t>(v[q]); });
+// bool; uint64 where a non-negative one passes int64) or uint64, else OverflowError. (The 64 bits of a value are the
+// same in both, so which it is can be settled once every line is written.)
+template <typename Each>
+std::unique_ptr<VectorBase> int_sums_vector(const LinesOut& to, uint64_t n, const Each& each, bool is_signed) {
+    std::atomic<bool> fit64{true}, fitu{true};
+    const auto bits = [&](const auto& put) {
+        each([&](uint64_t q0, uint64_t q1, const auto& line) {
+            bool s = true, u = true;
+            put(q0, q1, [&](uint64_t q) {
+                const int128 x = line(q);
+                s = s && x >= std::numeric_limits<int64_t>::min() && x <= std::numeric_limits<int64_t>::max();
+                u = u && x >= 0 && x <= static_cast<int128>(std::numeric_limits<uint64_t>::max());
+                return static_cast<uint64_t>(x);
+            });
+            if (!s) fit64.store(false, std::memory_order_relaxed);
+            if (!u) fitu.store(false, std::memory_order_relaxed);
+        });
+    };
+    auto out = is_signed ? vector_from<int64_t>(to, n, bits) : vector_from<uint64_t>(to, n, bits);
+    if (is_signed && fit64) return out;
     if (!fitu)
         throw std::overflow_error(std::string(axis_reduction_name(to.op)) + ": a " + (to.axis == 1 ? "row" : "column") +
                                   (to.op == AxisReduction::Prod ? " product" : " sum") + " does not fit " +
                                   (is_signed ? "int64 / uint64" : "uint64") + " (PyCauset does not wrap; NumPy would)");
-    return vector_in<uint64_t>(to, v.size(), [&](uint64_t q) { return v[q]; });
+    return is_signed ? std::make_unique<DenseVector<uint64_t>>(n, out->shared_mapper()) : std::move(out);
 }
 
-template <typename W>
-std::unique_ptr<VectorBase> float_sums_vector(const std::vector<W>& v, DataType dt, const LinesOut& to) {
+// Float line results, kept in W, rounded once to dt.
+template <typename W, typename Each>
+std::unique_ptr<VectorBase> float_sums_vector(const LinesOut& to, uint64_t n, const Each& each, DataType dt) {
     std::unique_ptr<VectorBase> out;
     visit_dtype(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
         if constexpr (rules::Rules<T>::is_float && std::is_same_v<typename rules::Rules<T>::Wide, W>)  // T sums in W
-            out = vector_in<T>(to, v.size(), [&](uint64_t q) { return v[q]; });  // rounded once
+            out = vector_from<T>(to, n, each);
     });
     if (!out) throw std::logic_error("reduce_axis: no result dtype");
     return out;
@@ -434,8 +470,9 @@ struct IntSum {
     int128 s = 0;
     Line line() const { return s; }
     void store(ReductionValue& out) const { out.i = s; }
-    static std::unique_ptr<VectorBase> lines(const std::vector<Line>& v, DataType dt, const LinesOut& to) {
-        return int_sums_vector(v, dt == DataType::BIT || !is_unsigned_int_dtype(dt), to);
+    template <typename Each>
+    static std::unique_ptr<VectorBase> lines(const LinesOut& to, uint64_t n, const Each& each, DataType dt) {
+        return int_sums_vector(to, n, each, dt == DataType::BIT || !is_unsigned_int_dtype(dt));
     }
     // Column sums: 32-bit values in int64 lanes (exact for the family's 2^16 rows a lane), else int128.
     static constexpr bool kLightLanes = true;
@@ -471,8 +508,9 @@ struct RealSum {
     double s = 0.0;
     Line line() const { return s; }
     void store(ReductionValue& out) const { out.r = s; }
-    static std::unique_ptr<VectorBase> lines(const std::vector<Line>& v, DataType dt, const LinesOut& to) {
-        return float_sums_vector(v, promotion::resolve_reduction(dt, false), to);
+    template <typename Each>
+    static std::unique_ptr<VectorBase> lines(const LinesOut& to, uint64_t n, const Each& each, DataType dt) {
+        return float_sums_vector<Line>(to, n, each, promotion::resolve_reduction(dt, false));
     }
     void add(double v, Mirror m) { s += m == Mirror::None ? v : m == Mirror::Same ? 2 * v : v - v; }
     // Column sums: each column's values added in row order (NumPy's order along axis 0).
@@ -547,8 +585,9 @@ struct ComplexSum {
     std::complex<double> s{};
     Line line() const { return s; }
     void store(ReductionValue& out) const { out.c = s; }
-    static std::unique_ptr<VectorBase> lines(const std::vector<Line>& v, DataType dt, const LinesOut& to) {
-        return float_sums_vector(v, promotion::resolve_reduction(dt, true), to);
+    template <typename Each>
+    static std::unique_ptr<VectorBase> lines(const LinesOut& to, uint64_t n, const Each& each, DataType dt) {
+        return float_sums_vector<Line>(to, n, each, promotion::resolve_reduction(dt, true));
     }
     void values(const C* x, uint64_t len, Mirror m) {
         std::complex<double> v{};
@@ -1035,8 +1074,9 @@ struct IntProd {
         return p;
     }
     void store(ReductionValue& out) const { out.i = line(); }
-    static std::unique_ptr<VectorBase> lines(const std::vector<Line>& v, DataType dt, const LinesOut& to) {
-        return int_sums_vector(v, dt == DataType::BIT || !is_unsigned_int_dtype(dt), to);
+    template <typename Each>
+    static std::unique_ptr<VectorBase> lines(const LinesOut& to, uint64_t n, const Each& each, DataType dt) {
+        return int_sums_vector(to, n, each, dt == DataType::BIT || !is_unsigned_int_dtype(dt));
     }
     void values(const C* x, uint64_t len, Mirror m) {
         IntProd s = *this;  // (a local: its value stays in registers, 1.5x faster than through this)
@@ -1083,8 +1123,9 @@ struct FloatProd {
     void store(ReductionValue& out) const { put(out, line()); }
     static void put(ReductionValue& out, double v) { out.r = v; }
     static void put(ReductionValue& out, std::complex<double> v) { out.c = v; }
-    static std::unique_ptr<VectorBase> lines(const std::vector<Line>& v, DataType dt, const LinesOut& to) {
-        return float_sums_vector(v, promotion::resolve_reduction(dt, R::is_complex), to);
+    template <typename Each>
+    static std::unique_ptr<VectorBase> lines(const LinesOut& to, uint64_t n, const Each& each, DataType dt) {
+        return float_sums_vector<Line>(to, n, each, promotion::resolve_reduction(dt, R::is_complex));
     }
     // A part's product t of `count` elements e(0..len) (scanned only when t is not finite: for an
     // element that is not finite, and for a zero, which a running product that overflowed first
@@ -1470,9 +1511,16 @@ inline std::complex<double> mean_of(const ReductionValue& s, uint64_t n) {
 template <typename Acc>
 using Fixed = reduce::Start<Acc>;  // every line's accumulator the same
 
-template <typename C, typename Acc, typename Init = Fixed<Acc>>
-std::vector<Acc> lines_of(const MatrixBase& m, bool by_rows, const Init& init = Init{Acc{}}) {
-    return by_rows ? reduce::each_row<C, Acc>(m, init) : reduce::each_column<C, Acc>(m, init);
+inline uint64_t line_count(const MatrixBase& m, bool by_rows) { return by_rows ? m.rows() : m.cols(); }
+
+// The lines' results value(accumulator), as vector_from takes them.
+template <typename C, typename Acc, typename Value, typename Init = Fixed<Acc>>
+auto lines_of(const MatrixBase& m, bool by_rows, Value value, Init init = Init{Acc{}}) {
+    return [&m, by_rows, value, init](const auto& put) {
+        reduce::each_line<C, Acc>(m, by_rows, init, [&](uint64_t q0, uint64_t q1, const auto* acc) {
+            put(q0, q1, [&](uint64_t q) { return value(acc[q - q0]); });
+        });
+    };
 }
 
 }  // namespace

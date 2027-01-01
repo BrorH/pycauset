@@ -86,20 +86,37 @@ PYCAUSET_DOOR(reader) void read_diagonal(const MatrixBase& a, int64_t offset, C*
 // The main diagonal, min(rows, cols) entries.
 template <typename C>
 PYCAUSET_DOOR(reader) void read_diagonal(const MatrixBase& a, C* out) { read_diagonal(a, 0, out); }
-// The whole main diagonal, or a whole vector, in a buffer of its own.
+// The whole main diagonal, in a buffer of its own.
 template <typename C>
 std::vector<C> diagonal_values(const MatrixBase& a) {
     std::vector<C> d(diagonal_length(a.rows(), a.cols(), 0));
     if (!d.empty()) read_diagonal(a, d.data());
     return d;
 }
+// All of v's values into out.
 template <typename C>
 void read_vector(const VectorBase& v, C* out) {
     if (v.size()) read_rows(*as_row_matrix(v), 0, 1, out);
 }
+// A vector's values in a buffer of their own, as large as the vector: the call's plan counts it, granted whatever the room.
 template <typename C>
-std::vector<C> vector_values(const VectorBase& v) {
-    std::vector<C> x(v.size());
+class VectorValues {
+public:
+    explicit VectorValues(uint64_t n) : held_(scratch_plan<C>(n)), x_(n) {}
+    C* data() const { return x_.data(); }
+    size_t size() const { return x_.size(); }
+    bool empty() const { return x_.empty(); }
+    C* begin() const { return x_.begin(); }
+    C* end() const { return x_.end(); }
+    C& operator[](size_t i) const { return x_[i]; }
+
+private:
+    core::Plan held_;
+    core::PoolScratch<C> x_;
+};
+template <typename C>
+VectorValues<C> vector_values(const VectorBase& v) {
+    VectorValues<C> x(v.size());
     read_vector(v, x.data());
     return x;
 }

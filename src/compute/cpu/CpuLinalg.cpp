@@ -21,6 +21,7 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <span>
 #include <vector>
 
 #include "pycauset/core/Errors.hpp"
@@ -559,7 +560,7 @@ void raise_on_zero_pivot(const T* f, uint64_t n) {
 }
 
 template <typename T>
-void lu_solve_t(const MatrixBase& f, const std::vector<int64_t>& piv, const MatrixBase& b, MatrixBase& x, int trans,
+void lu_solve_t(const MatrixBase& f, std::span<const int64_t> piv, const MatrixBase& b, MatrixBase& x, int trans,
                 bool singular_raises) {
     debug_trace::set_last("cpu.lu_solve");
     const uint64_t n = f.rows(), nrhs = b.cols();
@@ -827,7 +828,7 @@ std::unique_ptr<MatrixBase> cpu::structured_inverse(const MatrixBase& a, DataTyp
     return out;
 }
 
-void cpu::lu_solve(const MatrixBase& f, const std::vector<int64_t>& piv, const MatrixBase& b, DataType dt, MatrixBase& x, int trans,
+void cpu::lu_solve(const MatrixBase& f, std::span<const int64_t> piv, const MatrixBase& b, DataType dt, MatrixBase& x, int trans,
                    bool singular_raises) {
     with_lapack_type("lu_solve", dt, [&](auto tag) { lu_solve_t<typename decltype(tag)::type>(f, piv, b, x, trans, singular_raises); });
 }
