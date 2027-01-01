@@ -1,0 +1,1156 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "5410d2731b8a6668968977942466c9e9a829658f",
+  "time": "2027-01-01T20:36:16+01:00",
+  "author_time": "2027-01-01T20:36:16+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-ap11rt",
+  "subject": "PC runs of 1 January, night: PRs 1203 and 1212 before they merge (#1216)"
+ },
+ "benchmarks": [
+  {
+   "group": "assignment",
+   "name": "M[mask] = c[n=4000,dtype=float64,target=matrix]",
+   "fullname": "assignments::assignment::M[mask] = c[n=4000,dtype=float64,target=matrix]",
+   "params": {
+    "n": 4000,
+    "dtype": "float64",
+    "target": "matrix"
+   },
+   "param": "4000,float64,matrix",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "impl": "pycauset"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03562020000026678,
+    "max": 0.037250800000038,
+    "mean": 0.03614839999936521,
+    "stddev": 0.0006621171770286306,
+    "rounds": 5,
+    "median": 0.0358256999970763,
+    "iqr": 0.0004971000053046737,
+    "q1": 0.03577409999707015,
+    "q3": 0.036271200002374826,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.03562020000026678,
+    "hd15iqr": 0.036271200002374826,
+    "ops": 27.663741687531413,
+    "total": 0.18074199999682605,
+    "iterations": 1,
+    "data": [
+     0.03562020000026678,
+     0.03577409999707015,
+     0.0358256999970763,
+     0.036271200002374826,
+     0.037250800000038
+    ]
+   }
+  },
+  {
+   "group": "assignment",
+   "name": "M[mask] = c[n=4000,dtype=float64,target=matrix]",
+   "fullname": "assignments::assignment::M[mask] = c[n=4000,dtype=float64,target=matrix]",
+   "params": {
+    "n": 4000,
+    "dtype": "float64",
+    "target": "matrix"
+   },
+   "param": "4000,float64,matrix",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "impl": "numpy"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0787930000005872,
+    "max": 0.07965189999958966,
+    "mean": 0.0793048200008343,
+    "stddev": 0.0003998142900597616,
+    "rounds": 5,
+    "median": 0.07955420000143931,
+    "iqr": 0.0006183999976201449,
+    "q1": 0.07895330000246759,
+    "q3": 0.07957170000008773,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.0787930000005872,
+    "hd15iqr": 0.07965189999958966,
+    "ops": 12.609574045934155,
+    "total": 0.3965241000041715,
+    "iterations": 1,
+    "data": [
+     0.07957170000008773,
+     0.07965189999958966,
+     0.07955420000143931,
+     0.07895330000246759,
+     0.0787930000005872
+    ]
+   }
+  },
+  {
+   "group": "assignment",
+   "name": "M[mask] = c[n=4000,dtype=float64,target=transpose]",
+   "fullname": "assignments::assignment::M[mask] = c[n=4000,dtype=float64,target=transpose]",
+   "params": {
+    "n": 4000,
+    "dtype": "float64",
+    "target": "transpose"
+   },
+   "param": "4000,float64,transpose",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "impl": "pycauset"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0402633000012429,
+    "max": 0.04846629999883589,
+    "mean": 0.042062339999392864,
+    "stddev": 0.003585034481055845,
+    "rounds": 5,
+    "median": 0.04040760000134469,
+    "iqr": 0.00038130000029923394,
+    "q1": 0.0403965999976208,
+    "q3": 0.04077789999792003,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0402633000012429,
+    "hd15iqr": 0.04077789999792003,
+    "ops": 23.77423605092903,
+    "total": 0.2103116999969643,
+    "iterations": 1,
+    "data": [
+     0.0402633000012429,
+     0.04846629999883589,
+     0.0403965999976208,
+     0.04040760000134469,
+     0.04077789999792003
+    ]
+   }
+  },
+  {
+   "group": "assignment",
+   "name": "M[mask] = c[n=4000,dtype=float64,target=transpose]",
+   "fullname": "assignments::assignment::M[mask] = c[n=4000,dtype=float64,target=transpose]",
+   "params": {
+    "n": 4000,
+    "dtype": "float64",
+    "target": "transpose"
+   },
+   "param": "4000,float64,transpose",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "impl": "numpy"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.06172610000066925,
+    "max": 0.06251809999957914,
+    "mean": 0.06211068000047817,
+    "stddev": 0.0003406603468133567,
+    "rounds": 5,
+    "median": 0.06201639999926556,
+    "iqr": 0.0005270000001473818,
+    "q1": 0.06188290000136476,
+    "q3": 0.06240990000151214,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.06172610000066925,
+    "hd15iqr": 0.06251809999957914,
+    "ops": 16.100290642322726,
+    "total": 0.31055340000239084,
+    "iterations": 1,
+    "data": [
+     0.06188290000136476,
+     0.06172610000066925,
+     0.06201639999926556,
+     0.06251809999957914,
+     0.06240990000151214
+    ]
+   }
+  },
+  {
+   "group": "assignment",
+   "name": "M[mask] = v[n=4000,dtype=float64,target=matrix]",
+   "fullname": "assignments::assignment::M[mask] = v[n=4000,dtype=float64,target=matrix]",
+   "params": {
+    "n": 4000,
+    "dtype": "float64",
+    "target": "matrix"
+   },
+   "param": "4000,float64,matrix",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "impl": "pycauset"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.043672899999364745,
+    "max": 0.0442955999969854,
+    "mean": 0.044027659999846945,
+    "stddev": 0.00025449508385443754,
+    "rounds": 5,
+    "median": 0.04403200000160723,
+    "iqr": 0.0003405999996175524,
+    "q1": 0.0438986000008299,
+    "q3": 0.044239200000447454,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.043672899999364745,
+    "hd15iqr": 0.0442955999969854,
+    "ops": 22.712994513073742,
+    "total": 0.22013829999923473,
+    "iterations": 1,
+    "data": [
+     0.043672899999364745,
+     0.04403200000160723,
+     0.0438986000008299,
+     0.044239200000447454,
+     0.0442955999969854
+    ]
+   }
+  },
+  {
+   "group": "assignment",
+   "name": "M[mask] = v[n=4000,dtype=float64,target=matrix]",
+   "fullname": "assignments::assignment::M[mask] = v[n=4000,dtype=float64,target=matrix]",
+   "params": {
+    "n": 4000,
+    "dtype": "float64",
+    "target": "matrix"
+   },
+   "param": "4000,float64,matrix",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "impl": "numpy"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.06239119999736431,
+    "max": 0.06509889999870211,
+    "mean": 0.06359223999897949,
+    "stddev": 0.0012921682445777632,
+    "rounds": 5,
+    "median": 0.06323859999974957,
+    "iqr": 0.0023832999977457803,
+    "q1": 0.06242460000066785,
+    "q3": 0.06480789999841363,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.06239119999736431,
+    "hd15iqr": 0.06509889999870211,
+    "ops": 15.725189111376604,
+    "total": 0.31796119999489747,
+    "iterations": 1,
+    "data": [
+     0.06242460000066785,
+     0.06480789999841363,
+     0.06239119999736431,
+     0.06509889999870211,
+     0.06323859999974957
+    ]
+   }
+  },
+  {
+   "group": "assignment",
+   "name": "M[mask] = v[n=4000,dtype=float64,target=transpose]",
+   "fullname": "assignments::assignment::M[mask] = v[n=4000,dtype=float64,target=transpose]",
+   "params": {
+    "n": 4000,
+    "dtype": "float64",
+    "target": "transpose"
+   },
+   "param": "4000,float64,transpose",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "impl": "pycauset"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.047931400000379654,
+    "max": 0.04978090000076918,
+    "mean": 0.04874291999876732,
+    "stddev": 0.0008622246818505174,
+    "rounds": 5,
+    "median": 0.04835629999797675,
+    "iqr": 0.0014665999988210388,
+    "q1": 0.04808969999794499,
+    "q3": 0.04955629999676603,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.047931400000379654,
+    "hd15iqr": 0.04978090000076918,
+    "ops": 20.515800038760283,
+    "total": 0.2437145999938366,
+    "iterations": 1,
+    "data": [
+     0.04808969999794499,
+     0.047931400000379654,
+     0.04955629999676603,
+     0.04835629999797675,
+     0.04978090000076918
+    ]
+   }
+  },
+  {
+   "group": "assignment",
+   "name": "M[mask] = v[n=4000,dtype=float64,target=transpose]",
+   "fullname": "assignments::assignment::M[mask] = v[n=4000,dtype=float64,target=transpose]",
+   "params": {
+    "n": 4000,
+    "dtype": "float64",
+    "target": "transpose"
+   },
+   "param": "4000,float64,transpose",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "impl": "numpy"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.06622900000002119,
+    "max": 0.06800230000226293,
+    "mean": 0.0668976199995086,
+    "stddev": 0.0008304824197296676,
+    "rounds": 5,
+    "median": 0.06638829999792506,
+    "iqr": 0.0012879000023531262,
+    "q1": 0.06629029999749037,
+    "q3": 0.06757819999984349,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.06622900000002119,
+    "hd15iqr": 0.06800230000226293,
+    "ops": 14.948214899234763,
+    "total": 0.33448809999754303,
+    "iterations": 1,
+    "data": [
+     0.06800230000226293,
+     0.06622900000002119,
+     0.06638829999792506,
+     0.06757819999984349,
+     0.06629029999749037
+    ]
+   }
+  },
+  {
+   "group": "assignment",
+   "name": "M[mask] = c[n=4000,dtype=int8,target=matrix]",
+   "fullname": "assignments::assignment::M[mask] = c[n=4000,dtype=int8,target=matrix]",
+   "params": {
+    "n": 4000,
+    "dtype": "int8",
+    "target": "matrix"
+   },
+   "param": "4000,int8,matrix",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "impl": "pycauset"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.029785499998979503,
+    "max": 0.030160499998601153,
+    "mean": 0.029877699998905882,
+    "stddev": 0.00016044131327851515,
+    "rounds": 5,
+    "median": 0.029799299998558126,
+    "iqr": 6.400000347639434e-05,
+    "q1": 0.029789599997457117,
+    "q3": 0.02985360000093351,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.029785499998979503,
+    "hd15iqr": 0.02985360000093351,
+    "ops": 33.46977846476201,
+    "total": 0.1493884999945294,
+    "iterations": 1,
+    "data": [
+     0.029785499998979503,
+     0.02985360000093351,
+     0.030160499998601153,
+     0.029789599997457117,
+     0.029799299998558126
+    ]
+   }
+  },
+  {
+   "group": "assignment",
+   "name": "M[mask] = c[n=4000,dtype=int8,target=matrix]",
+   "fullname": "assignments::assignment::M[mask] = c[n=4000,dtype=int8,target=matrix]",
+   "params": {
+    "n": 4000,
+    "dtype": "int8",
+    "target": "matrix"
+   },
+   "param": "4000,int8,matrix",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "impl": "numpy"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.06012570000166306,
+    "max": 0.06185909999840078,
+    "mean": 0.060870080000313465,
+    "stddev": 0.0006718996058473363,
+    "rounds": 5,
+    "median": 0.06059409999943455,
+    "iqr": 0.0006274999977904372,
+    "q1": 0.06057200000213925,
+    "q3": 0.061199499999929685,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.06012570000166306,
+    "hd15iqr": 0.06185909999840078,
+    "ops": 16.42843249088633,
+    "total": 0.3043504000015673,
+    "iterations": 1,
+    "data": [
+     0.06185909999840078,
+     0.061199499999929685,
+     0.06059409999943455,
+     0.06012570000166306,
+     0.06057200000213925
+    ]
+   }
+  },
+  {
+   "group": "assignment",
+   "name": "M[mask] = c[n=4000,dtype=int8,target=transpose]",
+   "fullname": "assignments::assignment::M[mask] = c[n=4000,dtype=int8,target=transpose]",
+   "params": {
+    "n": 4000,
+    "dtype": "int8",
+    "target": "transpose"
+   },
+   "param": "4000,int8,transpose",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "impl": "pycauset"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.030505800001265015,
+    "max": 0.030890199999703327,
+    "mean": 0.030647999999928288,
+    "stddev": 0.00014412454662206847,
+    "rounds": 5,
+    "median": 0.03060439999899245,
+    "iqr": 3.7800004065502435e-05,
+    "q1": 0.030600899997807574,
+    "q3": 0.030638700001873076,
+    "iqr_outliers": 2,
+    "stddev_outliers": 1,
+    "outliers": "1;2",
+    "ld15iqr": 0.030600899997807574,
+    "hd15iqr": 0.030638700001873076,
+    "ops": 32.628556512736225,
+    "total": 0.15323999999964144,
+    "iterations": 1,
+    "data": [
+     0.03060439999899245,
+     0.030890199999703327,
+     0.030505800001265015,
+     0.030600899997807574,
+     0.030638700001873076
+    ]
+   }
+  },
+  {
+   "group": "assignment",
+   "name": "M[mask] = c[n=4000,dtype=int8,target=transpose]",
+   "fullname": "assignments::assignment::M[mask] = c[n=4000,dtype=int8,target=transpose]",
+   "params": {
+    "n": 4000,
+    "dtype": "int8",
+    "target": "transpose"
+   },
+   "param": "4000,int8,transpose",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "impl": "numpy"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.05964930000118329,
+    "max": 0.06375330000082613,
+    "mean": 0.06144174000000931,
+    "stddev": 0.0017704345554255339,
+    "rounds": 5,
+    "median": 0.06082789999709348,
+    "iqr": 0.0026834000018425286,
+    "q1": 0.060147399999550544,
+    "q3": 0.06283080000139307,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.05964930000118329,
+    "hd15iqr": 0.06375330000082613,
+    "ops": 16.275580737131605,
+    "total": 0.3072087000000465,
+    "iterations": 1,
+    "data": [
+     0.05964930000118329,
+     0.06375330000082613,
+     0.06283080000139307,
+     0.06082789999709348,
+     0.060147399999550544
+    ]
+   }
+  },
+  {
+   "group": "assignment",
+   "name": "M[mask] = v[n=4000,dtype=int8,target=matrix]",
+   "fullname": "assignments::assignment::M[mask] = v[n=4000,dtype=int8,target=matrix]",
+   "params": {
+    "n": 4000,
+    "dtype": "int8",
+    "target": "matrix"
+   },
+   "param": "4000,int8,matrix",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "impl": "pycauset"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03089689999978873,
+    "max": 0.03271690000110539,
+    "mean": 0.03167882000052487,
+    "stddev": 0.0006953188027243593,
+    "rounds": 5,
+    "median": 0.03159050000249408,
+    "iqr": 0.0006677999990643002,
+    "q1": 0.031261000000085915,
+    "q3": 0.031928799999150215,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.03089689999978873,
+    "hd15iqr": 0.03271690000110539,
+    "ops": 31.566832349924383,
+    "total": 0.15839410000262433,
+    "iterations": 1,
+    "data": [
+     0.03089689999978873,
+     0.03159050000249408,
+     0.031261000000085915,
+     0.031928799999150215,
+     0.03271690000110539
+    ]
+   }
+  },
+  {
+   "group": "assignment",
+   "name": "M[mask] = v[n=4000,dtype=int8,target=matrix]",
+   "fullname": "assignments::assignment::M[mask] = v[n=4000,dtype=int8,target=matrix]",
+   "params": {
+    "n": 4000,
+    "dtype": "int8",
+    "target": "matrix"
+   },
+   "param": "4000,int8,matrix",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "impl": "numpy"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.062465000002703164,
+    "max": 0.06261770000128308,
+    "mean": 0.062558400000853,
+    "stddev": 5.865735157458702e-05,
+    "rounds": 5,
+    "median": 0.0625755000000936,
+    "iqr": 4.659999831346795e-05,
+    "q1": 0.06254360000093584,
+    "q3": 0.06259019999924931,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.06254360000093584,
+    "hd15iqr": 0.06261770000128308,
+    "ops": 15.98506355639474,
+    "total": 0.312792000004265,
+    "iterations": 1,
+    "data": [
+     0.06259019999924931,
+     0.0625755000000936,
+     0.06261770000128308,
+     0.062465000002703164,
+     0.06254360000093584
+    ]
+   }
+  },
+  {
+   "group": "assignment",
+   "name": "M[mask] = v[n=4000,dtype=int8,target=transpose]",
+   "fullname": "assignments::assignment::M[mask] = v[n=4000,dtype=int8,target=transpose]",
+   "params": {
+    "n": 4000,
+    "dtype": "int8",
+    "target": "transpose"
+   },
+   "param": "4000,int8,transpose",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "impl": "pycauset"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0311316999977862,
+    "max": 0.032465800002682954,
+    "mean": 0.031669260000489884,
+    "stddev": 0.0005157900101276004,
+    "rounds": 5,
+    "median": 0.031509700002061436,
+    "iqr": 0.00046970000039436854,
+    "q1": 0.03138469999976223,
+    "q3": 0.0318544000001566,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0311316999977862,
+    "hd15iqr": 0.032465800002682954,
+    "ops": 31.576361430122816,
+    "total": 0.15834630000244942,
+    "iterations": 1,
+    "data": [
+     0.032465800002682954,
+     0.03138469999976223,
+     0.0318544000001566,
+     0.031509700002061436,
+     0.0311316999977862
+    ]
+   }
+  },
+  {
+   "group": "assignment",
+   "name": "M[mask] = v[n=4000,dtype=int8,target=transpose]",
+   "fullname": "assignments::assignment::M[mask] = v[n=4000,dtype=int8,target=transpose]",
+   "params": {
+    "n": 4000,
+    "dtype": "int8",
+    "target": "transpose"
+   },
+   "param": "4000,int8,transpose",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "impl": "numpy"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.059667699999408796,
+    "max": 0.061236099998495774,
+    "mean": 0.06029127999863704,
+    "stddev": 0.0005836473349801958,
+    "rounds": 5,
+    "median": 0.06011469999793917,
+    "iqr": 0.0002806999982567504,
+    "q1": 0.06007859999954235,
+    "q3": 0.0603592999977991,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.059667699999408796,
+    "hd15iqr": 0.0603592999977991,
+    "ops": 16.586146454721252,
+    "total": 0.3014563999931852,
+    "iterations": 1,
+    "data": [
+     0.061236099998495774,
+     0.06007859999954235,
+     0.059667699999408796,
+     0.06011469999793917,
+     0.0603592999977991
+    ]
+   }
+  },
+  {
+   "group": "assignment",
+   "name": "M[mask] = c[n=4000,dtype=bool,target=matrix]",
+   "fullname": "assignments::assignment::M[mask] = c[n=4000,dtype=bool,target=matrix]",
+   "params": {
+    "n": 4000,
+    "dtype": "bool",
+    "target": "matrix"
+   },
+   "param": "4000,bool,matrix",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "impl": "pycauset"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03523650000352063,
+    "max": 0.03566119999959483,
+    "mean": 0.03539927999954671,
+    "stddev": 0.00017828804396455465,
+    "rounds": 5,
+    "median": 0.03534939999735798,
+    "iqr": 0.00023809999765944667,
+    "q1": 0.035255599999800324,
+    "q3": 0.03549369999745977,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.03523650000352063,
+    "hd15iqr": 0.03566119999959483,
+    "ops": 28.249162130212962,
+    "total": 0.17699639999773353,
+    "iterations": 1,
+    "data": [
+     0.03566119999959483,
+     0.035255599999800324,
+     0.03549369999745977,
+     0.03534939999735798,
+     0.03523650000352063
+    ]
+   }
+  },
+  {
+   "group": "assignment",
+   "name": "M[mask] = c[n=4000,dtype=bool,target=matrix]",
+   "fullname": "assignments::assignment::M[mask] = c[n=4000,dtype=bool,target=matrix]",
+   "params": {
+    "n": 4000,
+    "dtype": "bool",
+    "target": "matrix"
+   },
+   "param": "4000,bool,matrix",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "impl": "numpy"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.06112419999772101,
+    "max": 0.06346940000003087,
+    "mean": 0.06244629999928293,
+    "stddev": 0.0008627778258355175,
+    "rounds": 5,
+    "median": 0.06243249999897671,
+    "iqr": 0.0005172000019229017,
+    "q1": 0.062344099998881575,
+    "q3": 0.06286130000080448,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.062344099998881575,
+    "hd15iqr": 0.06346940000003087,
+    "ops": 16.013759021935375,
+    "total": 0.31223149999641464,
+    "iterations": 1,
+    "data": [
+     0.06112419999772101,
+     0.06346940000003087,
+     0.06286130000080448,
+     0.062344099998881575,
+     0.06243249999897671
+    ]
+   }
+  },
+  {
+   "group": "assignment",
+   "name": "M[mask] = c[n=4000,dtype=bool,target=transpose]",
+   "fullname": "assignments::assignment::M[mask] = c[n=4000,dtype=bool,target=transpose]",
+   "params": {
+    "n": 4000,
+    "dtype": "bool",
+    "target": "transpose"
+   },
+   "param": "4000,bool,transpose",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "impl": "pycauset"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.04785220000121626,
+    "max": 0.05069300000104704,
+    "mean": 0.04932054000091739,
+    "stddev": 0.001308311928585417,
+    "rounds": 5,
+    "median": 0.04985350000060862,
+    "iqr": 0.0022033999994164333,
+    "q1": 0.0480003000011493,
+    "q3": 0.05020370000056573,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.04785220000121626,
+    "hd15iqr": 0.05069300000104704,
+    "ops": 20.275528207545975,
+    "total": 0.24660270000458695,
+    "iterations": 1,
+    "data": [
+     0.0480003000011493,
+     0.04785220000121626,
+     0.05069300000104704,
+     0.05020370000056573,
+     0.04985350000060862
+    ]
+   }
+  },
+  {
+   "group": "assignment",
+   "name": "M[mask] = c[n=4000,dtype=bool,target=transpose]",
+   "fullname": "assignments::assignment::M[mask] = c[n=4000,dtype=bool,target=transpose]",
+   "params": {
+    "n": 4000,
+    "dtype": "bool",
+    "target": "transpose"
+   },
+   "param": "4000,bool,transpose",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "impl": "numpy"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.05856580000181566,
+    "max": 0.061577199998282595,
+    "mean": 0.06031626000112737,
+    "stddev": 0.0011704364684084528,
+    "rounds": 5,
+    "median": 0.0604488000026322,
+    "iqr": 0.0012201000026834663,
+    "q1": 0.05988470000011148,
+    "q3": 0.061104800002794946,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.05856580000181566,
+    "hd15iqr": 0.061577199998282595,
+    "ops": 16.57927729572936,
+    "total": 0.3015813000056369,
+    "iterations": 1,
+    "data": [
+     0.0604488000026322,
+     0.061104800002794946,
+     0.061577199998282595,
+     0.05988470000011148,
+     0.05856580000181566
+    ]
+   }
+  },
+  {
+   "group": "assignment",
+   "name": "M[mask] = v[n=4000,dtype=bool,target=matrix]",
+   "fullname": "assignments::assignment::M[mask] = v[n=4000,dtype=bool,target=matrix]",
+   "params": {
+    "n": 4000,
+    "dtype": "bool",
+    "target": "matrix"
+   },
+   "param": "4000,bool,matrix",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "impl": "pycauset"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.05603530000007595,
+    "max": 0.05681679999906919,
+    "mean": 0.0562870000001567,
+    "stddev": 0.0003205776270421205,
+    "rounds": 5,
+    "median": 0.05619769999975688,
+    "iqr": 0.0002872000040952116,
+    "q1": 0.05604899999889312,
+    "q3": 0.056336200002988335,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.05603530000007595,
+    "hd15iqr": 0.056336200002988335,
+    "ops": 17.766091637451208,
+    "total": 0.2814350000007835,
+    "iterations": 1,
+    "data": [
+     0.056336200002988335,
+     0.05604899999889312,
+     0.05619769999975688,
+     0.05603530000007595,
+     0.05681679999906919
+    ]
+   }
+  },
+  {
+   "group": "assignment",
+   "name": "M[mask] = v[n=4000,dtype=bool,target=matrix]",
+   "fullname": "assignments::assignment::M[mask] = v[n=4000,dtype=bool,target=matrix]",
+   "params": {
+    "n": 4000,
+    "dtype": "bool",
+    "target": "matrix"
+   },
+   "param": "4000,bool,matrix",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "impl": "numpy"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.060328700001264224,
+    "max": 0.0609861999982968,
+    "mean": 0.0605729999995674,
+    "stddev": 0.00025480414926018616,
+    "rounds": 5,
+    "median": 0.0605065999989165,
+    "iqr": 0.00019809999866993167,
+    "q1": 0.060422700000344776,
+    "q3": 0.06062079999901471,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.060328700001264224,
+    "hd15iqr": 0.06062079999901471,
+    "ops": 16.509005662706844,
+    "total": 0.302864999997837,
+    "iterations": 1,
+    "data": [
+     0.060422700000344776,
+     0.0609861999982968,
+     0.0605065999989165,
+     0.060328700001264224,
+     0.06062079999901471
+    ]
+   }
+  },
+  {
+   "group": "assignment",
+   "name": "M[mask] = v[n=4000,dtype=bool,target=transpose]",
+   "fullname": "assignments::assignment::M[mask] = v[n=4000,dtype=bool,target=transpose]",
+   "params": {
+    "n": 4000,
+    "dtype": "bool",
+    "target": "transpose"
+   },
+   "param": "4000,bool,transpose",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "impl": "pycauset"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.05887530000109109,
+    "max": 0.06118849999984377,
+    "mean": 0.060553059999801914,
+    "stddev": 0.0009587790266721686,
+    "rounds": 5,
+    "median": 0.06096189999880153,
+    "iqr": 0.00042560000292724,
+    "q1": 0.06065699999817298,
+    "q3": 0.06108260000110022,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.06065699999817298,
+    "hd15iqr": 0.06118849999984377,
+    "ops": 16.514442044766543,
+    "total": 0.3027652999990096,
+    "iterations": 1,
+    "data": [
+     0.05887530000109109,
+     0.06065699999817298,
+     0.06118849999984377,
+     0.06096189999880153,
+     0.06108260000110022
+    ]
+   }
+  },
+  {
+   "group": "assignment",
+   "name": "M[mask] = v[n=4000,dtype=bool,target=transpose]",
+   "fullname": "assignments::assignment::M[mask] = v[n=4000,dtype=bool,target=transpose]",
+   "params": {
+    "n": 4000,
+    "dtype": "bool",
+    "target": "transpose"
+   },
+   "param": "4000,bool,transpose",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "impl": "numpy"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.06042119999983697,
+    "max": 0.06250880000152392,
+    "mean": 0.0615946800004167,
+    "stddev": 0.0008823188127822827,
+    "rounds": 5,
+    "median": 0.06199869999909424,
+    "iqr": 0.0012062999994668644,
+    "q1": 0.06091920000108075,
+    "q3": 0.06212550000054762,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.06042119999983697,
+    "hd15iqr": 0.06250880000152392,
+    "ops": 16.235168361833114,
+    "total": 0.3079734000020835,
+    "iterations": 1,
+    "data": [
+     0.06091920000108075,
+     0.06042119999983697,
+     0.06250880000152392,
+     0.06199869999909424,
+     0.06212550000054762
+    ]
+   }
+  }
+ ],
+ "datetime": "2027-01-01T19:41:38.309952+00:00",
+ "version": "5.1.0",
+ "suite": "assignments",
+ "argv": [
+  "--commit",
+  "1dd9f904",
+  "--n",
+  "4000",
+  "--budget",
+  "0.1",
+  "--only",
+  "mask"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "threads": 20,
+  "measured_commit": "1dd9f904",
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "11204"
+  }
+ },
+ "software": {
+  "python": "3.12.10",
+  "numpy": "2.4.0",
+  "pycauset": "unknown",
+  "pycauset_file": "installed",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "threads": 10
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Windows-11-10.0.26300-SP0",
+   "machine": "AMD64",
+   "python": "3.12.10",
+   "numpy": "2.4.0",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "sampler": 2,
+   "cores": 20,
+   "ram": 34202464256
+  },
+  "engine_threads": 20
+ },
+ "duration_s": 10.208
+}
