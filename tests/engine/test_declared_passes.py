@@ -83,7 +83,7 @@ def test_lu_solve_reads_its_factor_once_a_group(small_machine):
     assert np.allclose(np.asarray(x), np.linalg.solve(a, np.asarray(b)))
     filed = pc.matrix(np.asarray(f[0]), storage="disk"), f[1]
     part = nat._plan_preview(lambda: pc.lu_solve(filed, b), 30 << 20)["parts"][0]
-    assert part["route"] == "ooc.slab_solve" and part["passes"] <= 2, part  # (blocks of 160 columns: 10 a block at a time)
+    assert part["route"] == "ooc.slab_solve" and part["passes"] <= 2, part  # (10 a block at a time)
     limit = pc.get_memory_limit()
     pc.set_memory_limit(_resident() + (30 << 20))
     try:

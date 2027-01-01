@@ -1,12 +1,13 @@
 """A call's scratch comes out of what its plans granted (MEMORY_PLAN.md §3.8; core/BufferPool.hpp, `Grant`).
 
-A buffer past the grant is claimed before it is allocated, and the call is marked ("late: ..." in the I/O check, `over` in
-_plan_scratch): its declaration did not cover it. Here no operation of the table has one on 20 threads, whatever the room.
+A buffer past the grant is claimed before it is allocated, and the call is marked ("late: ..." in the I/O check,
+`over` in _plan_scratch): its declaration did not cover it. Here no operation of the table has one on 20 threads,
+whatever the room.
 """
-import psutil
 import pycauset as pc
 
 import numpy as np
+import psutil
 import pytest
 
 from tests.conftest import eager

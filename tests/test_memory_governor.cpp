@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 
 using namespace pycauset::core;
@@ -236,7 +237,9 @@ TEST(MemoryBudget, AClaimsTakenBuffersAreCountedOnce) {
     std::this_thread::sleep_for(std::chrono::milliseconds(60));  // a fresh reading of the process
     b::set_limit(g.read_pressure().process_private + 512 * mb);
     {
-        const b::Claim c(bytes, bytes);
+        pycauset::core::Stores stores;
+        stores.scratch<char>(bytes);
+        const pycauset::core::Plan plan(stores);  // (its claim, for the buffer below)
         const uint64_t claimed_room = b::room();
         const pycauset::core::PoolScratch<char> block(bytes);  // (a kernel's buffer from the pool)
         std::memset(block.get(), 1, bytes);  // resident: in the private memory now
