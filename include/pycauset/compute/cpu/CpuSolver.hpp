@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <span>
 #include <vector>
 
 namespace pycauset {
@@ -142,7 +143,7 @@ bool lapack_reads_in_place(const MatrixBase& m, DataType dt);
 void qr(const MatrixBase& in, MatrixBase& Q, MatrixBase& R);
 // X = op(A)^-1 B from lu_factor's F (square) and piv: trans 0 A, 1 A^T, 2 A^H. F and B plain
 // dense of one LAPACK dtype; `singular_raises`: an exact zero pivot raises LinAlgError.
-void lu_solve(const MatrixBase& F, const std::vector<int64_t>& piv, const MatrixBase& B, MatrixBase& X, int trans,
+void lu_solve(const MatrixBase& F, std::span<const int64_t> piv, const MatrixBase& B, MatrixBase& X, int trans,
               bool singular_raises);
 // A X = B (A square; plain dense A and B of one LAPACK dtype): lu_factor then lu_solve, for a
 // kernel's own matrix (expm), the factor and its interchanges (int32) into F and piv; the entry solve reuses the

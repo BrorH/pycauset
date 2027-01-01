@@ -280,12 +280,11 @@ void bind_persistence(py::module_& m) {
                 cols->get_data_type() != pycauset::DataType::UINT32 || ptr->size() == 0)
                 throw py::value_error("derived-value lists of the wrong type");
             const uint64_t rows = ptr->size() - 1;
-            auto pd = pycauset::vector_values<uint64_t>(*ptr);
-            auto cd = pycauset::vector_values<uint32_t>(*cols);
+            const auto pd = pycauset::vector_values<uint64_t>(*ptr);
+            const auto cd = pycauset::vector_values<uint32_t>(*cols);
             if (pd[rows] > cd.size()) throw py::value_error("derived-value lists of the wrong length");
-            cd.resize(pd[rows]);
             value = std::shared_ptr<const pycauset::order::Relation>(std::make_shared<pycauset::order::Edges>(
-                rows, std::move(pd), std::move(cd)));
+                rows, std::vector<uint64_t>(pd.begin(), pd.end()), std::vector<uint32_t>(cd.begin(), cd.begin() + pd[rows])));
         }
         else throw py::value_error("derived-value objects of unknown signature: " + sig);
         mapper->cache_put(key, mapper->version(), std::move(value), checks);

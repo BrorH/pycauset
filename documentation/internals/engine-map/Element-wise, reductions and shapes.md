@@ -50,7 +50,7 @@ flowchart TB
     subgraph FAM["Families (one loop, functor as template argument)"]
         zf["zip::binary / zip::nary -> stream::elements: diagonal, short rows, bit words, flat, mirrored, square, tiled"]
         mf["map::unary / into / two_valued"]
-        rf["reduce::run / each_row / each_column: accumulators"]
+        rf["reduce::run / each_line: accumulators"]
         sf["stream::run: rows, columns, one line"]
         gl["gather loops (Gather.cpp)"]
     end
@@ -316,7 +316,7 @@ Columns: dtype (promotion table or local rule), class (structure algebra or loca
   -> `run_exact(a, dt, Mul, 1)` (`ScalarOps.cpp`) -> `convert_into` -> `map::into`.
 - **`sum(A)`**: `sum` (`Reductions.cpp`) -> `derived_algebra::scalar("sum")` -> `reduce::run`
   (`entry_plan("reduce")`) -> flat route through `StoredRows`, or `made_total` for a pending sum.
-- **`A.sum(axis=0)`**: `reduce_axis` (`ReductionsAxis.cpp`) -> `reduce::each_column` (no plan) ->
+- **`A.sum(axis=0)`**: `reduce_axis` (`ReductionsAxis.cpp`) -> `reduce::each_line` ->
   `vector_of`; a pending product returns null and Python computes `ones @ A`.
 - **`A[idx]`, `reshape`, `triu`**: the indexing binding -> `gather_*` (`Gather.cpp`); `triu` with k in
   {0, 1} of a square matrix -> `_pack_as(a, "triangular")` (decided in `shapes.py`), else `_band`.

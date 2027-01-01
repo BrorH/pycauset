@@ -88,9 +88,9 @@ void fill_rows(const Src& m, const MatrixBase& a, bool anti, uint64_t i0, uint64
     // On the pool by the values read, not by the rows' count (32 rows of 32 values do not pay a hand-off);
     // each thread's rows in tiles of 32, or of 1,024 values.
     const uint64_t tile = std::max<uint64_t>(32, 1024 / std::max<uint64_t>(w, 1)), some = std::min(tile, i1 - i0);
-    core::Plan held;  // (each thread's tile: read_rows_into; on a worker its loop's: reading_plan)
-    if ((i1 - i0) * w * sizeof(In) >= core::budget::kSmallBytes && !ThreadPool::on_worker_thread())
-        held = scratch_plan<In>(some * w + raw_rows_scratch(m, some, w), core::Per::Thread);
+    core::Plan held;  // (each thread's tile: read_rows_into; on a worker its loop's: reading_plan, whose least size this is)
+    if ((i1 - i0) * w * sizeof(In) >= core::budget::kSmallBytes / 100 && !ThreadPool::on_worker_thread())
+        held = scratch_plan<In>(some * w + raw_rows_scratch(m, some, w), i1 - i0 == 1 ? core::Per::Call : core::Per::Thread);
     ParallelBlocks(i1 - i0, w, [&](size_t t0, size_t t1) {
         for (uint64_t r0 = i0 + t0, r1; r0 < i0 + t1; r0 = r1) {
             r1 = std::min<uint64_t>(i0 + t1, r0 + tile);

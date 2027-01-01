@@ -35,9 +35,10 @@ struct LineReductions {
         const MatrixBase& a, bool by_rows, DataType dt, const LinesOut& sums, const LinesOut& counts);
     // out[q] += k * the sum of line q, unrounded; false (nothing added) for bits read with explicit reads.
     // (No type of an anonymous namespace in these signatures: a member that names one is local to its unit.)
-    static bool add_sums(const MatrixBase& a, bool by_rows, std::complex<double> k, std::vector<typename rules::Rules<C>::Wide>& out);
-    // The p-norm of each line, or with axis -1 of every element at once.
-    static void norms(const MatrixBase& a, double p, int axis, bool by_rows, std::vector<double>& out);
+    static bool add_sums(const MatrixBase& a, bool by_rows, std::complex<double> k, typename rules::Rules<C>::Wide* out);
+    // The p-norm of each line, and of every element at once.
+    static std::unique_ptr<VectorBase> norms(const MatrixBase& a, double p, bool by_rows, const LinesOut& to);
+    static double norm(const MatrixBase& a, double p);
 };
 
 }  // namespace pycauset

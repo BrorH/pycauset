@@ -174,8 +174,8 @@ static std::unique_ptr<MatrixBase> int_dot(const VectorBase& a, const VectorBase
     }
     if (!done) {
         auto x = vector_values<int64_t>(a), y = vector_values<int64_t>(b);
-        auto rd = [](const std::vector<int64_t>& v, bool u) {
-            return [&v, u](uint64_t i) { return u ? int128{static_cast<uint64_t>(v[i])} : int128{v[i]}; };
+        auto rd = [](std::span<const int64_t> v, bool u) {
+            return [v, u](uint64_t i) { return u ? int128{static_cast<uint64_t>(v[i])} : int128{v[i]}; };
         };
         run(rd(x, ua), rd(y, ub));
     }

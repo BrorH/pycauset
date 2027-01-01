@@ -23,6 +23,7 @@
 #include "pycauset/order/RelationMatrix.hpp"
 #include "pycauset/vector/VectorBase.hpp"
 
+#include <span>
 #include <cmath>
 #include <complex>
 #include <vector>
@@ -43,7 +44,7 @@ DataType compute_dtype(Fn f, DataType in) {
 
 // What the eigenvalues `ev` of a real (`real`) operand ask of f: a complex result (a negative
 // real eigenvalue under sqrt or log: the principal branch), or an error (log of 0).
-bool needs_complex(Fn f, bool real, const std::vector<std::complex<double>>& ev) {
+bool needs_complex(Fn f, bool real, std::span<const std::complex<double>> ev) {
     bool negative = false;
     for (const auto& e : ev) {
         if (f == Fn::Log && e == std::complex<double>(0.0, 0.0))
@@ -67,7 +68,7 @@ std::unique_ptr<MatrixBase> diagonal_fn(const MatrixBase& a, Fn f) {
     const bool real = !is_complex_dtype(cd);
     if (a.get_structure() == Structure::IDENTITY) {
         const std::complex<double> s = view_value(1.0, a.get_scalar(), a.is_conjugated());
-        const bool cplx = needs_complex(f, real, {s});
+        const bool cplx = needs_complex(f, real, {&s, 1});
         auto out = identity_matrix(n, n, cplx ? promotion::resolve_complex(cd) : cd, scalar_fn(f, s, cplx || !real));
         debug_trace::set_last("matfn.identity");
         return out;

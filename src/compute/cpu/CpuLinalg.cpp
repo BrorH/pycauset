@@ -25,6 +25,7 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <span>
 #include <vector>
 
 #include "pycauset/core/Errors.hpp"
@@ -612,7 +613,7 @@ void trsm_rows(CBLAS_UPLO uplo, CBLAS_TRANSPOSE trans, CBLAS_DIAG diag, int nrhs
 // A^T conj(X) = conj(B). `singular_raises`: an exact zero pivot raises (solve's LinAlgError)
 // instead of giving inf / nan (SciPy's lu_solve).
 template <typename T>
-void lu_solve_t(const MatrixBase& f, const std::vector<int64_t>& piv, const MatrixBase& b, MatrixBase& x, int trans,
+void lu_solve_t(const MatrixBase& f, std::span<const int64_t> piv, const MatrixBase& b, MatrixBase& x, int trans,
                 bool singular_raises) {
     const T* fa = cls::expect<DenseMatrix<T>>(f).data(PYCAUSET_READ);
     T* xp = out_matrix<T>(x).data(PYCAUSET_RAW);
@@ -867,7 +868,7 @@ bool cpu::symmetric_inverse(MatrixBase& a, int kind) {
 }
 
 // Inputs are dense, plain and of the result dtype (the entries in math/ write them out).
-void cpu::lu_solve(const MatrixBase& f, const std::vector<int64_t>& piv, const MatrixBase& b, MatrixBase& x, int trans,
+void cpu::lu_solve(const MatrixBase& f, std::span<const int64_t> piv, const MatrixBase& b, MatrixBase& x, int trans,
                    bool singular_raises) {
     with_lapack_input("lu_solve", {&f, &b},
                       [&](auto tag) { lu_solve_t<typename decltype(tag)::type>(f, piv, b, x, trans, singular_raises); });

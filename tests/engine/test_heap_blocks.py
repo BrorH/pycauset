@@ -28,6 +28,7 @@ def _watched(part: int, log: str) -> None:
 
     from tests.conftest import eager
     from tests.engine import test_operation_routes as table
+    from tests.engine.test_scratch_grant import many_lines
 
     nat = pc._native
     nat._set_derived_cache(False)
@@ -50,7 +51,7 @@ def _watched(part: int, log: str) -> None:
         "A[i, j] by two lists": lambda o, t: o.A[at.repeat(table.N), np.tile(at, table.N)],
         "A[mask] = x": masked,
         "A[:, list] = B": listed,
-    }
+    } | {k: lambda o, t, f=f: f() for k, f in many_lines().items()}
     watch = ctypes.CDLL(None).heap_watch
     watch.argtypes = ctypes.c_size_t, ctypes.c_char_p
     tmp = Path(log).parent
