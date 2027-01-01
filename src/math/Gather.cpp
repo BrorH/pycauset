@@ -2043,12 +2043,7 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
         put(s + a0, at.part(p0, p1 - p0), k, p0);
         if (!out.direct()) cells.put_flat(s + w0, first + w0, w1 - w0);
     };
-    const auto body = [&](size_t q0, size_t q1) {
-        if (parts > 1 || !out.direct()) {
-            for (size_t q = q0; q < q1; ++q) part(q / parts, q % parts);
-            return;
-        }
-        W* const base = cells.flat(l0 * width + a0, 0);
+    const auto lines_at = [&](W* const base, size_t q0, size_t q1) {  // lines [q0, q1), line 0's first place at `base`
         if constexpr (!kBits)
             if (na == 1) {  // a place of each line
                 const uint64_t j = at[0];
@@ -2066,6 +2061,23 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
                     put(line, places, k, p0);
                 }
             }
+    };
+    // (The writer's pieces: whole lines that follow one another go to it together, 256 KiB at a time. A matrix of
+    // 4,000,000 x 1 went a line at a time: 574 ms, 130 as one.)
+    const uint64_t together = whole ? std::max<uint64_t>((uint64_t{1} << 18) / (width * sizeof(W)), 1) : 1;
+    const auto body = [&](size_t q0, size_t q1) {
+        if (parts == 1 && out.direct()) return lines_at(cells.flat(l0 * width + a0, 0), q0, q1);
+        if (parts > 1 || together == 1) {
+            for (size_t q = q0; q < q1; ++q) part(q / parts, q % parts);
+            return;
+        }
+        for (size_t k0 = q0; k0 < q1; k0 += together) {
+            const size_t k1 = std::min<size_t>(q1, k0 + together);
+            const uint64_t lo = std::min(lines[k0], lines[k1 - 1]), first = (l0 + lo) * width, len = (k1 - k0) * width;
+            W* const s = cells.flat(first, len);
+            lines_at(s - lo * width + a0, k0, k1);
+            cells.put_flat(s, first, len);
+        }
     };
     const auto work = [&](size_t q0, size_t q1) {
         body(q0, q1);

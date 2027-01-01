@@ -586,3 +586,30 @@ def test_closures_write_their_rows_through_the_sink_and_read_them_back(n):
         if n * n // 16 >= 8192:
             assert "io.write.explicit" in log_on and bytes_on > 0
             assert "io.write.explicit" in log_on2 and bytes_on2 > 0
+
+
+@pytest.mark.parametrize("dtype", ["float64", "int8", "bool"])
+@pytest.mark.parametrize("shape", [(70_001, 1), (30_000, 3), (1, 70_001), (900, 700)])
+def test_a_matrix_written_whole_goes_line_after_line(shape, dtype):
+    """Lines that follow one another go to the writer together (a 4,000,000 x 1 matrix went a line at a time), from
+    the first or from the last, through the matrix or its transpose."""
+    x = np.random.default_rng(1).integers(0, 2, shape).astype(dtype)
+    with _Explicit():
+        v, w = pc.matrix(x), pc.matrix(x.T.copy())
+
+        def fn():
+            out = []
+            for turned in (False, True):
+                for key in (..., np.s_[::-1], np.s_[:, ::-1]):
+                    m = pc.matrix(np.zeros(shape, dtype))
+                    held = m.T  # (shared: the whole write goes to a new storage)
+                    (held if turned else m)[key] = w if turned else v
+                    out.append(to_np(held if turned else m))
+            return out
+
+        (on, log, written), (off, _, none) = _routes(fn)
+    want = [(x.T if turned else x)[key] for turned in (False, True) for key in (..., np.s_[::-1], np.s_[:, ::-1])]
+    for a, b, c in zip(on, off, want, strict=True):
+        np.testing.assert_array_equal(a, c)
+        np.testing.assert_array_equal(b, c)
+    assert written > 0 and none == 0, log

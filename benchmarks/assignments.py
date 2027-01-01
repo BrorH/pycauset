@@ -46,12 +46,39 @@ def _cases(x: np.ndarray, rng) -> list[tuple[str, object, object]]:
     ]
 
 
+def _short_rows(rec: Run, budget: float) -> None:
+    """Matrices of very short rows written whole into a new file, in explicit writes (the route past the memory)."""
+    native = pc._native
+    reads, placed = native._explicit_reads(), native._set_thread_placement(-1)
+    for shape, dt in (((4_000_000, 1), "float64"), ((1, 4_000_000), "float64"), ((1_000_000, 4), "float64"),
+                      ((4_000_000, 3), "bool"), ((1_000_000, 40), "int8")):
+        x = np.ones(shape, dt)
+        native._set_explicit_writes(2), native._set_explicit_reads(1, 0)
+        native._set_thread_placement(0)  # (every new storage a file)
+        try:
+            v, out, end = pc.matrix(x), [], time.perf_counter() + 10 * budget
+            while time.perf_counter() < end or len(out) < 5:
+                m = pc.matrix(x)
+                held = m.T  # (shared: the whole write goes to a new storage)
+                t0 = time.perf_counter()
+                m[...] = v
+                out.append(time.perf_counter() - t0)
+                del held
+        finally:
+            native._set_explicit_writes(1), native._set_explicit_reads(*reads)
+            native._set_thread_placement(placed)
+        rec.add("M[...] = V", out, group="assignment", impl="pycauset",
+                params={"shape": list(shape), "dtype": dt, "target": "a new file, explicit writes"})
+        print(f"{shape} {dt} explicit M[...] = V: {1e3 * min(out):.1f} ms")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--n", type=int, nargs="*", default=[32, 500, 4000])
     ap.add_argument("--dtypes", nargs="*", default=["float64", "int8", "bool"])
     ap.add_argument("--only", default="", help="the cases whose name holds this")
     ap.add_argument("--budget", type=float, default=0.1, help="seconds a case")
+    ap.add_argument("--short-rows", action="store_true", help="only: matrices of very short rows into a file")
     ap.add_argument("--commit", default="", help="the commit of a build that lies outside a checkout")
     add_arguments(ap)
     args = ap.parse_args()
@@ -59,7 +86,9 @@ def main() -> None:
     head = ["git", "-C", str(package), "rev-parse", "--short=8", "HEAD"]
     rev = args.commit or subprocess.run(head, capture_output=True, text=True).stdout.strip()
     rec = Run("assignments", args, settings={"threads": pc.get_num_threads(), "measured_commit": rev or "unknown"})
-    for n in args.n:
+    if args.short_rows:
+        _short_rows(rec, args.budget)
+    for n in () if args.short_rows else args.n:
         for dt in args.dtypes:
             rng = np.random.default_rng(0)
             x = rng.random((n, n)) < 0.5 if dt == "bool" else (rng.random((n, n)) * 100).astype(dt)
