@@ -1,0 +1,1081 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "1e32c8db3109b0c342a4d3e8e04a96dd31142700",
+  "time": "2027-01-01T13:17:45Z",
+  "author_time": "2027-01-01T13:17:45Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-ap11rt",
+  "subject": "Benchmark database: batch run at a5b4ca0d [skip ci]"
+ },
+ "benchmarks": [
+  {
+   "group": "solvers_plan_pc",
+   "name": "lu:128[op=lu:128]",
+   "fullname": "solvers_plan_pc::solvers_plan_pc::lu:128[op=lu:128]",
+   "params": {
+    "op": "lu:128"
+   },
+   "param": "lu:128",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 745910272,
+    "digest": "3b83f3a9a203c114+cc312412be596abe+9b1f336df21841b6"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00012901000000056228,
+    "max": 0.00013430499993773992,
+    "mean": 0.00013082799996482207,
+    "stddev": 2.1741509685691654e-06,
+    "rounds": 5,
+    "median": 0.0001299549999203009,
+    "iqr": 2.210000002378354e-06,
+    "q1": 0.00012932999998156448,
+    "q3": 0.00013153999998394283,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.00012901000000056228,
+    "hd15iqr": 0.00013430499993773992,
+    "ops": 7643.623691173807,
+    "total": 0.0006541399998241104,
+    "iterations": 1,
+    "data": [
+     0.00012901000000056228,
+     0.00012932999998156448,
+     0.00013153999998394283,
+     0.0001299549999203009,
+     0.00013430499993773992
+    ]
+   }
+  },
+  {
+   "group": "solvers_plan_pc",
+   "name": "inv:128[op=inv:128]",
+   "fullname": "solvers_plan_pc::solvers_plan_pc::inv:128[op=inv:128]",
+   "params": {
+    "op": "inv:128"
+   },
+   "param": "inv:128",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1385246720,
+    "digest": "a24bddd428767aea"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00031779999999344,
+    "max": 0.00032387999999627937,
+    "mean": 0.0003195830000277056,
+    "stddev": 2.4557193317799255e-06,
+    "rounds": 5,
+    "median": 0.0003187050000178715,
+    "iqr": 8.600000001024455e-07,
+    "q1": 0.0003183350000654173,
+    "q3": 0.00031919500006551973,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.00031779999999344,
+    "hd15iqr": 0.00031919500006551973,
+    "ops": 3129.0775789491527,
+    "total": 0.001597915000138528,
+    "iterations": 1,
+    "data": [
+     0.00031779999999344,
+     0.0003187050000178715,
+     0.0003183350000654173,
+     0.00032387999999627937,
+     0.00031919500006551973
+    ]
+   }
+  },
+  {
+   "group": "solvers_plan_pc",
+   "name": "solve:128[op=solve:128]",
+   "fullname": "solvers_plan_pc::solvers_plan_pc::solve:128[op=solve:128]",
+   "params": {
+    "op": "solve:128"
+   },
+   "param": "solve:128",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1385246720,
+    "digest": "134e1ba9288fe80a"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0002498249999916879,
+    "max": 0.00025317500003438906,
+    "mean": 0.00025132099999609637,
+    "stddev": 1.2757419549563934e-06,
+    "rounds": 5,
+    "median": 0.000250899999991816,
+    "iqr": 1.1449999874457825e-06,
+    "q1": 0.0002507799999875715,
+    "q3": 0.0002519249999750173,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0002498249999916879,
+    "hd15iqr": 0.00025317500003438906,
+    "ops": 3978.97509565668,
+    "total": 0.0012566049999804818,
+    "iterations": 1,
+    "data": [
+     0.000250899999991816,
+     0.0002498249999916879,
+     0.00025317500003438906,
+     0.0002507799999875715,
+     0.0002519249999750173
+    ]
+   }
+  },
+  {
+   "group": "solvers_plan_pc",
+   "name": "eigh:128[op=eigh:128]",
+   "fullname": "solvers_plan_pc::solvers_plan_pc::eigh:128[op=eigh:128]",
+   "params": {
+    "op": "eigh:128"
+   },
+   "param": "eigh:128",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1385316352,
+    "digest": "e488f2da6123be78+31f337a35341ca37"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0019941000000017082,
+    "max": 0.00201403000000937,
+    "mean": 0.00200251100000969,
+    "stddev": 8.20259593653461e-06,
+    "rounds": 5,
+    "median": 0.0019987399999990886,
+    "iqr": 1.0125000017069397e-05,
+    "q1": 0.001997780000010607,
+    "q3": 0.0020079050000276766,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0019941000000017082,
+    "hd15iqr": 0.00201403000000937,
+    "ops": 499.3730371494394,
+    "total": 0.01001255500004845,
+    "iterations": 1,
+    "data": [
+     0.0019941000000017082,
+     0.001997780000010607,
+     0.00201403000000937,
+     0.0019987399999990886,
+     0.0020079050000276766
+    ]
+   }
+  },
+  {
+   "group": "solvers_plan_pc",
+   "name": "svd:128[op=svd:128]",
+   "fullname": "solvers_plan_pc::solvers_plan_pc::svd:128[op=svd:128]",
+   "params": {
+    "op": "svd:128"
+   },
+   "param": "svd:128",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1385439232,
+    "digest": "f5a804516f12c235+eb61ef2f090853b3+035ea87157faca20"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.004645020000043587,
+    "max": 0.004797289999987697,
+    "mean": 0.004734396999992896,
+    "stddev": 8.085590532815334e-05,
+    "rounds": 5,
+    "median": 0.0047860549999313665,
+    "iqr": 0.00014980999994804785,
+    "q1": 0.004646905000026891,
+    "q3": 0.0047967149999749385,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.004645020000043587,
+    "hd15iqr": 0.004797289999987697,
+    "ops": 211.22014060111573,
+    "total": 0.02367198499996448,
+    "iterations": 1,
+    "data": [
+     0.004646905000026891,
+     0.004797289999987697,
+     0.0047967149999749385,
+     0.004645020000043587,
+     0.0047860549999313665
+    ]
+   }
+  },
+  {
+   "group": "solvers_plan_pc",
+   "name": "expm:128[op=expm:128]",
+   "fullname": "solvers_plan_pc::solvers_plan_pc::expm:128[op=expm:128]",
+   "params": {
+    "op": "expm:128"
+   },
+   "param": "expm:128",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1385701376,
+    "digest": "8aff9b5377e83312"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0009746649999215151,
+    "max": 0.0009824400000070454,
+    "mean": 0.0009772099999827333,
+    "stddev": 3.307886435917248e-06,
+    "rounds": 5,
+    "median": 0.000975655000002007,
+    "iqr": 3.710000055434583e-06,
+    "q1": 0.0009747899999638321,
+    "q3": 0.0009785000000192667,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.0009746649999215151,
+    "hd15iqr": 0.0009824400000070454,
+    "ops": 1023.3214969327672,
+    "total": 0.004886049999913667,
+    "iterations": 1,
+    "data": [
+     0.0009785000000192667,
+     0.000975655000002007,
+     0.0009747899999638321,
+     0.0009824400000070454,
+     0.0009746649999215151
+    ]
+   }
+  },
+  {
+   "group": "solvers_plan_pc",
+   "name": "qr:128[op=qr:128]",
+   "fullname": "solvers_plan_pc::solvers_plan_pc::qr:128[op=qr:128]",
+   "params": {
+    "op": "qr:128"
+   },
+   "param": "qr:128",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1385701376,
+    "digest": "12ae836764d8b028+a05a8b75dda25ef3"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.002026179999938904,
+    "max": 0.0020884200000182316,
+    "mean": 0.002057463999999527,
+    "stddev": 2.4206993188626985e-05,
+    "rounds": 5,
+    "median": 0.002057190000004994,
+    "iqr": 2.8520000068965427e-05,
+    "q1": 0.00204350499998327,
+    "q3": 0.0020720250000522355,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.002026179999938904,
+    "hd15iqr": 0.0020884200000182316,
+    "ops": 486.03523561055255,
+    "total": 0.010287319999997635,
+    "iterations": 1,
+    "data": [
+     0.00204350499998327,
+     0.002057190000004994,
+     0.0020884200000182316,
+     0.002026179999938904,
+     0.0020720250000522355
+    ]
+   }
+  },
+  {
+   "group": "solvers_plan_pc",
+   "name": "cholesky:128[op=cholesky:128]",
+   "fullname": "solvers_plan_pc::solvers_plan_pc::cholesky:128[op=cholesky:128]",
+   "params": {
+    "op": "cholesky:128"
+   },
+   "param": "cholesky:128",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1386393600,
+    "digest": "220392eaaf9be634"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00035751000000345813,
+    "max": 0.0003661400000055437,
+    "mean": 0.0003624920000038401,
+    "stddev": 3.423429554058401e-06,
+    "rounds": 5,
+    "median": 0.0003632999999808817,
+    "iqr": 3.989999913756048e-06,
+    "q1": 0.0003607600000577804,
+    "q3": 0.00036474999997153644,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.00035751000000345813,
+    "hd15iqr": 0.0003661400000055437,
+    "ops": 2758.6815708744093,
+    "total": 0.0018124600000192005,
+    "iterations": 1,
+    "data": [
+     0.0003632999999808817,
+     0.00035751000000345813,
+     0.0003607600000577804,
+     0.00036474999997153644,
+     0.0003661400000055437
+    ]
+   }
+  },
+  {
+   "group": "solvers_plan_pc",
+   "name": "lu:1024[op=lu:1024]",
+   "fullname": "solvers_plan_pc::solvers_plan_pc::lu:1024[op=lu:1024]",
+   "params": {
+    "op": "lu:1024"
+   },
+   "param": "lu:1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1473847296,
+    "digest": "ebdaaa8f8a6c83a7+819a6d93e916df34+accd7fbca1833fac"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.012116099999730068,
+    "max": 0.012938400000166439,
+    "mean": 0.012416110000049229,
+    "stddev": 0.00030896133952155026,
+    "rounds": 5,
+    "median": 0.012352050000117742,
+    "iqr": 6.949999988137279e-05,
+    "q1": 0.012302250000175263,
+    "q3": 0.012371750000056636,
+    "iqr_outliers": 2,
+    "stddev_outliers": 1,
+    "outliers": "1;2",
+    "ld15iqr": 0.012302250000175263,
+    "hd15iqr": 0.012371750000056636,
+    "ops": 80.54052356140812,
+    "total": 0.06208055000024615,
+    "iterations": 1,
+    "data": [
+     0.012352050000117742,
+     0.012938400000166439,
+     0.012302250000175263,
+     0.012116099999730068,
+     0.012371750000056636
+    ]
+   }
+  },
+  {
+   "group": "solvers_plan_pc",
+   "name": "inv:1024[op=inv:1024]",
+   "fullname": "solvers_plan_pc::solvers_plan_pc::inv:1024[op=inv:1024]",
+   "params": {
+    "op": "inv:1024"
+   },
+   "param": "inv:1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1490997248,
+    "digest": "c71a8996be481a7f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.019003800000064075,
+    "max": 0.020027200000185985,
+    "mean": 0.019549750000078348,
+    "stddev": 0.000476560358500976,
+    "rounds": 5,
+    "median": 0.019801100000222505,
+    "iqr": 0.0007778500012136647,
+    "q1": 0.019069399999352754,
+    "q3": 0.01984725000056642,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.019003800000064075,
+    "hd15iqr": 0.020027200000185985,
+    "ops": 51.15154925234299,
+    "total": 0.09774875000039174,
+    "iterations": 1,
+    "data": [
+     0.019069399999352754,
+     0.019003800000064075,
+     0.020027200000185985,
+     0.01984725000056642,
+     0.019801100000222505
+    ]
+   }
+  },
+  {
+   "group": "solvers_plan_pc",
+   "name": "solve:1024[op=solve:1024]",
+   "fullname": "solvers_plan_pc::solvers_plan_pc::solve:1024[op=solve:1024]",
+   "params": {
+    "op": "solve:1024"
+   },
+   "param": "solve:1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1503522816,
+    "digest": "52e827a1b873b9f8"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.013442049999866867,
+    "max": 0.013919549999627634,
+    "mean": 0.013567409999814118,
+    "stddev": 0.00020026213560655275,
+    "rounds": 5,
+    "median": 0.01348874999985128,
+    "iqr": 8.419999994657701e-05,
+    "q1": 0.013451249999889114,
+    "q3": 0.013535449999835691,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.013442049999866867,
+    "hd15iqr": 0.013535449999835691,
+    "ops": 73.70603527229594,
+    "total": 0.06783704999907059,
+    "iterations": 1,
+    "data": [
+     0.013451249999889114,
+     0.013535449999835691,
+     0.013442049999866867,
+     0.01348874999985128,
+     0.013919549999627634
+    ]
+   }
+  },
+  {
+   "group": "solvers_plan_pc",
+   "name": "eigh:1024[op=eigh:1024]",
+   "fullname": "solvers_plan_pc::solvers_plan_pc::eigh:1024[op=eigh:1024]",
+   "params": {
+    "op": "eigh:1024"
+   },
+   "param": "eigh:1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1511890944,
+    "digest": "bb7a3a886297a1ac+53ab7c4c86872922"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.11189215000013064,
+    "max": 0.11280759999954171,
+    "mean": 0.11239022999998269,
+    "stddev": 0.00043306098053537916,
+    "rounds": 5,
+    "median": 0.11257424999985233,
+    "iqr": 0.0007598499987579999,
+    "q1": 0.1119586500008154,
+    "q3": 0.1127184999995734,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.11189215000013064,
+    "hd15iqr": 0.11280759999954171,
+    "ops": 8.897570545056755,
+    "total": 0.5619511499999135,
+    "iterations": 1,
+    "data": [
+     0.11189215000013064,
+     0.1127184999995734,
+     0.11257424999985233,
+     0.11280759999954171,
+     0.1119586500008154
+    ]
+   }
+  },
+  {
+   "group": "solvers_plan_pc",
+   "name": "svd:1024[op=svd:1024]",
+   "fullname": "solvers_plan_pc::solvers_plan_pc::svd:1024[op=svd:1024]",
+   "params": {
+    "op": "svd:1024"
+   },
+   "param": "svd:1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1532993536,
+    "digest": "9aa98153a54681ad+eca8d8a46ef11ae5+0bbb283c5603105e"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.26753104999988864,
+    "max": 0.26970819999951345,
+    "mean": 0.2687660899997354,
+    "stddev": 0.0008649271206082079,
+    "rounds": 5,
+    "median": 0.2687989500000185,
+    "iqr": 0.0010436499997013016,
+    "q1": 0.2683742999997776,
+    "q3": 0.2694179499994789,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.26753104999988864,
+    "hd15iqr": 0.26970819999951345,
+    "ops": 3.7207074746705753,
+    "total": 1.343830449998677,
+    "iterations": 1,
+    "data": [
+     0.26753104999988864,
+     0.2694179499994789,
+     0.2683742999997776,
+     0.2687989500000185,
+     0.26970819999951345
+    ]
+   }
+  },
+  {
+   "group": "solvers_plan_pc",
+   "name": "expm:1024[op=expm:1024]",
+   "fullname": "solvers_plan_pc::solvers_plan_pc::expm:1024[op=expm:1024]",
+   "params": {
+    "op": "expm:1024"
+   },
+   "param": "expm:1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1537085440,
+    "digest": "7c09b7a377aab1c8"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0634818999997151,
+    "max": 0.06533405000027415,
+    "mean": 0.06406950000000507,
+    "stddev": 0.0007466346657036848,
+    "rounds": 5,
+    "median": 0.06378804999985732,
+    "iqr": 0.0005061000001660432,
+    "q1": 0.06361870000000636,
+    "q3": 0.0641248000001724,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0634818999997151,
+    "hd15iqr": 0.0641248000001724,
+    "ops": 15.608050632515017,
+    "total": 0.3203475000000253,
+    "iterations": 1,
+    "data": [
+     0.0641248000001724,
+     0.0634818999997151,
+     0.06361870000000636,
+     0.06378804999985732,
+     0.06533405000027415
+    ]
+   }
+  },
+  {
+   "group": "solvers_plan_pc",
+   "name": "qr:1024[op=qr:1024]",
+   "fullname": "solvers_plan_pc::solvers_plan_pc::qr:1024[op=qr:1024]",
+   "params": {
+    "op": "qr:1024"
+   },
+   "param": "qr:1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1537085440,
+    "digest": "721da691bd317167+8aed495f6124763f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.06268964999981108,
+    "max": 0.06389180000041961,
+    "mean": 0.06333327000011195,
+    "stddev": 0.0004290591899053985,
+    "rounds": 5,
+    "median": 0.06336250000003929,
+    "iqr": 0.00012450000031094532,
+    "q1": 0.06329894999998942,
+    "q3": 0.06342345000030036,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.06329894999998942,
+    "hd15iqr": 0.06342345000030036,
+    "ops": 15.78948947367209,
+    "total": 0.31666635000055976,
+    "iterations": 1,
+    "data": [
+     0.06268964999981108,
+     0.06389180000041961,
+     0.06329894999998942,
+     0.06342345000030036,
+     0.06336250000003929
+    ]
+   }
+  },
+  {
+   "group": "solvers_plan_pc",
+   "name": "cholesky:1024[op=cholesky:1024]",
+   "fullname": "solvers_plan_pc::solvers_plan_pc::cholesky:1024[op=cholesky:1024]",
+   "params": {
+    "op": "cholesky:1024"
+   },
+   "param": "cholesky:1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1537085440,
+    "digest": "8bd513bd828bcb20"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.007926599999336759,
+    "max": 0.008678399999553221,
+    "mean": 0.008106309999675432,
+    "stddev": 0.00032090510742482106,
+    "rounds": 5,
+    "median": 0.007975450000230921,
+    "iqr": 4.510000053414842e-05,
+    "q1": 0.007952999999361055,
+    "q3": 0.007998099999895203,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.007926599999336759,
+    "hd15iqr": 0.007998099999895203,
+    "ops": 123.36069062742962,
+    "total": 0.04053154999837716,
+    "iterations": 1,
+    "data": [
+     0.007926599999336759,
+     0.007975450000230921,
+     0.007952999999361055,
+     0.007998099999895203,
+     0.008678399999553221
+    ]
+   }
+  },
+  {
+   "group": "solvers_plan_pc",
+   "name": "lu:4000[op=lu:4000]",
+   "fullname": "solvers_plan_pc::solvers_plan_pc::lu:4000[op=lu:4000]",
+   "params": {
+    "op": "lu:4000"
+   },
+   "param": "lu:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2426912768,
+    "digest": "8649bda14f744a2d+aac41a0389847fd5+8af2323d153eb706"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.17389680000087537,
+    "max": 0.18512439999904018,
+    "mean": 0.17951059999995778,
+    "stddev": 0.007939112095152403,
+    "rounds": 2,
+    "median": 0.17951059999995778,
+    "iqr": 0.005613799999082403,
+    "q1": 0.17670370000041657,
+    "q3": 0.18231749999949898,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.17389680000087537,
+    "hd15iqr": 0.18512439999904018,
+    "ops": 5.5707016744428195,
+    "total": 0.35902119999991555,
+    "iterations": 1,
+    "data": [
+     0.17389680000087537,
+     0.18512439999904018
+    ]
+   }
+  },
+  {
+   "group": "solvers_plan_pc",
+   "name": "inv:4000[op=inv:4000]",
+   "fullname": "solvers_plan_pc::solvers_plan_pc::inv:4000[op=inv:4000]",
+   "params": {
+    "op": "inv:4000"
+   },
+   "param": "inv:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2671910912,
+    "digest": "407861a58953c291"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.5017834000009316,
+    "max": 0.5264590000006137,
+    "mean": 0.5141212000007727,
+    "stddev": 0.017448284089622026,
+    "rounds": 2,
+    "median": 0.5141212000007727,
+    "iqr": 0.012337799999841081,
+    "q1": 0.5079523000008521,
+    "q3": 0.5202901000006932,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.5017834000009316,
+    "hd15iqr": 0.5264590000006137,
+    "ops": 1.945066649650894,
+    "total": 1.0282424000015453,
+    "iterations": 1,
+    "data": [
+     0.5017834000009316,
+     0.5264590000006137
+    ]
+   }
+  },
+  {
+   "group": "solvers_plan_pc",
+   "name": "solve:4000[op=solve:4000]",
+   "fullname": "solvers_plan_pc::solvers_plan_pc::solve:4000[op=solve:4000]",
+   "params": {
+    "op": "solve:4000"
+   },
+   "param": "solve:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2794876928,
+    "digest": "c08793fff73e5e9c"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.2065093999990495,
+    "max": 0.21469660000002477,
+    "mean": 0.21060299999953713,
+    "stddev": 0.005789224639620129,
+    "rounds": 2,
+    "median": 0.21060299999953713,
+    "iqr": 0.0040936000004876405,
+    "q1": 0.2085561999992933,
+    "q3": 0.21264979999978095,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.2065093999990495,
+    "hd15iqr": 0.21469660000002477,
+    "ops": 4.748270442501759,
+    "total": 0.42120599999907427,
+    "iterations": 1,
+    "data": [
+     0.21469660000002477,
+     0.2065093999990495
+    ]
+   }
+  },
+  {
+   "group": "solvers_plan_pc",
+   "name": "eigh:4000[op=eigh:4000]",
+   "fullname": "solvers_plan_pc::solvers_plan_pc::eigh:4000[op=eigh:4000]",
+   "params": {
+    "op": "eigh:4000"
+   },
+   "param": "eigh:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 2794876928,
+    "digest": "0c3bb54801a819fa+0ecd537efecf28fb"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 3.632883500000389,
+    "max": 3.6501444000004994,
+    "mean": 3.6415139500004443,
+    "stddev": 0.012205299439460849,
+    "rounds": 2,
+    "median": 3.6415139500004443,
+    "iqr": 0.008630450000055134,
+    "q1": 3.6371987250004167,
+    "q3": 3.645829175000472,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3.632883500000389,
+    "hd15iqr": 3.6501444000004994,
+    "ops": 0.27461105840329897,
+    "total": 7.283027900000889,
+    "iterations": 1,
+    "data": [
+     3.6501444000004994,
+     3.632883500000389
+    ]
+   }
+  },
+  {
+   "group": "solvers_plan_pc",
+   "name": "svd:4000[op=svd:4000]",
+   "fullname": "solvers_plan_pc::solvers_plan_pc::svd:4000[op=svd:4000]",
+   "params": {
+    "op": "svd:4000"
+   },
+   "param": "svd:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 3309105152,
+    "digest": "b69fadb128ad32eb+4d486539a70ff31d+820f3d2165894fce"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 12.92882869999994,
+    "max": 12.968120999999883,
+    "mean": 12.948474849999911,
+    "stddev": 0.027783851778375713,
+    "rounds": 2,
+    "median": 12.948474849999911,
+    "iqr": 0.019646149999971385,
+    "q1": 12.938651774999926,
+    "q3": 12.958297924999897,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 12.92882869999994,
+    "hd15iqr": 12.968120999999883,
+    "ops": 0.07722917266970687,
+    "total": 25.896949699999823,
+    "iterations": 1,
+    "data": [
+     12.968120999999883,
+     12.92882869999994
+    ]
+   }
+  },
+  {
+   "group": "solvers_plan_pc",
+   "name": "expm:4000[op=expm:4000]",
+   "fullname": "solvers_plan_pc::solvers_plan_pc::expm:4000[op=expm:4000]",
+   "params": {
+    "op": "expm:4000"
+   },
+   "param": "expm:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 3564802048,
+    "digest": "0990f03a379e464d"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 2.1057693000002473,
+    "max": 2.149666499999512,
+    "mean": 2.1277178999998796,
+    "stddev": 0.03104000779458208,
+    "rounds": 2,
+    "median": 2.1277178999998796,
+    "iqr": 0.02194859999963228,
+    "q1": 2.1167436000000635,
+    "q3": 2.1386921999996957,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2.1057693000002473,
+    "hd15iqr": 2.149666499999512,
+    "ops": 0.46998711624320905,
+    "total": 4.255435799999759,
+    "iterations": 1,
+    "data": [
+     2.1057693000002473,
+     2.149666499999512
+    ]
+   }
+  },
+  {
+   "group": "solvers_plan_pc",
+   "name": "qr:4000[op=qr:4000]",
+   "fullname": "solvers_plan_pc::solvers_plan_pc::qr:4000[op=qr:4000]",
+   "params": {
+    "op": "qr:4000"
+   },
+   "param": "qr:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 3564802048,
+    "digest": "f783559eaa034dbd+6eaf87dcfe6aeda6"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.8041276000003563,
+    "max": 1.8150604000002204,
+    "mean": 1.8095940000002884,
+    "stddev": 0.007730657017260173,
+    "rounds": 2,
+    "median": 1.8095940000002884,
+    "iqr": 0.005466399999932037,
+    "q1": 1.8068608000003223,
+    "q3": 1.8123272000002544,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.8041276000003563,
+    "hd15iqr": 1.8150604000002204,
+    "ops": 0.5526101434906618,
+    "total": 3.6191880000005767,
+    "iterations": 1,
+    "data": [
+     1.8041276000003563,
+     1.8150604000002204
+    ]
+   }
+  },
+  {
+   "group": "solvers_plan_pc",
+   "name": "cholesky:4000[op=cholesky:4000]",
+   "fullname": "solvers_plan_pc::solvers_plan_pc::cholesky:4000[op=cholesky:4000]",
+   "params": {
+    "op": "cholesky:4000"
+   },
+   "param": "cholesky:4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 3564802048,
+    "digest": "27ee5217f8510fbd"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.24478710000039428,
+    "max": 0.27174099999865575,
+    "mean": 0.258264049999525,
+    "stddev": 0.019059285468194763,
+    "rounds": 2,
+    "median": 0.258264049999525,
+    "iqr": 0.013476949999130738,
+    "q1": 0.25152557499995964,
+    "q3": 0.2650025249990904,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.24478710000039428,
+    "hd15iqr": 0.27174099999865575,
+    "ops": 3.8720061890218136,
+    "total": 0.51652809999905,
+    "iterations": 1,
+    "data": [
+     0.24478710000039428,
+     0.27174099999865575
+    ]
+   }
+  }
+ ],
+ "datetime": "2027-01-01T15:22:58.346038+00:00",
+ "version": "5.1.0",
+ "suite": "solvers_plan_pc",
+ "argv": [],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "r2-b3dfeff3, MSVC 19.51",
+  "pycauset": "C:\\scratch\\r2_b3dfeff3",
+  "script": "t_op.py solvers",
+  "sample": "median of one process",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.16
+}
