@@ -78,10 +78,13 @@ void PersistentObject::gate(std::span<const WriteRun> runs, bool whole) {
     written(whole);
 }
 
-pycauset::core::Plan PersistentObject::open_write(std::span<const WriteRun> runs, uint64_t bytes, bool whole, pycauset::EntryCost cost) {
+pycauset::core::Plan PersistentObject::open_write(std::span<const WriteRun> runs, uint64_t bytes, bool whole, pycauset::EntryCost cost,
+                                                  Left* left) {
     const bool own_first = shared_before(runs);
     if (!own_first) cost.over(bytes, mapper_->is_heap());
+    std::shared_ptr<MemoryMapper> was = own_first && whole && left ? mapper_ : nullptr;
     pycauset::core::Plan plan = own_first ? separate(whole, std::move(cost)) : pycauset::entry_plan(cost);
+    if (was) left->of_ = this, left->storage_ = std::move(was);
     written(whole);
     return plan;
 }

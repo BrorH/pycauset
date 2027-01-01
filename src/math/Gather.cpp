@@ -1874,7 +1874,8 @@ WriteRun lines_run(const DenseMatrix<T>& d, uint64_t lo, uint64_t hi, uint64_t n
 // first to their last written place (evenly spaced ones one strided run), pairs and a mask's positions a run of one element
 // each (past 2^20 of them the whole storage); an upper bound of the pages, never less. `whole`: every stored element.
 template <typename T>
-core::Plan open_scatter(DenseMatrix<T>& d, const Targets& to, Positions lines, Positions at, uint64_t count, bool whole, EntryCost cost) {
+core::Plan open_scatter(DenseMatrix<T>& d, const Targets& to, Positions lines, Positions at, uint64_t count, bool whole, EntryCost cost,
+                        PersistentObject::Left& left) {
     const WriteRun all{0, d.require_mapper()->get_data_size(), 0, 1};
     const uint64_t nl = lines.size(), na = at.size();
     uint64_t bytes = whole ? all.bytes : rules::Rules<T>::is_bool ? count / 8 : count * sizeof(T);
@@ -1892,7 +1893,7 @@ core::Plan open_scatter(DenseMatrix<T>& d, const Targets& to, Positions lines, P
             bytes = lines_run(d, l0, l1, nl, line_part(d, at)).disk_bytes(na);
         }
     }
-    if (whole || !d.require_mapper()->is_private()) return d.open_write({&all, 1}, bytes, whole, cost);
+    if (whole || !d.require_mapper()->is_private()) return d.open_write({&all, 1}, bytes, whole, cost, &left);
     // In bits: an element, a storage line, and storage element (0, 0) of the view.
     uint64_t es, line, origin;
     if constexpr (rules::Rules<T>::is_bool) {
@@ -1994,9 +1995,6 @@ bool scatter_t(MatrixBase& a, const Targets& to, const ScatterValues& values) {
     // (Written whole, the storage a view shares is left and not copied: then the values are not the target itself.)
     const bool whole = !mask && !paired && v != d && !d->is_subview() && covers(lines, d->base_rows()) && covers(at, d->base_cols());
 
-    const MatrixBase* const read[] = {v};
-    const core::Plan plan = open_scatter(*d, to, lines, at, count, whole, EntryCost(std::span(read, v ? 1 : 0)));
-
     // A 1 x n value of a column target runs down it (as_column).
     uint64_t value_row;  // from a row of the values to the next, in elements (bits)
     W one{};
@@ -2007,6 +2005,11 @@ bool scatter_t(MatrixBase& a, const Targets& to, const ScatterValues& values) {
     } else {
         x = v ? v->data(PYCAUSET_READ) : static_cast<const T*>(values.scalar), value_row = v ? v->cols() : 0;
     }
+    // (Opened after the values are read: a pending one is computed there, and stopped by Ctrl-C it leaves the target as it was.)
+    const MatrixBase* const read[] = {v};
+    PersistentObject::Left left;
+    const core::Plan plan = open_scatter(*d, to, lines, at, count, whole, EntryCost(std::span(read, v ? 1 : 0)), left);
+
     const uint64_t vr = v ? v->rows() : 1, vc = v ? v->cols() : 1;
     const uint64_t down = values.as_column ? (vc == 1 ? 0 : 1) : (vr == 1 ? 0 : value_row);
     const uint64_t across = values.as_column || vc == 1 ? 0 : 1;
@@ -2176,7 +2179,7 @@ bool scatter_t(MatrixBase& a, const Targets& to, const ScatterValues& values) {
     if (nl == 1 || whole || increasing(lines))
         ParallelBlocks(nl * parts, std::max(waits, kBits && run && spread.place <= 1 ? words_of(a_part) : a_part), work);
     else work(0, nl * parts);
-    out.finish();
+    out.finish(), left.done();
     return true;
 }
 
