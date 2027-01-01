@@ -42,13 +42,12 @@ struct core_stop {};  // a waiting thread leaves: another thread threw
 // (claimed earlier, by threads that are running: no thread waits on an unclaimed row, so the
 // waits end). Each row is a function of the rows above it: the bits never depend on the schedule.
 template <class MakeDirect>
-std::unique_ptr<TriangularMatrix<bool>> close_rows(uint64_t n, const MakeDirect& make_direct) {
-    // (The caller's plan, family_plan: the result's place and its disk-room check.)
-    auto out = std::make_unique<TriangularMatrix<bool>>(n, "");
-    if (n < 2) return out;
+void close_rows(TriangularMatrix<bool>& out, const MakeDirect& make_direct) {
+    const uint64_t n = out.rows();
+    if (n < 2) return;
     // Through the result's sink, each row once (rows in any order: explicit past the memory), row j
     // read back once done[j] (RangeWriter::read: from its stripe while held, else the mapping).
-    io::Stored res(*out, true, /*scattered=*/false, /*read_back=*/true);
+    io::Stored res(out, true, /*scattered=*/false, /*read_back=*/true);
     io::Bits rows = res.bits();
     std::unique_ptr<std::atomic<bool>[]> done(new std::atomic<bool>[n]);
     for (uint64_t k = 0; k < n; ++k) done[k].store(k == n - 1, std::memory_order_relaxed);  // row n - 1: no bits
@@ -91,7 +90,6 @@ std::unique_ptr<TriangularMatrix<bool>> close_rows(uint64_t n, const MakeDirect&
         }
     });
     res.finish();
-    return out;
 }
 
 // Bits [0, nb) of a row: the mask of word q.
@@ -113,9 +111,9 @@ std::unique_ptr<TriangularMatrix<bool>> closure(const Relation& m) {
     const BitRows& L = m.layout();
     if (!L.triangle() || L.diag || L.rows != L.cols)
         throw std::logic_error("closure: a strict upper triangle (natural labelling) only");
-    const core::Plan plan = family_plan(m, triangle_bytes(L.rows));
+    auto [plan, out] = family_triangle(L.rows, {&m});
     work::add(double(L.stored()), work::Route::order);  // (a pair each: core/WorkCount.hpp)
-    return close_rows(L.rows, [&m] {
+    close_rows(*out, [&m] {
         std::shared_ptr<RowCursor> cur = m.cursor();  // one per thread
         return [cur](uint64_t i, const uint64_t* acc, uint64_t nb, auto&& visit) {
             const uint64_t* row = cur->words(i);
@@ -125,11 +123,12 @@ std::unique_ptr<TriangularMatrix<bool>> closure(const Relation& m) {
                     visit(i + 1 + q * 64 + static_cast<uint64_t>(std::countr_zero(x)));
         };
     });
+    return std::move(out);
 }
 
 std::unique_ptr<TriangularMatrix<bool>> percolation(uint64_t n, double p, uint64_t key) {
     if (!(p >= 0.0 && p <= 1.0)) throw std::invalid_argument("percolation: p must be in [0, 1]");
-    const core::Plan plan = family_plan(triangle_bytes(n));
+    auto [plan, out] = family_triangle(n, {});
     work::add(double(n) * double(n > 0 ? n - 1 : 0) / 2, work::Route::order);  // (a pair each: core/WorkCount.hpp)
     // Pair (i, j) is direct when draw < threshold: probability threshold / 2^64 (p exactly when
     // p >= 2^-11, else p rounded down to a multiple of 2^-64), integer arithmetic only, so a seed
@@ -157,7 +156,8 @@ std::unique_ptr<TriangularMatrix<bool>> percolation(uint64_t n, double p, uint64
                 visit(i + 1 + q * 64 + static_cast<uint64_t>(std::countr_zero(x)));
         }
     };
-    return close_rows(n, [&draws] { return draws; });
+    close_rows(*out, [&draws] { return draws; });
+    return std::move(out);
 }
 
 }  // namespace pycauset::order

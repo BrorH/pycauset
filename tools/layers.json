@@ -82,9 +82,12 @@
   "plan.entry": [
     {"how": "ratchet", "bypass": "a memory or placement decision made below the entry",
      "counts": [["tools/doors.json", "budget"], ["tools/doors.json", "placement"], ["tools/memory_ratchet.json", "python_fit"]]},
+    {"how": "key", "bypass": "storage made by a routine, past the plan that declares and places it (a matrix or vector class constructed, a factory called)",
+     "key": "New", "maker": "ObjectFactory",
+     "planted": ["new_storage_without_plan", "new_storage_by_the_factory"]},
     {"how": "ratchet", "bypass": "a plan made by hand, or storage made by the routine, outside the shared entry plan",
      "counts": [["tools/doors.json", "plan"], ["tools/doors.json", "step"], ["tools/bypass_ratchet.json", "own_storage"]],
-     "next": "phase 2: the factories take the call's plan; at run time the ledger's unplanned-placement breach (PYCAUSET_IO_CHECK)"},
+     "next": "at run time the ledger's unplanned and undeclared breaches (PYCAUSET_IO_CHECK)"},
     {"how": "ratchet", "bypass": "a call's cost or route written in the routine (core::Cost, core::Route), beside the entry plan's",
      "counts": [["tools/bypass_ratchet.json", "own_costs"]],
      "next": "entry_plan takes a cost, and the routines with several routes move onto it (the plan's owner)"},

@@ -30,7 +30,7 @@ inline bool count_parallel(const BitRows& b) { return b.rows * b.cols >= (uint64
 }  // namespace
 
 void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64_t nx, int64_t* y) {
-    const core::Plan plan = family_plan(m, 0);
+    const core::Plan plan = family_plan({&m});
     const BitRows* all = m.resident();
     if (!all) {
         // Rows made on demand (embedded points): the products family's row pass over x as 0 / 1
@@ -177,7 +177,7 @@ uint64_t relation_count(const Relation& m) {
     const uint64_t n = b.rows;
     if (n == 0) return 0;
     if (const SparseRows* s = m.sparse()) return s->edges();  // the lists' length
-    const core::Plan plan = family_plan(m, 0);
+    const core::Plan plan = family_plan({&m});
     work::add(double(b.stored()), work::Route::order);  // (a stored pair each: core/WorkCount.hpp)
     if (const DominanceChart* ch = m.dominance()) {  // the sweep with x = 1: the futures' sizes
         const std::vector<int64_t> ones(n, 1);

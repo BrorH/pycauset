@@ -4,10 +4,12 @@
 // count (invariant 3): products sum exactly (math/ExactSum.hpp), counts, ranks and links are
 // integers.
 #include <cstdint>
+#include <initializer_list>
 #include <memory>
 #include <vector>
 
 #include "pycauset/core/MemoryPlan.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/ExactSum.hpp"
 #include "pycauset/order/Relation.hpp"
 
@@ -23,16 +25,15 @@ class Edges;
 // ---- the plan every family makes first (core/MemoryPlan.hpp; the order layer's entry_plan) -------
 // On the calling thread, before the family's first allocation: the relation's storage (stored bits,
 // Relation::storage(); none for points and lists, which are in RAM) as the operand, read `passes`
-// times, and a result of `result` bytes (a new causal matrix: triangle_bytes(n); 0 for counts,
-// ranks and lists). The operand's residency, the result's place and its disk-room check (a file
+// times, and the result family_triangle makes (a new causal matrix; none for counts, ranks and
+// lists). The operand's residency, the result's place and its disk-room check (a file
 // past the memory) are then the plan's, decided once for the call. The trivial plan when nothing
 // is past budget::kSmallBytes, as entry_plan's. A family called inside another operation's plan
 // (an eigensolver's products) nests in it.
-core::Plan family_plan(const Relation& in, uint64_t result, double passes = 1.0);
-core::Plan family_plan(const Relation& a, const Relation& b, uint64_t result, double passes = 1.0);
-core::Plan family_plan(uint64_t result);  // a family reading no relation (percolation)
-// The bytes of a new n x n causal matrix (stored bits, a strict upper triangle).
-uint64_t triangle_bytes(uint64_t n);
+core::Plan family_plan(std::initializer_list<const Relation*> reads, double passes = 1.0);
+// The same with the family's result, a new n x n causal matrix (stored bits, a strict upper triangle), zeros until it
+// is written.
+Made<TriangularMatrix<bool>> family_triangle(uint64_t n, std::initializer_list<const Relation*> reads);
 
 // ---- the ranges a family's workers read (each its own range of the pass, front to back) ---------
 // Boundaries cut[0] = 0 < ... < cut.back() = rows of up to `parts` contiguous row ranges of about

@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include "made.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/core/PersistentObject.hpp"
 #include <memory>
@@ -7,7 +8,7 @@ using namespace pycauset;
 
 TEST(CoWTest, DenseMatrixLazyCopy) {
     uint64_t n = 10;
-    auto mat1 = std::make_unique<DenseMatrix<double>>(n, ""); // RAM-backed
+    auto mat1 = made<DenseMatrix<double>>(core::Shape::of<double>(n, n)); // RAM-backed
     mat1->set(0, 0, 1.0);
 
     // Clone
@@ -32,7 +33,7 @@ TEST(CoWTest, DenseMatrixLazyCopy) {
 
 TEST(CoWTest, DenseMatrixLazyCopyWriteOriginal) {
     uint64_t n = 10;
-    auto mat1 = std::make_unique<DenseMatrix<double>>(n, "");
+    auto mat1 = made<DenseMatrix<double>>(core::Shape::of<double>(n, n));
     mat1->set(0, 0, 1.0);
 
     auto mat2_base = mat1->clone();

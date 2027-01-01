@@ -252,7 +252,7 @@ inline void require_square(Structure s, uint64_t rows, uint64_t cols) {
 }
 
 // One builder for the three constructor shapes every class has. Mode::Create: new storage
-// (`file` may be empty); Mode::Open: existing storage at `offset` with a view; Mode::Adopt:
+// (`key`: key::New, the plan's); Mode::Open: existing storage at `offset` with a view; Mode::Adopt:
 // share a mapper (clone).
 enum class Build { Create, Open, Adopt };
 
@@ -267,8 +267,8 @@ struct BuildArgs {
     MatrixOptions opts;
 };
 
-template <Build B>
-std::unique_ptr<MatrixBase> build_matrix(Structure s, DataType dt, const BuildArgs& a) {
+template <Build B, class... Key>
+std::unique_ptr<MatrixBase> build_matrix(Structure s, DataType dt, const BuildArgs& a, Key... key) {
     require_square(s, a.rows, a.cols);
     return visit_structure(s, [&](auto st) -> std::unique_ptr<MatrixBase> {
         constexpr Structure S = decltype(st)::value;
@@ -279,24 +279,26 @@ std::unique_ptr<MatrixBase> build_matrix(Structure s, DataType dt, const BuildAr
             } else {
                 using C = typename ClassOf<S, T>::type;
                 const uint64_t n = a.rows;
-                if constexpr (S == Structure::DENSE || S == Structure::IDENTITY) {
-                    if constexpr (B == Build::Create) return std::make_unique<C>(a.rows, a.cols, a.file);
+                if constexpr (S == Structure::IDENTITY && B != Build::Adopt) {  // (no storage)
+                    return std::make_unique<C>(a.rows, a.cols, a.seed, a.scalar, a.transposed);
+                } else if constexpr (S == Structure::DENSE || S == Structure::IDENTITY) {
+                    if constexpr (B == Build::Create) return std::make_unique<C>(key..., a.rows, a.cols);
                     else if constexpr (B == Build::Open)
                         return std::make_unique<C>(a.rows, a.cols, a.file, a.offset, a.seed, a.scalar, a.transposed);
                     else return std::make_unique<C>(a.rows, a.cols, a.mapper);
                 } else if constexpr (S == Structure::TRIANGULAR) {
                     const bool d = a.opts.has_diagonal;
-                    if constexpr (B == Build::Create) return std::make_unique<C>(n, a.file, d);
+                    if constexpr (B == Build::Create) return std::make_unique<C>(key..., n, d);
                     else if constexpr (B == Build::Open)
                         return std::make_unique<C>(n, a.file, a.offset, a.seed, a.scalar, a.transposed, d);
                     else return std::make_unique<C>(n, a.mapper, d);
                 } else if constexpr (S == Structure::DIAGONAL) {
-                    if constexpr (B == Build::Create) return std::make_unique<C>(n, a.file);
+                    if constexpr (B == Build::Create) return std::make_unique<C>(key..., n);
                     else if constexpr (B == Build::Open)
                         return std::make_unique<C>(n, a.file, a.offset, a.seed, a.scalar, a.transposed);
                     else return std::make_unique<C>(n, a.mapper);
                 } else {  // the symmetric family: the structure is the kind
-                    if constexpr (B == Build::Create) return std::make_unique<C>(n, a.file, S);
+                    if constexpr (B == Build::Create) return std::make_unique<C>(key..., n, S);
                     else if constexpr (B == Build::Open)
                         return std::make_unique<C>(n, a.file, a.offset, a.seed, a.scalar, a.transposed, S);
                     else return std::make_unique<C>(n, a.mapper, S);
@@ -306,14 +308,6 @@ std::unique_ptr<MatrixBase> build_matrix(Structure s, DataType dt, const BuildAr
     });
 }
 }  // namespace detail
-
-// New storage for a (structure, dtype) pair.
-inline std::unique_ptr<MatrixBase> make_matrix(Structure s, DataType dt, uint64_t rows, uint64_t cols,
-                                               const std::string& file = "", MatrixOptions opts = {}) {
-    detail::BuildArgs a;
-    a.rows = rows; a.cols = cols; a.file = file; a.opts = opts;
-    return detail::build_matrix<detail::Build::Create>(s, dt, a);
-}
 
 // Existing storage (persistence): `rows` x `cols` is the storage shape, the view is applied.
 inline std::unique_ptr<MatrixBase> open_matrix(Structure s, DataType dt, uint64_t rows, uint64_t cols,

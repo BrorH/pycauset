@@ -25,6 +25,10 @@
 // accessor, a default argument (PYCAUSET_CALLER_ELEMENT) that takes the caller's file, so a call is written as before and
 // does not compile in a file that is not on the list.
 //
+// key::New guards the making of new storage (the storage classes' constructors of a new matrix or vector,
+// PersistentObject::new_storage). It has no list of files: only ObjectFactory makes one, for the storage a plan makes
+// (core::Plan::make), so every result and temporary is declared to the plan that places it.
+//
 // This file, LegacyRawGrants.inc, LegacyReadGrants.inc, LegacyElementGrants.inc, LegacyScratchGrants.inc and cmake/enforcement/ are
 // guard files: tools/check_pr_rules.py fails a PR that changes them without the `layer-guards` label,
 // which only Bror gives (an entry added to a legacy list also waits for his sign-off: SIGNOFF.md).
@@ -38,6 +42,10 @@
 #include <source_location>
 #include <span>
 #include <string_view>
+
+namespace pycauset {
+class ObjectFactory;
+}
 
 namespace pycauset::key {
 
@@ -253,6 +261,11 @@ public:
 
 private:
     constexpr Scratch() = default;
+};
+
+class New {
+    friend class pycauset::ObjectFactory;
+    constexpr explicit New() = default;
 };
 
 }  // namespace pycauset::key

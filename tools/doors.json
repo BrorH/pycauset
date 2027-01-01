@@ -116,7 +116,6 @@
  "element": {
   "include/pycauset/causet/Spacetime.hpp | CausalSpacetime | set_bit | stays: never runs, both spaces override it": 1,
   "include/pycauset/core/ClassQuestions.hpp | identity_value | get_element_as_complex | stays: one value asked": 1,
-  "include/pycauset/core/ObjectFactory.hpp | one_element | set | stays: one value written": 1,
   "include/pycauset/math/RawRows.hpp | raw_rows | bit_at | waits: Part B, shared reader, sideways bits read singly": 4,
   "src/bindings/bind_matrix.cpp | bind_matrix_classes | element_get | stays: one value asked by Python": 1,
   "src/bindings/bind_matrix.cpp | bind_matrix_classes | set | stays: test helper, not user code": 1,
@@ -451,7 +450,6 @@
   "src/core/MemoryMapper.cpp | MemoryMapper::realize_now | Destination | held: was in the text count own_destinations": 1,
   "src/core/MemoryPlan.cpp | Plan::Plan | Destination | held: was in the text count own_destinations": 1,
   "src/core/MemoryPlan.cpp | Plan::Plan | open | held: was in the text count own_destinations": 1,
-  "src/core/PersistentObject.cpp | PersistentObject::initialize_storage | Destination | held: was in the text count own_destinations": 1,
   "src/math/BinaryFunctions.cpp | as_bits | Aside | held: was in the text count own_destinations": 1,
   "src/math/BinaryFunctions.cpp | as_bits | Destination | held: was in the text count own_destinations": 1,
   "src/math/BlockOps.cpp | added | Destination | held: was in the text count own_destinations": 1,

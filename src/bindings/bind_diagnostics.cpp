@@ -452,18 +452,12 @@ void bind_diagnostics(py::module_& m) {
         }
         // A plan's storages (core::Plan::make): one its cost did not declare, one asked for twice, and one placed
         // under the plan of a family's entry without it (below).
-        std::optional<pycauset::core::Plan> plan;
-        if (kind == "not_declared" || kind == "made_twice" || kind == "undeclared") {
-            const pycauset::MatrixBase* const in[] = {&a};
-            pycauset::EntryCost cost(in);
-            const auto id = cost.result({rows, cols, pycauset::DataType::FLOAT64}, pycauset::core::How::Placed, in);
-            plan.emplace(pycauset::entry_plan(cost));
-            if (kind == "not_declared") plan->make({1});
-            if (kind == "made_twice") plan->make(id), plan->make(id);
-        }
-        std::unique_ptr<pycauset::MatrixBase> out =
-            pycauset::ObjectFactory::create_matrix(rows, cols, pycauset::DataType::FLOAT64, pycauset::Structure::DENSE, "", {});
-        if (plan) return py::cast(std::shared_ptr<pycauset::MatrixBase>(std::move(out)));
+        auto [plan, out] = pycauset::new_matrix({rows, cols, pycauset::DataType::FLOAT64}, pycauset::core::How::Placed);
+        if (kind == "not_declared") plan.make({1});
+        if (kind == "made_twice") plan.make({0});
+        // (Storage cannot be made without its plan: key::New. Its placement is asked as a copy or a file of its own asks it.)
+        if (kind == "undeclared") pycauset::core::Plan::place(rows * cols * sizeof(double));
+        if (kind == "undeclared") return py::cast(std::shared_ptr<pycauset::MatrixBase>(std::move(out)));
         // raw_write: a result made and handed back with none of its rows put through the shared
         // writer (what a write past it looks like to the ledger; a writable mapping does not compile here).
         if (kind == "raw_write") {

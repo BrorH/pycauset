@@ -59,4 +59,7 @@ pycauset_planted(pool_outside_core                     fails    "${CMAKE_SOURCE_
 pycauset_planted(root/src/matrix/granted_element       compiles "${_mock}")
 pycauset_planted(root/src/math/ungranted_element       fails    "${_mock}")
 pycauset_planted(element_outside_grant                 fails    "${CMAKE_SOURCE_DIR}")
+pycauset_planted(control_new                           compiles "${CMAKE_SOURCE_DIR}")
+pycauset_planted(new_storage_without_plan              fails    "${CMAKE_SOURCE_DIR}")
+pycauset_planted(new_storage_by_the_factory            fails    "${CMAKE_SOURCE_DIR}")
 unset(_mock)

@@ -175,14 +175,10 @@ core::Cost cpu::lapack_cost(const char* label, DataType dt, double held, std::in
         if (x && !lapack_reads_in_place(*x, dt)) copies += static_cast<double>(x->rows()) * static_cast<double>(x->cols()) * width;
     const auto bytes = [&](double b) { return b + copies >= 1.8e19 ? UINT64_MAX : static_cast<uint64_t>(b + copies); };
     const uint64_t need = bytes(held);
-    core::Cost c;
-    c.label = label;
     // One route, in RAM: the copy, its workspace and the converted operands claimed for the call;
     // the outputs are placed (in RAM from the claim while they fit, else in files).
-    c.routes[0] = core::Route{"ram.lapack", need, need, 0, 1.0};
+    core::Cost c = core::one_route(label, "ram.lapack", need, 1.0, "LAPACK works on the whole matrix in memory, with its workspace");
     if (writing >= 0) c.routes[0].work_writing = std::min(bytes(writing), need);
-    c.makes_all = true;
-    c.why = "LAPACK works on the whole matrix in memory, with its workspace";
     return c;
 }
 

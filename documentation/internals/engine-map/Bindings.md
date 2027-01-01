@@ -202,14 +202,14 @@ Columns: **file:line** of the binding; **engine call** (its file); **GIL**: `E` 
 | `DenseMatrix(rows, cols, dtype)` | `:665-671` | `new_matrix` | - | |
 | `DenseMatrix.set_identity` | `:672` | class `set_identity` | **-** | |
 | `DenseMatrix.random` | `:681` | `DenseBitMatrix::random` | **-** | |
-| `TriangularMatrix(n, dtype, has_diagonal)`, `has_diagonal` | `:691-707` | `make_matrix` | - | |
+| `TriangularMatrix(n, dtype, has_diagonal)`, `has_diagonal` | `:691-707` | `new_matrix` | - | |
 | `TriangularMatrix.random` | `:708` | `TriangularBitMatrix::random` | **-** | |
 | `DiagonalMatrix(n, dtype)`, `IdentityMatrix(rows, cols, dtype)` | `:718`, `:725` | `new_matrix` | - | |
 | `SymmetricMatrix`, `AntiSymmetricMatrix`, `HermitianMatrix`, `SkewHermitianMatrix` (`__init__`, `from_triangular`) | `:739-766` | `new_matrix`, `pack_as` | **-** | |
 | `BlockMatrix(blocks, dtype)`, `row_partitions`, `col_partitions`, `block_rows`, `block_cols`, `get_block`, `set_block`, `refine_partitions` | `bind_block.cpp:58-103` | `BlockMatrix`, `block::cut` (BlockOps.cpp) | **-** | |
 | `_open_storage` | `:788` | `open_matrix`, `DenseVector` file constructor | - | |
 | `_storage_buffer` (matrix, vector) | `:813`, `:815` | `MemoryMapper::ensure` (runner) | runner: W | np (array over the mapping) |
-| `_storage_from` | `:819` | `make_matrix`, `core::copy_into` | S | np (buffer) |
+| `_storage_from` | `:819` | `new_matrix`, `core::copy_into` | S | np (buffer) |
 | `_bit_view_parts`, `_bit_view_from` | `:870`, `:882` | `cls::bit_view`, `BitClosure`, `BitScaledMatrix` | - | |
 | `_materialize_for_save` | `:909` | `materialized_copy`, `deferred_write_out` | **-** | |
 | `materialize` (matrix) | `:920` | `materialized_copy`, `convert`, `MemoryMapper::ensure` | W, runner | |
@@ -236,7 +236,7 @@ Columns: **file:line** of the binding; **engine call** (its file); **GIL**: `E` 
 | `__add__ ... __rtruediv__` | `:589-602` | `binary_op` (VectorOps), `scalar_op`, the row's matrix operator | E | op |
 | `__pow__`, `__rpow__`, `_power` | `:596-601` | `scalar_power` on the row | E | op |
 | `__neg__`, `__pos__` | `:603`, `:605` | `negate`, `scalar_op` | **-** | |
-| `DenseVector(n, dtype)` | `:620-628` | `ObjectFactory::create_vector` | - | |
+| `DenseVector(n, dtype)` | `:620-628` | `new_vector` | - | |
 | `materialize` (vector) | `:642` | `convert` of the row | W (`watched`) | |
 
 #### Math (`bind_math.cpp`)

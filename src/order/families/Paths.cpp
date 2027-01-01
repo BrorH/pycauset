@@ -92,7 +92,7 @@ void path_counts(const Relation& a, const Relation& b, TriangularMatrix<O>& out)
     auto* add_bits = add_bits_walk;
 #endif
     // A read once, B's rows about once per set bit of A: declared as two passes over each.
-    const core::Plan plan = family_plan(a, b, 0, 2.0);
+    const core::Plan plan = family_plan({&a, &b}, 2.0);
     // The terms i < k < j, a pair of bits each (core/WorkCount.hpp, kernels): n (n - 1) (n - 2) / 6.
     work::add(double(n) * double(n - 1) * double(n - 2) / 6, work::Route::order);
     // Contiguous ranges of A's rows of about equal work (row i costs about (n - i)^2: its set bits'

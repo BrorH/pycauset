@@ -19,6 +19,12 @@
 #include <type_traits>
 #include <bit>
 
+namespace pycauset::io {
+// Values [0, n) of `v` (numbers, not bits; each written once): put(f, out, i0, i1) writes those of [i0, i1) at out, on
+// any thread, through v's stored-data object (core/Stored.hpp; defined in Stored.cpp).
+void fill_values(VectorBase& v, const void* f, void (*put)(const void* f, char* out, uint64_t i0, uint64_t i1));
+}  // namespace pycauset::io
+
 namespace pycauset {
 
 template <typename T>
@@ -27,35 +33,16 @@ public:
     // The bytes of a new storage of this class (ObjectFactory::storage_bytes; the constructors' size).
     static uint64_t storage_bytes(uint64_t n) { return n * sizeof(T); }
 
-    DenseVector(uint64_t n, const std::string& backing_file = "")
-        : DenseVectorBase(n) {
-        uint64_t size_in_bytes = storage_bytes(n);
-        initialize_storage(size_in_bytes, backing_file, 
-                         std::string("vector_") + pycauset::dtype_name(MatrixTraits<T>::data_type), 
-                         sizeof(T),
-                         pycauset::Structure::VECTOR,
-                         MatrixTraits<T>::data_type,
-                         n, 1);
+    // New storage (the plan's to make: key::New).
+    DenseVector(key::New made, uint64_t n) : DenseVectorBase(n) {
+        new_storage(made, storage_bytes(n), std::string("vector_") + pycauset::dtype_name(MatrixTraits<T>::data_type), sizeof(T),
+                    pycauset::Structure::VECTOR, MatrixTraits<T>::data_type, n, 1);
     }
 
-    // Constructor for loading with explicit metadata
-    DenseVector(uint64_t n, 
-                const std::string& backing_file,
-                size_t offset,
-                uint64_t seed,
-                std::complex<double> scalar)
+    // The storage in a file, with the view saved beside it.
+    DenseVector(uint64_t n, const std::string& file, size_t offset, uint64_t seed, std::complex<double> scalar)
         : DenseVectorBase(n) {
-        
-        uint64_t size_in_bytes = storage_bytes(n);
-        initialize_storage(size_in_bytes, backing_file, 
-                         "", 
-                         sizeof(T),
-                         pycauset::Structure::VECTOR, 
-                         MatrixTraits<T>::data_type,
-                         n, 1,
-                         offset,
-                         false);
-        
+        open_storage(storage_bytes(n), file, sizeof(T), pycauset::Structure::VECTOR, MatrixTraits<T>::data_type, n, 1, offset);
         set_seed(seed);
         set_scalar(scalar);
     }
@@ -69,13 +56,13 @@ public:
         data(PYCAUSET_RAW)[i] = value;
     }
 
-    // Every element i = f(i) as a T, in order (converted here: in a visitor's lambda, a lambda that
-    // names the visitor's T is read wrongly by MSVC).
+    // Every element i = f(i) as a T, through the sink (core/Stored.hpp) in chunks, several at once (converted here: in a
+    // visitor's lambda, a lambda that names the visitor's T is read wrongly by MSVC).
     template <typename F>
     void fill(const F& f) {
-        ensure_unique();  // (once: set() asks at every element)
-        T* const p = data(PYCAUSET_RAW);
-        for (uint64_t i = 0; i < n_; ++i) p[i] = static_cast<T>(f(i));
+        io::fill_values(*this, &f, [](const void* g, char* out, uint64_t i0, uint64_t i1) {
+            for (uint64_t i = i0; i < i1; ++i) reinterpret_cast<T*>(out)[i - i0] = static_cast<T>((*static_cast<const F*>(g))(i));
+        });
     }
 
     PYCAUSET_DOOR(element) T get(uint64_t i, key::Element = PYCAUSET_CALLER_ELEMENT) const {
@@ -109,13 +96,11 @@ public:
     // 1 x n bit matrix over the same storage (math/VectorOps.hpp).
     static uint64_t storage_bytes(uint64_t n) { return (words_of(n) * 8 + 63) & ~63ULL; }
 
-    DenseVector(uint64_t n, const std::string& backing_file = "");
-    
-    DenseVector(uint64_t n, 
-                const std::string& backing_file,
-                size_t offset,
-                uint64_t seed,
-                std::complex<double> scalar);
+    // New storage (the plan's to make: key::New).
+    DenseVector(key::New made, uint64_t n);
+
+    // The storage in a file, with the view saved beside it.
+    DenseVector(uint64_t n, const std::string& file, size_t offset, uint64_t seed, std::complex<double> scalar);
 
     DenseVector(uint64_t n, std::shared_ptr<MemoryMapper> mapper);
 

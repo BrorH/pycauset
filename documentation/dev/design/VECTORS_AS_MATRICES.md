@@ -12,7 +12,7 @@ A vector is a second object model beside the matrix one:
 | | Matrix | Vector |
 |---|---|---|
 | C++ root | `MatrixBase` (structure classes, `ObjectFactory`, the operator layer) | `VectorBase` (`include/pycauset/vector/*`, 284 lines), `DenseVector<T>`, `UnitVector` |
-| Storage | `rows x cols`, row-major | `n x 1` in `initialize_storage`, read as a row by every kernel |
+| Storage | `rows x cols`, row-major | `n x 1` in `new_storage`, read as a row by every kernel |
 | Bindings | `bind_matrix.cpp` | `bind_vector.cpp` (825 lines, 60 `.def`s: its own indexing, setitem, operators, compare, dot) |
 | Structures | `Structure::DENSE`, `TRIANGULAR`, ... | `Structure::VECTOR`, `Structure::UNIT_VECTOR` (84 uses) |
 

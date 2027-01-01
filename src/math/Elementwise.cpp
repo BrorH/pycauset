@@ -145,7 +145,7 @@ static std::unique_ptr<MatrixBase> bit_shift(const MatrixBase& a, const MatrixBa
         id.cols() != c.cols() || c.rows() < 1) return nullptr;
     const DataType r = promotion::resolve(bop, a.get_data_type(), b.get_data_type()).result_dtype;
     if (r != DataType::INT8 && r != DataType::INT16 && r != DataType::INT32 && r != DataType::FLOAT64) return nullptr;
-    auto pc3 = std::make_unique<TriangularMatrix<bool>>(3);
+    const auto pc3 = as_class<TriangularMatrix<bool>>(new_matrix(core::Shape::of<bool>(3, 3, Structure::TRIANGULAR), core::How::Placed).out);
     pc3->set(0, 1, true);
     const auto pid = identity_matrix(3, 3, id.get_data_type(), id.get_scalar(), id.is_conjugated());
     std::unique_ptr<MatrixBase> p;

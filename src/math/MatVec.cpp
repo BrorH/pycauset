@@ -1122,10 +1122,10 @@ void matrix_block_multiply(const MatrixBase& m, const double* x, uint64_t w, dou
     if (closure_product_rule(m) && cpu::closure_block_multiply(m, x, w, y, parts)) return;
     // A stored class: one read of its panels for the w products (OneDigit: to rounding).
     if (sums == BlockSums::OneDigit && stored_block_rule(m) && cpu::block_product(m, x, w, y)) return;
-    DenseVector<double> xv(n, std::string());
     for (uint64_t c = 0; c < w; ++c) {
-        xv.fill([&](uint64_t i) { return x[i * w + c]; });
-        const auto col = vector_values<double>(*matrix_vector_multiply(m, xv));
+        const auto xv = made_vector<double>(n, core::How::Once);
+        cls::expect<DenseVector<double>>(*xv).fill([&](uint64_t i) { return x[i * w + c]; });
+        const auto col = vector_values<double>(*matrix_vector_multiply(m, *xv));
         for (uint64_t i = 0; i < n; ++i) y[i * w + c] = col[i];
     }
 }
