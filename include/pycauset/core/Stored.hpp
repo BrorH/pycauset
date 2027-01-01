@@ -84,6 +84,9 @@ public:
     // Whether write() is the storage's own bytes (its memory or mapping: not the explicit route's
     // stripes), so a caller may write any part of it before done() (that only accounts the bytes).
     bool direct() const { return !sink_.explicit_route(); }
+    // Of a storage whose bytes write() is (direct()): `places` values were written in each of r's runs (any thread).
+    // What the write-behind and the I/O check are told of a write of places apart.
+    void wrote(const WriteRun& r, uint64_t places) { sink_.wrote(r, places); }
     // The band of the result's rows the caller holds was claimed (access::bands): the writer's
     // bound counts that memory as its own, so a band past the bound's floor is not spilled.
     void hold(const access::Bands& b) {

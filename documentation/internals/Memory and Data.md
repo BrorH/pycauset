@@ -98,7 +98,7 @@ A persisted `.pycauset` file behaves like an immutable snapshot once loaded:
   pages while the pages it writes fit the memory budget: a write costs what it writes
   (`PersistentObject::ensure_unique(runs)`, `MemoryMapper::admit_private_write`, which keeps
   a bit per written page). Past the budget it first copies the storage into a temporary file
-  of its own (`cow_copy`), which the write-behind writes back. The written pages are private
+  of its own, which the write-behind writes back. The written pages are private
   memory nothing releases: Linux maps the file `MAP_NORESERVE` and takes a page as it is first
   written. Windows charges the whole view to the commit limit when it becomes writable
   (`FILE_MAP_COPY`), and counts it as the process's private memory from then on, so there the

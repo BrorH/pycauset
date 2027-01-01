@@ -246,16 +246,8 @@ static ReductionValue sum_of_product_blocks(const MatrixBase& l, const MatrixBas
         }
         ReductionValue v;
         if (into) {
-            std::unique_ptr<MatrixBase> r;
-            std::shared_ptr<MemoryMapper> taken;
-            {
-                core::Destination d(*into);
-                r = elementwise_multiply(*x, *y);
-                taken = d.taken();
-            }
-            v = sum(*r);
-            if (taken) core::assign(*into, *r, taken);  // (its version moves: the next block's sum is its own)
-            r.reset();
+            const auto other = core::compute_into(*into, [&] { return elementwise_multiply(*x, *y); });
+            v = sum(other ? *other : *into);  // (its version moved: the sum is this block's own)
             const std::lock_guard<std::mutex> lock(free_mutex);
             free.push_back(std::move(into));
         } else {

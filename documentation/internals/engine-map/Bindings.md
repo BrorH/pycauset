@@ -524,8 +524,8 @@ Columns: **file:line** of the binding; **engine call** (its file); **GIL**: `E` 
   (`:615-616`), or `setitem_elementwise` (`:905-970`) for structured classes: `set_many` (checks
   all, then writes) or a typed loop with rollback (`:835-889`), else per-element `element_set` with
   the old values kept in a `std::vector<py::object>` for rollback (`:960-969`).
-- **Writes do not go through the sink.** Every write path ends in a class's `set` / `set_many` /
-  `fill`, or Gather's scatter pointer writes after `ensure_unique`; none uses `io::Stored`.
+- **Writes of structured classes do not go through the sink.** Every write path ends in a class's `set` / `set_many` /
+  `fill`, or (dense) Gather's scatter, which opens the target with its plan and writes through `io::Stored`.
 - **The view rule is applied through `ViewValue.hpp`** (`view_value`, `hermitian_diagonal`,
   `scalar::wrap_scale`), but **`fold_value_view_for_write` (`:710-788`) is a structure rule and a
   kernel in the binding**: its own `stored(i, j)` predicate per structure (`:728-739`), a full
@@ -614,7 +614,7 @@ progress, lazy.
 | structured gather (`gather`, `:1148`) | a's dtype | no: dense | own | `gather_rows` or `get` per element | **no** | own (16, 2^16) | `io::Stored`; bits **raw** (`write_bits`) | `std::vector` (`ValueChunk`) | part: W by selection size | no |
 | principal window (`:1183`) | a's dtype | **local** (`:1193-1219`) | `window_copy`, `pack_as`, `packed_principal_window` | engine | via engine | engine | engine | engine | W | yes: `pending_product_window` |
 | mask get (`:1265-1283`) | a's dtype | no: dense vector | `gather_dense_masked`, `index_positions`, `gather_rows_points` | engine | engine | part: own route rule `:1277` | engine | engine | W | no |
-| dense scatter (`dense_assign`, `:590`) | part: value cast by NumPy (`:497`) or `convert` | n/a | `scatter_dense` (Gather.hpp) | n/a | no | n/a | pointer writes after `ensure_unique` (not the sink) | `PoolScratch` for long strided columns | **no**: GIL held, no `GilKept` | n/a |
+| dense scatter (`dense_assign`, `:590`) | part: value cast by NumPy (`:497`) or `convert` | n/a | `scatter_dense` (Gather.hpp) | n/a | yes: `open_write` | n/a | `io::Stored` | `PoolScratch` for long strided columns | **no**: GIL held, no `GilKept` | n/a |
 | structured scatter (`setitem_elementwise`, `:905`) | part: NumPy `astype` and `tolist` | yes (`set_many`, class rules) | own | `get` for rollback | no | n/a | class `set` / `set_many` | `std::vector<py::object>`, `unique_ptr<E[]>` | **no** | n/a |
 | vector write (`vector_setitem`, `bind_vector.cpp:169`) | the row's | n/a | through the row (dense scatter above) | n/a | no | n/a | the row's; one element: class `set` | n/a | no | n/a |
 | `fill` (`bind_matrix.cpp:595`) | part: `element_from_py` | yes | class `fill` | n/a | no | n/a | class `fill` | n/a | K (GIL kept by rule) | n/a |

@@ -888,7 +888,7 @@ struct BitSink {
 // Output row r's bits at output columns k[0 ..] from the values v[c - x0] of positions [c, e)
 // (`!= 0`): runs of consecutive output columns put 64 at a time.
 template <typename R>
-void put_bits(const BitSink& out, uint64_t r, const uint64_t* c, const uint64_t* e, const uint64_t* k, uint64_t x0, const R* v) {
+void gather_row_bits(const BitSink& out, uint64_t r, const uint64_t* c, const uint64_t* e, const uint64_t* k, uint64_t x0, const R* v) {
     uint64_t word = 0, at = 0, n = 0;
     for (; c < e; ++c, ++k) {
         if (n && (*k != at + n || n == 64)) out.put(r, at, word, n), word = 0, n = 0;
@@ -921,7 +921,7 @@ void rows_into_bits(const MatrixBase& a, Positions rows, Positions cols, const B
         const std::vector<uint64_t>* at = nullptr;
         walk_pieces<int64_t>(a, rows, cols, ro, h, /*elem=*/1, [&](uint64_t, uint64_t, const std::vector<uint64_t>& x) { at = &x; },
             [&](uint64_t r, const uint64_t* c, const uint64_t* e, const uint64_t* k, uint64_t x0, const int64_t* v) {
-                for (uint64_t q = (*at)[r]; q < (*at)[r + 1]; ++q) put_bits(out, ro[q], c, e, k, x0, v);
+                for (uint64_t q = (*at)[r]; q < (*at)[r + 1]; ++q) gather_row_bits(out, ro[q], c, e, k, x0, v);
             }, [](uint64_t, uint64_t, const std::vector<uint64_t>&) {});
         return;
     }
@@ -1806,43 +1806,37 @@ std::unique_ptr<VectorBase> masked(const MatrixBase& a, const Mask& mask, uint64
 
 // ---------------------------------------------------------------- dense scatter
 
-// Bits [bit, bit + n) of a word array set to x.
-void fill_bit_run(uint64_t* w, uint64_t bit, uint64_t n, bool x) {
-    while (n > 0) {
-        const uint64_t off = bit & 63, take = std::min<uint64_t>(64 - off, n);
-        const uint64_t mask = low_bits(take) << off;
-        uint64_t& word = w[bit >> 6];
-        word = x ? (word | mask) : (word & ~mask);
-        bit += take;
-        n -= take;
-    }
+// Bytes [first, second) of a storage line that places `at` lie in (bits: in whole words).
+template <typename T>
+std::pair<uint64_t, uint64_t> line_part(const DenseMatrix<T>& d, const Positions& at) {
+    const auto [lo, hi] = ends(at);
+    if constexpr (rules::Rules<T>::is_bool) return {word_of(lo) * 8, (word_of(hi) + 1) * 8};
+    else return {(d.col_offset() + lo) * sizeof(T), (d.col_offset() + hi + 1) * sizeof(T)};
 }
-// Bits [bit, bit + n) of dst set to bits [0, n) of src.
-void copy_bit_run(uint64_t* dst, uint64_t bit, const uint64_t* src, uint64_t n) {
-    uint64_t sbit = 0;
-    while (n > 0) {
-        const uint64_t off = bit & 63, take = std::min<uint64_t>(64 - off, n);
-        const uint64_t so = sbit & 63;
-        uint64_t x = src[sbit >> 6] >> so;
-        if (so != 0 && so + take > 64) x |= src[(sbit >> 6) + 1] << (64 - so);
-        const uint64_t low = low_bits(take);
-        uint64_t& word = dst[bit >> 6];
-        word = (word & ~(low << off)) | ((x & low) << off);
-        bit += take;
-        sbit += take;
-        n -= take;
-    }
+// That part of `n` lines, the window's `lo` to `hi`, as runs (lines apart unevenly: as if evenly).
+template <typename T>
+WriteRun lines_run(const DenseMatrix<T>& d, uint64_t lo, uint64_t hi, uint64_t n, std::pair<uint64_t, uint64_t> part) {
+    uint64_t line, l0 = 0;
+    if constexpr (rules::Rules<T>::is_bool) line = d.stride_bytes();
+    else line = d.base_cols() * sizeof(T), l0 = d.row_offset();
+    return {(l0 + lo) * line + part.first, part.second - part.first, n > 1 ? (hi - lo) * line / (n - 1) : 0, n};
 }
 
-// Opens the write gate for the byte runs a scatter into d changes (a loaded file is charged the pages
-// it writes: PersistentObject::ensure_unique). A grid: each storage line it writes (a row, or a
-// column of a transposed target), from its first to its last written position; lines evenly
-// spaced (a slice) are one strided run. Pairs: a run of one element each (past 2^20 of them, the
-// whole storage). An upper bound of the pages written, never less.
+// The plan of a scatter into d, its write gate opened under it (PersistentObject::open_write), for the bytes it
+// changes: `lines` the storage's rows it writes (the target's rows, or the columns of a transposed one), `at` the
+// places in each. A loaded file is charged the pages it writes, so there the runs are said: a grid's lines from their
+// first to their last written place (evenly spaced ones one strided run), pairs a run of one element each (past 2^20
+// of them the whole storage); an upper bound of the pages, never less. `whole`: every stored element.
 template <typename T>
-void open_scatter(DenseMatrix<T>& d, Positions rows, Positions cols, bool paired, uint64_t count) {
-    const bool t = d.is_transposed();
-    const uint64_t nr = rows.size(), nc = cols.size();
+core::Plan open_scatter(DenseMatrix<T>& d, Positions lines, Positions at, bool paired, uint64_t count, bool whole, EntryCost cost) {
+    const WriteRun all{0, d.require_mapper()->get_data_size(), 0, 1};
+    const uint64_t nl = lines.size(), na = at.size();
+    uint64_t bytes = whole ? all.bytes : rules::Rules<T>::is_bool ? count / 8 : count * sizeof(T);
+    if (!whole && !d.require_mapper()->is_heap()) {  // (a file's: what scatter_t reports as written)
+        const auto [l0, l1] = paired ? std::pair<uint64_t, uint64_t>{0, 0} : ends(lines);
+        bytes = paired ? all.disk_bytes(count) : lines_run(d, l0, l1, nl, line_part(d, at)).disk_bytes(na);
+    }
+    if (whole || !d.require_mapper()->is_private()) return d.open_write({&all, 1}, bytes, whole, cost);
     // In bits: an element, a storage line, and storage element (0, 0) of the view.
     uint64_t es, line, origin;
     if constexpr (rules::Rules<T>::is_bool) {
@@ -1858,34 +1852,63 @@ void open_scatter(DenseMatrix<T>& d, Positions rows, Positions cols, bool paired
         const core::Plan held = scratch_plan<WriteRun>(n);
         const core::PoolScratch<WriteRun> runs(n);
         for (uint64_t k = 0; k < n; ++k) runs[k] = run(k);
-        d.ensure_unique({runs.data(), n});
+        return d.open_write({runs.data(), n}, bytes, false, cost);
     };
     if (paired) {
-        if (count > (uint64_t{1} << 20)) return d.ensure_unique();
-        const uint64_t* const rp = rows.pair_axis();
-        const uint64_t* const cp = cols.pair_axis();
+        if (count > (uint64_t{1} << 20)) return d.open_write({&all, 1}, bytes, false, cost);
+        const uint64_t* const lp = lines.pair_axis();
+        const uint64_t* const ap = at.pair_axis();
         return many(count, [&](uint64_t k) {
-            const uint64_t i = rp[nr == 1 ? 0 : k], j = cp[nc == 1 ? 0 : k];
-            return t ? run_of(j, i, i) : run_of(i, j, j);
+            const uint64_t j = ap[na == 1 ? 0 : k];
+            return run_of(lp[nl == 1 ? 0 : k], j, j);
         });
     }
-    // Lines and the positions in them.
-    const Positions lines = t ? cols : rows;
-    const uint64_t nl = lines.size();
-    const auto [lo, hi] = ends(t ? rows : cols);
+    const auto [lo, hi] = ends(at);
     bool even = nl > 1 && lines[1] > lines[0];
     const uint64_t step = even ? lines[1] - lines[0] : 0;
     for (uint64_t k = 2; even && k < nl; ++k) even = lines[k] - lines[k - 1] == step;
     if (nl == 1 || even) {
         WriteRun r = run_of(lines[0], lo, hi);
         r.stride = step * line / 8, r.count = nl;
-        return d.ensure_unique({&r, 1});
+        return d.open_write({&r, 1}, bytes, false, cost);
     }
-    many(nl, [&](uint64_t k) { return run_of(lines[k], lo, hi); });
+    return many(nl, [&](uint64_t k) { return run_of(lines[k], lo, hi); });
 }
+
+// The values of a scatter as its loops read them: element (line l, place p) of the target takes value l * line + p * place
+// from `first` on (bits: that bit), NumPy's broadcast in the steps (0: an axis of length 1 repeats).
+struct Spread {
+    uint64_t line = 0, place = 0;
+};
+
+// Values x[x0 + k * step], k < n, at places `at` of a stored line.
+template <typename T>
+void put_line(T* line, const Positions& at, bool run, const T* x, uint64_t x0, uint64_t step) {
+    const uint64_t n = at.size();
+    x += x0;
+    if (run) {
+        T* const s = line + at[0];
+        if (step == 1) std::memcpy(s, x, n * sizeof(T));
+        else if (step == 0) std::fill(s, s + n, *x);
+        else
+            for (uint64_t k = 0; k < n; ++k) s[k] = x[k * step];
+    } else if (step == 0) {
+        const T v = *x;
+        for (uint64_t k = 0; k < n; ++k) line[at[k]] = v;
+    } else if (step == 1) {
+        for (uint64_t k = 0; k < n; ++k) line[at[k]] = x[k];
+    } else {
+        for (uint64_t k = 0; k < n; ++k) line[at[k]] = x[k * step];
+    }
+}
+
+// Whether `p` is every position of an axis of `dim`, each once, in a run up or down.
+bool covers(Positions p, uint64_t dim) { return p.size() == dim && (run_step(p) == 1 || run_step(p) == -1); }
 
 template <typename T>
 bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const ScatterValues& values) {
+    constexpr bool kBits = rules::Rules<T>::is_bool;
+    using W = std::conditional_t<kBits, uint64_t, T>;  // what the storage and the values are made of
     auto* d = &cls::expect<DenseMatrix<T>>(a);  // scatter_dense checked the structure
     if (d->get_scalar() != std::complex<double>(1.0, 0.0) || (d->is_conjugated() && is_complex_storage_v<T>))
         throw std::logic_error("scatter_dense: the target's view is not folded");
@@ -1904,180 +1927,170 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
     if (paired && nr != nc && nr != 1 && nc != 1) throw std::invalid_argument("scatter_dense: positions do not pair");
     check_positions(rows, d->rows(), "scatter_dense");
     check_positions(cols, d->cols(), "scatter_dense");
-    const uint64_t vr = v ? v->rows() : 1, vc = v ? v->cols() : 1;
-    const bool as_column = values.as_column;
-    // The value for target (rr, cc), as NumPy broadcasts (an axis of length 1 repeats); a 1 x n
-    // value of a column target runs down it.
-    const auto vpos = [vr, vc, as_column](uint64_t rr, uint64_t cc) -> std::pair<uint64_t, uint64_t> {
-        if (as_column) return {0, vc == 1 ? 0 : rr};
-        return {vr == 1 ? 0 : rr, vc == 1 ? 0 : cc};
-    };
+    // The storage's own lines, whichever way the target lies: one walk for both, the values' steps turned with it.
     const bool t = d->is_transposed();
-    // Positions that cannot repeat write in parallel: increasing row positions of a grid, or
-    // increasing (row, column) pairs (a mask's positions). Otherwise in order (the last of
-    // repeated positions wins, as NumPy).
-    const uint64_t* const ri = paired ? rows.pair_axis() : nullptr;
-    const uint64_t* const ci = paired ? cols.pair_axis() : nullptr;
-    const bool distinct = !paired ? increasing(rows) : nr == nc && increasing(ri, ci, count);
-    // The write gate, once (copy on write: a view sharing the storage keeps its values), told what it writes.
-    open_scatter(*d, rows, cols, paired, count);
-    const Positions rp = rows;
-    const Positions cp = cols;
-    if constexpr (rules::Rules<T>::is_bool) {
-        // One thread: a transposed target's rows share words, and so do a row's columns.
-        uint64_t* w = d->data(PYCAUSET_RAW);
-        const uint64_t ss = d->stride_bytes() / 8;
-        uint64_t one_word = (values.scalar && *static_cast<const bool*>(values.scalar)) ? 1 : 0;
-        const uint64_t* vw = v ? v->data(PYCAUSET_READ) : &one_word;
-        const uint64_t vs = v ? v->stride_bytes() / 8 : 0;
-        // A run of columns of an untransposed target: whole words at a time (a value row copied
-        // with shifts, or one value filled), not a bit at a time (a bit-at-a-time fill of 4M bools
-        // is far slower than NumPy's).
-        if (!paired && !t && cols.is_run()) {
-            const uint64_t c0 = cols[0];
-            for (uint64_t rr = 0; rr < nr; ++rr) {
-                uint64_t* row = w + rp[rr] * ss;
-                const uint64_t vi = as_column ? 0 : (vr == 1 ? 0 : rr);
-                const uint64_t* src = vw + vi * vs;
-                if (!as_column && vc == nc && nc > 1) {
-                    copy_bit_run(row, c0, src, nc);
-                } else {
-                    const uint64_t vj = as_column ? (vc == 1 ? 0 : rr) : 0;
-                    fill_bit_run(row, c0, nc, bit_at(src, vj));
-                }
-            }
-            return true;
-        }
-        // Any other column list of an untransposed target: a row's bits set without a branch, rows
-        // in parallel when they are distinct (they own their words). Through put() below, one bit at
-        // a time on one thread: M[:, ::2] = b[:, ::2] at n = 2000 14 ms, NumPy 0.9.
-        if (!paired && !t) {
-            const bool col_varies = !as_column && vc != 1;
-            // Columns c0 <= cc < c1 of row rr (a range of a row whose neighbours own other words).
-            const auto row_part = [&](size_t rr, uint64_t c0, uint64_t c1) {
-                    if (c0 >= c1) return;
-                    uint64_t* row = w + rp[rr] * ss;
-                    const auto [vi, vj0] = vpos(rr, 0);
-                    const uint64_t* src = vw + vi * vs;
-                    // The current word kept in a register while the positions stay in it (a
-                    // read-modify-write of memory per bit serialised the loop).
-                    uint64_t cw = cp[c0] >> 6, acc = row[cw];
-                    for (uint64_t cc = c0; cc < c1; ++cc) {
-                        const uint64_t x = bit_at(src, col_varies ? cc : vj0) ? 1 : 0;
-                        const uint64_t sj = cp[cc];
-                        if ((sj >> 6) != cw) {
-                            row[cw] = acc;
-                            cw = sj >> 6;
-                            acc = row[cw];
-                        }
-                        acc = (acc & ~(uint64_t{1} << (sj & 63))) | (x << (sj & 63));
-                    }
-                    row[cw] = acc;
-            };
-            const auto rows_body = [&](size_t r0, size_t r1) {
-                for (size_t rr = r0; rr < r1; ++rr) row_part(rr, 0, nc);
-            };
-            // One long row (a vector's v[::2] = w): pieces of increasing columns in parallel, each
-            // piece starting at its first column past the previous piece's last word, so no two
-            // write one word (one thread: 10^6 bools 2.0 ms, NumPy 0.15).
-            constexpr uint64_t kPiece = uint64_t{1} << 15;
-            if (nr == 1 && nc >= 2 * kPiece && increasing(cols)) {
-                const auto start = [&](uint64_t b) {  // the piece's first column
-                    if (b == 0 || b >= nc) return std::min(b, nc);
-                    const uint64_t prev = cp[b - 1] >> 6;
-                    while (b < nc && (cp[b] >> 6) == prev) ++b;
-                    return b;
-                };
-                ParallelBlocks((nc + kPiece - 1) / kPiece, kPiece, [&](size_t p0, size_t p1) {
-                    for (size_t p = p0; p < p1; ++p) row_part(0, start(p * kPiece), start((p + 1) * kPiece));
-                });
-            } else if (distinct && nr > 1) {
-                ParallelBlocks(nr, nc, rows_body);
-            } else {
-                rows_body(0, nr);
-            }
-            return true;
-        }
-        const auto put = [&](uint64_t i, uint64_t j, uint64_t rr, uint64_t cc) {
-            const auto [vi, vj] = vpos(rr, cc);
-            const bool x = bit_at(vw + vi * vs, vj);
-            const uint64_t si = t ? j : i, sj = t ? i : j;
-            put_bit(w + si * ss, sj, x);
-        };
-        if (paired) {
-            for (uint64_t k = 0; k < count; ++k) put(ri[nr == 1 ? 0 : k], ci[nc == 1 ? 0 : k], 0, k);
-        } else {
-            for (uint64_t rr = 0; rr < nr; ++rr)
-                for (uint64_t cc = 0; cc < nc; ++cc) put(rp[rr], cp[cc], rr, cc);
-        }
+    Positions lines = t ? cols : rows, at = t ? rows : cols;
+    uint64_t nl = lines.size(), na = at.size();
+    // (Written whole, the storage a view shares is left and not copied: then the values are not the target itself.)
+    const bool whole = !paired && v != d && !d->is_subview() && covers(lines, d->base_rows()) && covers(at, d->base_cols());
+
+    const MatrixBase* const read[] = {v};
+    const core::Plan plan = open_scatter(*d, lines, at, paired, count, whole, EntryCost(std::span(read, v ? 1 : 0)));
+
+    // A 1 x n value of a column target runs down it (as_column).
+    uint64_t value_row;  // from a row of the values to the next, in elements (bits)
+    W one{};
+    const W* x;
+    if constexpr (kBits) {
+        one = values.scalar && *static_cast<const bool*>(values.scalar) ? 1 : 0;
+        x = v ? v->data(PYCAUSET_READ) : &one, value_row = v ? v->stride_bytes() * 8 : 0;
     } else {
-        const uint64_t bc = d->base_cols();
-        T* base = d->data(PYCAUSET_RAW) + d->row_offset() * bc + d->col_offset();
-        const T* vp = v ? v->data(PYCAUSET_READ) : static_cast<const T*>(values.scalar);
-        const auto at = [&](uint64_t rr, uint64_t cc) -> const T& {
-            const auto [vi, vj] = vpos(rr, cc);
-            return vp[vi * vc + vj];
-        };
-        if (paired) {
-            const auto body = [&, ri, ci](size_t k0, size_t k1) {  // (by value: no reload beside the writes)
-                for (size_t k = k0; k < k1; ++k) {
-                    const uint64_t i = ri[nr == 1 ? 0 : k], j = ci[nc == 1 ? 0 : k];
-                    (t ? base[j * bc + i] : base[i * bc + j]) = at(0, k);
-                }
-            };
-            if (distinct) ParallelBlocks(count, 1, body);
-            else body(0, count);
-        } else {
-            const bool contiguous = !t && cols.is_run();
-            const uint64_t c0 = cols[0];
-            const bool row_values = !as_column && vc == nc && nc > 1;
-            const bool one_per_row = as_column || vc == 1;
-            const auto body = [&, rp, cp](size_t r0, size_t r1) {
-                for (size_t rr = r0; rr < r1; ++rr) {
-                    if (contiguous) {  // a row of the value copied, or one value filled
-                        T* s = base + rp[rr] * bc + c0;
-                        if (row_values) std::memcpy(s, &at(rr, 0), nc * sizeof(T));
-                        else if (one_per_row) std::fill(s, s + nc, at(rr, 0));
-                        else
-                            for (uint64_t cc = 0; cc < nc; ++cc) s[cc] = at(rr, cc);
-                    } else if (!t) {
-                        T* s = base + rp[rr] * bc;
-                        if (row_values) {
-                            const T* src = &at(rr, 0);
-                            for (uint64_t cc = 0; cc < nc; ++cc) s[cp[cc]] = src[cc];
-                        } else if (one_per_row) {
-                            const T x = at(rr, 0);
-                            for (uint64_t cc = 0; cc < nc; ++cc) s[cp[cc]] = x;
-                        } else {
-                            for (uint64_t cc = 0; cc < nc; ++cc) s[cp[cc]] = at(rr, cc);
-                        }
-                    } else {
-                        const uint64_t i = rp[rr];
-                        for (uint64_t cc = 0; cc < nc; ++cc) base[cp[cc] * bc + i] = at(rr, cc);
-                    }
-                }
-            };
-            // One long row of distinct columns (a vector's v[::2] = w): pieces of its columns in
-            // parallel (one thread: 10^6 int8 1.7 ms, NumPy 0.15).
-            constexpr uint64_t kPiece = uint64_t{1} << 15;
-            if (nr == 1 && !t && !contiguous && nc >= 2 * kPiece && (row_values || one_per_row) && increasing(cols)) {
-                T* s = base + rp[0] * bc;
-                const T* src = &at(0, 0);
-                ParallelBlocks((nc + kPiece - 1) / kPiece, kPiece, [&, cp, s, src](size_t p0, size_t p1) {
-                    const uint64_t c0 = p0 * kPiece, c1 = std::min<uint64_t>(nc, p1 * kPiece);
-                    const T x = *src;
-                    if (row_values)
-                        for (uint64_t cc = c0; cc < c1; ++cc) s[cp[cc]] = src[cc];
-                    else
-                        for (uint64_t cc = c0; cc < c1; ++cc) s[cp[cc]] = x;
-                });
-            } else if (distinct && nr > 1) {
-                ParallelBlocks(nr, nc, body);
-            } else {
-                body(0, nr);
-            }
-        }
+        x = v ? v->data(PYCAUSET_READ) : static_cast<const T*>(values.scalar), value_row = v ? v->cols() : 0;
     }
+    const uint64_t vr = v ? v->rows() : 1, vc = v ? v->cols() : 1;
+    const uint64_t down = values.as_column ? (vc == 1 ? 0 : 1) : (vr == 1 ? 0 : value_row);
+    const uint64_t across = values.as_column || vc == 1 ? 0 : 1;
+    const Spread spread = t ? Spread{across, down} : Spread{down, across};
+    const auto bit = [x](uint64_t k) {  // bit k of bit values
+        if constexpr (kBits) return bit_at(x, k);
+        else return false;
+    };
+
+    // The window's first line and place in the storage, and a storage line in W.
+    uint64_t l0 = 0, a0 = 0, width;
+    if constexpr (kBits) width = d->stride_bytes() / 8;
+    else l0 = d->row_offset(), a0 = d->col_offset(), width = d->base_cols();
+    io::Stored out(*d, whole);
+    auto cells = [&] {
+        if constexpr (kBits) return out.bits();
+        else return out.rows<T>();
+    }();
+
+    if (paired) {
+        const uint64_t* const lp = lines.pair_axis();
+        const uint64_t* const ap = at.pair_axis();
+        const uint64_t step = across;
+        W* const base = cells.flat(0, 0);
+        const auto body = [=](size_t k0, size_t k1) {  // (by value: no reload beside the writes)
+            for (size_t k = k0; k < k1; ++k) {
+                const uint64_t l = lp[nl == 1 ? 0 : k], j = ap[na == 1 ? 0 : k];
+                if constexpr (kBits) put_bit(base + l * width, j, bit(k * step));
+                else base[(l0 + l) * width + a0 + j] = x[k * step];
+            }
+        };
+        // Increasing pairs (a mask's positions) do not repeat: written in parallel. Else in order (the last of repeated
+        // positions wins, as NumPy). Bits on one thread: pairs share words.
+        // (Which lines pairs in no order reach is not asked: a pass over their list. Somewhere in the window.)
+        const uint64_t last = (t ? d->cols() : d->rows()) - 1;
+        const auto reach = [&](uint64_t lo, uint64_t hi, uint64_t n) {
+            out.wrote({(l0 + lo) * width * sizeof(W), (hi + 1 - lo) * width * sizeof(W)}, n);
+        };
+        if (!kBits && nr == nc && increasing(rows.pair_axis(), cols.pair_axis(), count))
+            ParallelBlocks(count, 1, [&](size_t k0, size_t k1) {
+                body(k0, k1);
+                if (t) reach(0, last, k1 - k0);
+                else reach(lp[k0], lp[k1 - 1], k1 - k0);
+            });
+        else body(0, count), reach(0, last, count);
+        return true;
+    }
+
+    // Whole lines one after another, of one value or of values that lie so too, are one long line.
+    const bool run = at.is_run();
+    if constexpr (!kBits)
+        if (nl > 1 && run && na == width && spread.place == (spread.line ? 1u : 0u) && spread.line == spread.place * na && lines.is_run())
+            lines = Positions::run(lines[0], 1), at = Positions::run(0, nl * na), na *= nl, nl = 1;
+
+    // A grid, a part of a line at a time: whole lines, or pieces of kPiece places where a line is the whole work (a
+    // vector's v[::2] = w; one thread: 10^6 int8 1.7 ms, NumPy 0.15) or the writer holds what it is given (a file written
+    // whole and once). Pieces need places that do not repeat; bits' pieces begin in a word of their own.
+    constexpr uint64_t kPiece = uint64_t{1} << 15;
+    const uint64_t parts = (nl == 1 || !out.direct()) && na >= 2 * kPiece && (whole || increasing(at)) ? (na + kPiece - 1) / kPiece : 1;
+    const auto begin = [&](uint64_t q) -> uint64_t {  // part q's first place
+        uint64_t k = q * kPiece;
+        if (q == 0 || q >= parts) return q == 0 ? 0 : na;
+        if constexpr (kBits)
+            for (const uint64_t before = word_of(at[k - 1]); k < na && word_of(at[k]) == before;) ++k;
+        return std::min(k, na);
+    };
+    // The line's W that places [p0, p1) lie in (a line written whole takes its padding too).
+    const auto held = [&](uint64_t p0, uint64_t p1) -> std::pair<uint64_t, uint64_t> {
+        const auto [lo, hi] = parts == 1 ? ends(at) : std::minmax({at[p0], at[p1 - 1]});
+        if constexpr (!kBits) return {a0 + lo, a0 + hi + 1};
+        else return {word_of(lo), whole && hi + 1 == d->base_cols() ? width : word_of(hi) + 1};
+    };
+    const std::pair<uint64_t, uint64_t> whole_line = held(0, na);
+    // (Bits written whole: a line's last word and its padding, zeros before its values.)
+    const auto pad = [&](W* line, uint64_t w1) {
+        if constexpr (kBits)
+            if (whole && w1 == width) std::fill(line + word_of(d->base_cols()), line + width, uint64_t{0});
+    };
+    // Places `places` of line k, from the p0-th of the line's on.
+    const auto put = [&](W* line, const Positions& places, uint64_t k, uint64_t p0) {
+        const uint64_t x0 = k * spread.line + p0 * spread.place;
+        if constexpr (!kBits) put_line(line, places, run, x, x0, spread.place);
+        else if (run && spread.place == 1) copy_bits(line, places[0], x, x0, places.size());
+        else if (run && spread.place == 0) fill_bits(line, places[0], places.size(), bit(x0));
+        else put_bits(line, places.size(), [&](uint64_t p) { return places[p]; }, [&](uint64_t p) { return bit(x0 + p * spread.place); });
+    };
+    const auto part = [&](uint64_t k, uint64_t q) {
+        const uint64_t p0 = begin(q), p1 = begin(q + 1);
+        if (p0 >= p1) return;
+        const auto [w0, w1] = parts == 1 ? whole_line : held(p0, p1);
+        const uint64_t first = (l0 + lines[k]) * width;
+        W* const s = cells.flat(first + w0, w1 - w0) - w0;  // (the line's first W)
+        pad(s, w1);
+        put(s + a0, at.part(p0, p1 - p0), k, p0);
+        if (!out.direct()) cells.put_flat(s + w0, first + w0, w1 - w0);
+    };
+    const auto lines_at = [&](W* const base, size_t q0, size_t q1) {  // lines [q0, q1), line 0's first place at `base`
+        if constexpr (!kBits)
+            if (na == 1) {  // a place of each line
+                const uint64_t j = at[0];
+                for (size_t k = q0; k < q1; ++k) base[lines[k] * width + j] = x[k * spread.line];
+                return;
+            }
+        // Values read down their columns (a turned target's): 64 places of 64 lines at a time.
+        const uint64_t tile = spread.place > 1 ? 64 : na;
+        for (uint64_t k0 = q0; k0 < q1; k0 += 64)
+            for (uint64_t p0 = 0; p0 < na; p0 += tile) {
+                const Positions places = at.part(p0, std::min(tile, na - p0));
+                for (uint64_t k = k0; k < std::min<uint64_t>(q1, k0 + 64); ++k) {
+                    W* const line = base + lines[k] * width;
+                    if (p0 == 0) pad(line, whole_line.second);
+                    put(line, places, k, p0);
+                }
+            }
+    };
+    // (The writer's pieces: whole lines that follow one another go to it together, 256 KiB at a time. A matrix of
+    // 4,000,000 x 1 went a line at a time: 727 ms, 74 as one.)
+    const uint64_t together = whole ? std::max<uint64_t>((uint64_t{1} << 18) / (width * sizeof(W)), 1) : 1;
+    const auto body = [&](size_t q0, size_t q1) {
+        if (parts == 1 && out.direct()) return lines_at(cells.flat(l0 * width + a0, 0), q0, q1);
+        if (parts > 1 || together == 1) {
+            for (size_t q = q0; q < q1; ++q) part(q / parts, q % parts);
+            return;
+        }
+        for (size_t k0 = q0; k0 < q1; k0 += together) {
+            const size_t k1 = std::min<size_t>(q1, k0 + together);
+            const uint64_t lo = std::min(lines[k0], lines[k1 - 1]), first = (l0 + lo) * width, len = (k1 - k0) * width;
+            W* const s = cells.flat(first, len);
+            lines_at(s - lo * width + a0, k0, k1);
+            cells.put_flat(s, first, len);
+        }
+    };
+    const auto work = [&](size_t q0, size_t q1) {
+        body(q0, q1);
+        if (!out.direct()) return;
+        const auto [lo, hi] = std::minmax({lines[q0 / parts], lines[(q1 - 1) / parts]});
+        const uint64_t p0 = parts == 1 ? 0 : begin(q0), p1 = parts == 1 ? na : begin(q1);
+        const auto [w0, w1] = parts == 1 ? whole_line : held(p0, p1);
+        out.wrote(lines_run(*d, lo, hi, parts == 1 ? q1 - q0 : 1, {w0 * sizeof(W), w1 * sizeof(W)}), p1 - p0);
+    };
+    const uint64_t a_part = parts == 1 ? na : kPiece;  // (a run of bits is written a word at a time)
+    if (nl == 1 || whole || increasing(lines)) ParallelBlocks(nl * parts, kBits && run && spread.place <= 1 ? words_of(a_part) : a_part, work);
+    else work(0, nl * parts);
+    out.finish();
     return true;
 }
 
@@ -2102,8 +2115,8 @@ void banded(const MatrixBase& a, Positions rows, Positions cols, int64_t lo, int
             for (size_t i = r0; i < r1; ++i) {
                 uint64_t b = 0, e = 0;
                 kept(i, b, e);
-                fill_bit_run(w + i * stride, 0, b, false);
-                fill_bit_run(w + i * stride, e, n - e, false);
+                fill_bits(w + i * stride, 0, b, false);
+                fill_bits(w + i * stride, e, n - e, false);
             }
         });
     } else {
