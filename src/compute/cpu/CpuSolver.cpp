@@ -49,7 +49,7 @@ double cpu::dot(const VectorBase& a, const VectorBase& b) {
         ParallelFor(0, blocks, [&](size_t blk) {
             const uint64_t lo = static_cast<uint64_t>(blk) * kBlock, hi = std::min(n, lo + kBlock);
             const int len = static_cast<int>(hi - lo);
-            part[blk] = blas::dot_double(len, x + lo, 1, y + lo, 1);
+            part[blk] = blas::dot_double(len, core::as_it_lies(core::Lies::DotBlocks, x + lo), 1, core::as_it_lies(core::Lies::DotBlocks, y + lo), 1);
         });
         double sum = 0.0;
         for (double q : part) sum += q;
@@ -101,7 +101,7 @@ std::unique_ptr<MatrixBase> cpu::compute_k_matrix(const TriangularMatrix<bool>& 
         const lapack_int ln = static_cast<lapack_int>(n);
         // A blocking step (seconds at n = 16,000): Ctrl-C noticed and the progress line drawn.
         const lapack_int info = cpu::blocking(cpu::Work::Triangular, blas::units<double>(blas::cost::trtri(ln)),
-                                              [&] { return blas::trtri(LAPACK_ROW_MAJOR, 'U', 'N', ln, m, ln); });
+                                              [&] { return blas::trtri(LAPACK_ROW_MAJOR, 'U', 'N', ln, core::as_it_lies(core::Lies::CausalPropagator, m), ln); });
         if (info != 0) throw std::logic_error("compute_k: ?trtri failed (" + std::to_string(info) + ")");
         io::write_each_row<double>(*K, n, [&](uint64_t i, double* k) {
             const double* r = m + i * n;

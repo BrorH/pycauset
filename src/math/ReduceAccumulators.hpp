@@ -612,7 +612,8 @@ static constexpr uint64_t kSquaresBlock = 8192;
     double s = 0.0;
     for (uint64_t o = 0; o < len; o += kSquaresBlock) {
         const int c = static_cast<int>(std::min(kSquaresBlock, len - o));
-        s += blas::dot(c, x + o, 1, x + o, 1, false, false);
+        const auto at = core::as_it_lies(core::Lies::DotBlocks, x + o);
+        s += blas::dot(c, at, 1, at, 1, false, false);
     }
     return s;
 }

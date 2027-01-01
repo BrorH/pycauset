@@ -20,6 +20,7 @@
 #include "pycauset/core/IOAccelerator.hpp"  // runs_ahead
 #include "pycauset/core/IoLedger.hpp"
 #include "pycauset/math/EntryPlan.hpp"  // result_bytes_of
+#include "pycauset/math/Load.hpp"  // transpose_into
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
@@ -417,6 +418,36 @@ void read_rows(const MatrixBase& a, uint64_t i0, uint64_t i1, uint64_t j0, uint6
 template <typename C>
 bool reads_by_tiles(const MatrixBase& a) {
     return a.get_structure() != Structure::BLOCK && typed_readable(a) && values::Reader<C>(a).tiles();
+}
+template <typename C>
+bool reads_stored(const MatrixBase& a) {
+    return a.get_structure() != Structure::BLOCK && typed_readable(a) && values::Reader<C>(a).reads_stored();
+}
+// Storage read by its rows, dense or past the memory, goes by bands of rows, each row's run of the columns read once and turned
+// in memory. Read as columns of the transposed view, its pieces of 16 columns took 128 bytes of every stored row a tile, and
+// past the memory the faults' read-around read each stored row nearly whole once per tile run: 17.4 GB for the 7.2 GB A of
+// a slogdet at n = 30,000 under 4 GB. Another class or dtype in memory is read straight into place: a triangle's rows took
+// 1.5 ms against 2.4 turned at n = 1,000 (float64, 4 threads).
+template <typename C>
+bool columns_by_bands(const MatrixBase& a) {
+    if (a.get_structure() == Structure::BLOCK || !typed_readable(a)) return true;
+    const values::Reader<C> r(a);
+    const auto stored = a.shared_mapper();
+    return !r.tiles() && (r.reads_stored() || (stored && core::Plan::of(*stored) != core::Residency::Resident));
+}
+template <typename C>
+void read_columns(const MatrixBase& a, uint64_t r0, uint64_t r1, uint64_t j0, uint64_t j1, C* s, uint64_t band_bytes) {
+    const uint64_t ld = r1 - r0, w = j1 - j0;
+    if (w == 0 || ld == 0) return;
+    if (!columns_by_bands<C>(a)) return read_rows(*a.transpose(), j0, j1, r0, r1, s);
+    const uint64_t band = std::clamp<uint64_t>(band_bytes / (w * sizeof(C)), 1, ld);
+    const core::Plan held = scratch_plan<C>(band * w);
+    const core::PoolScratch<C> buf(band * w);
+    for (uint64_t i0 = r0; i0 < r1; i0 += band) {
+        const uint64_t i1 = std::min(r1, i0 + band);
+        read_rows(a, i0, i1, j0, j1, buf.get());
+        transpose_into<C>(buf.get(), i1 - i0, w, s + (i0 - r0), ld);
+    }
 }
 template <typename C>
 void read_pieces(const MatrixBase& a, uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, PieceRows<C> f) {

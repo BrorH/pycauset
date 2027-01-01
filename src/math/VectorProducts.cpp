@@ -230,7 +230,8 @@ static std::unique_ptr<MatrixBase> complex_dot(const VectorBase& a, const Vector
             const uint64_t i0 = blk * kBlock, i1 = std::min(n, i0 + kBlock);
             if constexpr (std::is_same_v<C, std::complex<double>>) {
                 // complex128: BLAS zdotu per block (its AVX kernel; the plain loop ran at 0.35x NumPy).
-                const std::complex<double> d = blas::dot(static_cast<blas_int>(i1 - i0), x + i0, 1, y + i0, 1, one_conj, false);
+                const std::complex<double> d = blas::dot(static_cast<blas_int>(i1 - i0), core::as_it_lies(core::Lies::DotBlocks, x + i0), 1,
+                                                         core::as_it_lies(core::Lies::DotBlocks, y + i0), 1, one_conj, false);
                 re[blk] = d.real();
                 im[blk] = d.imag();
                 return;

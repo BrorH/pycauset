@@ -29,6 +29,7 @@
 #include <atomic>
 #include <bit>
 #include <mutex>
+#include <optional>
 #include <unordered_map>
 #include <utility>
 
@@ -69,6 +70,11 @@ public:
     // back (Bits::row: RangeWriter::read).
     Stored(MatrixBase& m, bool whole, bool scattered = false, bool read_back = false);
     Stored(VectorBase& v, bool whole, bool scattered = false);  // a vector of values (not bits): n stored rows of one value
+    // The writer of a result a BLAS routine writes where it lies, when that is a file, to hand it each part as it is written
+    // (none for a view, whose rows are not the storage's).
+    static std::optional<Stored> of_file(MatrixBase& m) {
+        return m.is_file_backed() && !m.is_subview() ? std::optional<Stored>(std::in_place, m, /*whole=*/false) : std::nullopt;
+    }
     ~Stored();  // a rectangle's buffer never passed to done() (the caller threw) goes back to the pool
     Stored(const Stored&) = delete;
     Stored& operator=(const Stored&) = delete;
@@ -148,6 +154,7 @@ public:
     void put_span(T* p, uint64_t i, uint64_t len) { s_.sink_.put(reinterpret_cast<char*>(p), L_.offset(i), len * sizeof(T)); }
     // `len` values from value q of a contiguous storage (dense rows, a vector).
     T* flat(uint64_t q, uint64_t len) { return reinterpret_cast<T*>(s_.sink_.get(q * sizeof(T), len * sizeof(T))); }
+    bool direct() const { return s_.direct(); }  // (Stored::direct)
     void put_flat(T* p, uint64_t q, uint64_t len) { s_.sink_.put(reinterpret_cast<char*>(p), q * sizeof(T), len * sizeof(T)); }
 
 private:

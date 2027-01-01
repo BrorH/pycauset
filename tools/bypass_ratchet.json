@@ -177,7 +177,7 @@
   "unwatched_blas": {
     "src/compute/cpu/CpuBlockKrylov.cpp": 1,
     "src/compute/cpu/CpuIterative.cpp": 1,
-    "src/compute/cpu/CpuLinalg.cpp": 7,
+    "src/compute/cpu/CpuLinalg.cpp": 5,
     "src/compute/cpu/CpuMatrixFunctions.cpp": 1,
     "src/compute/cpu/CpuProductPanels.cpp": 1,
     "src/compute/cpu/LuFactor.hpp": 3,

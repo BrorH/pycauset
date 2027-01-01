@@ -158,13 +158,13 @@ namespace {
 // parts of x and y two apart in place, so the matrix is read once in its real type (read as
 // complex rows it took twice the bytes and the complex kernel's four products a term).
 template <typename T, typename W>
-void parts_gemv(CBLAS_TRANSPOSE t, int r, int c, const T* a, int ld, const W* x, bool add, W* y) {
+void parts_gemv(CBLAS_TRANSPOSE t, int r, int c, core::Ram<const T> a, int ld, core::Ram<const W> x, bool add, core::Ram<W> y) {
     if constexpr (rules::Rules<W>::is_complex == rules::Rules<T>::is_complex) {  // (T is W)
         blas::gemv(CblasRowMajor, t, r, c, W(1), a, ld, x, 1, add ? W(1) : W(0), y, 1);
     } else {
         for (int part = 0; part < 2; ++part)
-            blas::gemv(CblasRowMajor, t, r, c, T(1), a, ld, reinterpret_cast<const T*>(x) + part, 2, add ? T(1) : T(0),
-                       reinterpret_cast<T*>(y) + part, 2);
+            blas::gemv(CblasRowMajor, t, r, c, T(1), a, ld, x.template parts<T>() + part, 2, add ? T(1) : T(0),
+                       y.template parts<T>() + part, 2);
     }
 }
 
@@ -251,6 +251,9 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
         const uint64_t cols = m.cols();
         const auto x = vector_values<W>(v);
         W* y = out.data(PYCAUSET_RAW);
+        // (The two vectors as they are, y a file's mapping too: core::Lies.)
+        const core::Ram<const W> x_at = core::as_it_lies(core::Lies::ProductVectors, x.data());
+        const core::Ram<W> y_at = core::as_it_lies(core::Lies::ProductVectors, y);
         if (!cols) std::fill_n(y, rows, W(0));  // (no columns: an empty sum; and x.data() is null)
         if constexpr (kParts)
             if (!all_finite(x.data(), cols))
@@ -279,11 +282,11 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
                            route ? &*route : nullptr)
                 .for_each([&](const io::RowPiece& q) {
                 const uint64_t p0 = q.r0, p1 = q.r1;
-                const T* panel = buf.get();
-                if (stored) panel = reader.from_stored(p0, p1, q.data, buf.get());
-                else reader.read(p0, p1, buf.get());
-                parts_gemv(CblasTrans, static_cast<int>(p1 - p0), static_cast<int>(rows), panel, static_cast<int>(rows),
-                           x.data() + p0, p0 != 0, y);
+                core::Ram<const T> panel = buf;
+                if (!stored) reader.read(p0, p1, buf.get());
+                else if (reader.from_stored(p0, p1, q.data, buf.get()) != buf.get()) panel = q.block<T>();  // (the piece itself)
+                parts_gemv<T, W>(CblasTrans, static_cast<int>(p1 - p0), static_cast<int>(rows), panel, static_cast<int>(rows),
+                                 x_at + p0, p0 != 0, y_at);
             });
             if constexpr (kParts)  // (a non-finite sum: the complex read's terms, NumPy's nan from inf * 0j)
                 if (!all_finite(y, rows))
@@ -303,17 +306,18 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
         uint64_t most = 0;  // (rows of a block)
         for (size_t b = 0; b + 1 < starts.size(); ++b) most = std::max(most, starts[b + 1] - starts[b]);
         const core::Plan held = reading_plan<T>(m, most, cols);
-        // Blocks [b0, b1) of rows; row starts[b0]'s stored bytes at `at` (a walk's piece), or none
+        // Blocks [b0, b1) of rows; row starts[b0] the first of the walk's `piece`, or none
         // (read through the reader).
-        auto blocks = [&](size_t b0, size_t b1, const char* at) {
+        auto blocks = [&](size_t b0, size_t b1, const io::RowPiece* piece) {
             ParallelFor(b0, b1, [&](size_t blk) {
                 const uint64_t i0 = starts[blk], i1 = starts[blk + 1];
                 const core::PoolScratch<T> buf((i1 - i0) * cols);
-                const T* rows_at = buf.get();
-                if (at) rows_at = reader.from_stored(i0, i1, at + (i0 - starts[b0]) * row_bytes, buf.get());
-                else reader.read(i0, i1, buf.get());
+                core::Ram<const T> rows_at = buf;
+                const uint64_t skip = (i0 - starts[b0]) * row_bytes;
+                if (!piece) reader.read(i0, i1, buf.get());
+                else if (reader.from_stored(i0, i1, piece->data + skip, buf.get()) != buf.get()) rows_at = piece->block<T>() + skip / sizeof(T);
                 const int r = static_cast<int>(i1 - i0), c = static_cast<int>(cols), ld = std::max(c, 1);  // lda at least 1
-                parts_gemv(CblasNoTrans, r, c, rows_at, ld, x.data(), false, y + i0);
+                parts_gemv<T, W>(CblasNoTrans, r, c, rows_at, ld, x_at, false, y_at + i0);
             });
         };
         // A dense file past the memory (another dtype's: int8, float16, float64 times a float32
@@ -326,7 +330,7 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
         if (walk) {
             const ooc::GemvPieces g = ooc::gemv_pieces(starts, row_bytes, ooc::gemv_piece_cap(true, file->bytes));
             io::StoredRows(*file, {g.rows}, io::Passes::again, {}, walk->explicit_route())
-                .for_each([&](const io::RowPiece& q) { blocks(g.first[q.index], g.first[q.index + 1], q.data); });
+                .for_each([&](const io::RowPiece& q) { blocks(g.first[q.index], g.first[q.index + 1], &q); });
         } else {
             blocks(0, starts.size() - 1, nullptr);
         }

@@ -91,15 +91,31 @@ std::vector<C> diagonal_values(const MatrixBase& a) {
     return d;
 }
 template <typename C>
+void read_vector(const VectorBase& v, C* out) {
+    if (v.size()) read_rows(*as_row_matrix(v), 0, 1, out);
+}
+template <typename C>
 std::vector<C> vector_values(const VectorBase& v) {
     std::vector<C> x(v.size());
-    if (!x.empty()) read_rows(*as_row_matrix(v), 0, 1, x.data());
+    read_vector(v, x.data());
     return x;
 }
+
+// Whether a's rows as C are its stored bytes as they lie (dense, of C, no view).
+template <typename C>
+bool reads_stored(const MatrixBase& a);
+
+// Rows [r0, r1) of a's columns [j0, j1) into s, column-major (leading dimension r1 - r0), for a BLAS routine (float,
+// double, complex64, complex128). Storage read by its rows goes through a buffer of at most `band` bytes.
+template <typename C>
+bool columns_by_bands(const MatrixBase& a);  // (whether it takes that buffer)
+template <typename C>
+void read_columns(const MatrixBase& a, uint64_t r0, uint64_t r1, uint64_t j0, uint64_t j1, C* s, uint64_t band);
 
 #define PYCAUSET_VIEW_READ(C, EXTERN)                                                     \
     EXTERN template void read_rows<C>(const MatrixBase&, uint64_t, uint64_t, uint64_t, uint64_t, C*); \
     EXTERN template bool reads_by_tiles<C>(const MatrixBase&); \
+    EXTERN template bool reads_stored<C>(const MatrixBase&); \
     EXTERN template void read_pieces<C>(const MatrixBase&, uint64_t, uint64_t, uint64_t, uint64_t, PieceRows<C>); \
     EXTERN template uint64_t piece_band_rows<C>(const MatrixBase&, uint64_t, access::Bands&); \
     EXTERN template core::Plan reading_plan<C>(const MatrixBase&, uint64_t, uint64_t, uint64_t); \

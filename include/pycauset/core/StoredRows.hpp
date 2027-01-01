@@ -40,6 +40,7 @@
 #include <utility>
 #include <vector>
 
+#include "pycauset/core/Ram.hpp"
 #include "pycauset/core/Doors.hpp"
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/LongRun.hpp"
@@ -87,6 +88,9 @@ struct RowPiece {
     size_t index;
     uint64_t r0, r1;
     const char* data;
+    // Its values for a BLAS routine (core/Ram.hpp).
+    template <typename T>
+    core::Ram<const T> block() const { return core::Ram<const T>(reinterpret_cast<const T*>(data)); }
 };
 
 // (io::ask_band, a band asked at once, is declared in math/Access.hpp: defined in StoredRows.cpp.)

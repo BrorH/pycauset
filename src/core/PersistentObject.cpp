@@ -6,6 +6,7 @@
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
+#include "pycauset/core/InMemory.hpp"  // bytes_in_ram
 
 #include <stdexcept>
 #include <cstring>
@@ -312,4 +313,20 @@ pycauset::core::IOAccelerator* PersistentObject::get_accelerator() const {
     return accelerator_.get();
 }
 
+namespace pycauset::core {
 
+static void require_dtype(const PersistentObject& m, DataType dtype) {
+    if (m.get_data_type() != dtype) throw std::logic_error("in memory: the storage's values are of another dtype");
+}
+
+const void* bytes_in_ram(const PersistentObject& m, DataType dtype) {
+    require_dtype(m, dtype);
+    return m.is_file_backed() ? nullptr : m.require_mapper()->get_data(PYCAUSET_READ);
+}
+
+void* bytes_in_ram(PersistentObject& m, DataType dtype) {
+    require_dtype(m, dtype);
+    return m.is_file_backed() ? nullptr : m.require_mapper()->get_data(PYCAUSET_RAW);
+}
+
+}  // namespace pycauset::core

@@ -348,8 +348,8 @@ shape, How)`), and asks the plan for it by the id it got (`plan.make(id)`):
 - A call with several results declares each (`cost.returned(name, shape, How)`: never a destination's):
   its first is the one the routes' sweeps speak of, a later one is written once. Each is kept or put in a
   file by itself, and all that go to files are checked against the disk together before any work.
-- `cost.temp_in_ram` is a temporary its kernel works on as memory (expm's square buffers): kept, or the
-  call refused.
+- A temporary its kernel works on as memory (expm's square buffers) is no storage but a buffer of the call's grant,
+  counted in the route's `work` (§3.9).
 - A storage only known below the entry (C^T's bits for a closure's lower half) is declared in a plan
   of its own there, nested in the call's: its own decision places it, its bytes are charged to the call,
   and what a nested plan may create is added to what the call may create (the bound below).
@@ -417,6 +417,37 @@ test compares what the solver holds at one time with that claim.
 
 The grant is asked afresh by every buffer and every parallel loop. Nothing keeps its size, so a later step can change
 it during a call (§10.6) without the kernels knowing.
+
+### 3.9 In memory, or refused (`core/Ram.hpp`, `core/InMemory.hpp`, `math/Load.hpp`)
+A BLAS or LAPACK routine reads and writes its arrays over and over, in its own order. On a file's mapping it runs by page
+faults. So the typed routines (`compute/cpu/Blas.hpp`) take no pointer but a `core::Ram<T>`, a place in memory, and one
+comes only from:
+
+| From | For |
+|---|---|
+| `core::PoolScratch<T>` | a buffer of the grant: a factor overwritten in place, a work matrix |
+| `core::InMemory<T>`: `load<T>(a)` an operand, `ResultInMemory<T>(out)` a result | a whole matrix the routine works on: its own memory when it is in memory, else a buffer of the grant, read in once or written out once |
+| `core::Line<T>` | one row, a diagonal, pivots, eigenvalues: at most 256 MiB, whatever the shape; past that the routine has to work in pieces (`std::logic_error`) |
+| `io::RowPiece::block<T>()` | a piece of a walk over stored rows, which reads a file as its plan decided |
+| `core::as_it_lies(core::Lies::..., p)` | a storage used where it is, a file's mapping too |
+
+The buffer that stands in for a file is counted in the routine's `work` (`load_staging`, and a result's by its cost), so the
+plan refuses before any work and says what was needed and what there was. An operand in the routine's own number type is not
+converted first and copied again: a LAPACK routine that overwrites its input gets the one copy, `load_copy<T>(a, order)`.
+
+**The list that only shrinks.** A call that finishes today on a file that looks like memory, and has no way to work in
+pieces yet, keeps running (maintainer, 29 December 2026). Those places are the values of `core::Lies`, and nothing else can
+hand a mapping to a BLAS routine:
+
+| `Lies::` | What | Goes at |
+|---|---|---|
+| `ProductOperands`, `ProductResult` | a dense product whose operands or result one BLAS call a block reads or writes in place | step 6, tiles |
+| `DigitProduct` | an integer product's float64 digits | step 6, tiles |
+| `TriangularSolve` | `?trsm` on a triangle's dense form and the solution | step 5, slabs |
+| `CausalPropagator` | `compute_k`'s dense a I + C, inverted in place | step 5, slabs |
+| `ProductVectors` | the vectors beside a matrix read in panels | step 6, tiles |
+| `DotBlocks` | blocks of 8,192 values read once in order | step 6, tiles |
+| `KrylovProjection` | the small projected problem, in Eigen's own matrix | step 7, sweeps |
 
 ## 4. What stays, what goes
 

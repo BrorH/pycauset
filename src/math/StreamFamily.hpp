@@ -708,8 +708,40 @@ void each_tile(const Side<C>& S, uint64_t rows, uint64_t tile, uint64_t cost, ui
 template <typename Step, typename C, typename Sink>
 void along_rows(const Step& step, const Side<C>& S, Rows by, uint64_t rows, uint64_t n, ResultClass c, Sink& dst) {
     // Rows that cross the stored order (a mirrored matrix's) keep bands in memory too: this walk writes a row for each it
-    // reads, and tiles of a cache's size visit each page 23-43 times, bands 3-7 (the read gate, one thread).
+    // reads, and whole rows in tiles of a cache's size visit each page 23-43 times, bands 3-7 (the read gate, one thread).
     const uint64_t tile = S.r.tiles() ? band_rows<C>(by, rows, n, 32, kBlock) : tile_rows(S, by, rows, n, n);
+    // In memory such a band goes a few columns at a time, each row's running value kept from one to the next: the pages are
+    // visited as by the band, and the buffer stays in a cache (a band's whole rows are 32 MB at 8,000 float64). What the
+    // storage holds along the rows, right of the band's last one, follows a row at a time where it lies. Only where the
+    // result's pieces go straight to their place: the explicit route would hold the whole band's stripes open.
+    if (S.r.tiles() && c.structure == Structure::DENSE && !S.r.zeros_known() && dst.direct()) {
+        const bool across = S.r.layout().mirrored(0, n);  // (every row down the storage's columns: a transposed operand)
+        const uint64_t side = std::min<uint64_t>(n, 128), widest = across ? side : std::min(n, std::max(side, tile));
+        const uint64_t own = tile * (widest * sizeof(C) + sizeof(typename Step::State)) + S.r.scratch_bytes(tile, widest);
+        each_tile(S, rows, tile, n, own, [&](uint64_t i0, uint64_t i1) {
+            const core::PoolScratch<C> buf((i1 - i0) * widest);
+            std::vector<typename Step::State> state(i1 - i0, step.begin());
+            const auto some = [&](uint64_t i, uint64_t j0, uint64_t j1, const C* x) {
+                auto* const o = dst.get(i, j0, j1, 0);
+                step.span(state[i - i0], x, j1 - j0, o + j0);
+                dst.put(o, i, j0, j1, 0);
+            };
+            const auto columns = [&](uint64_t j0, uint64_t j1) {
+                S.r.block(i0, i1, j0, j1, buf.get());
+                for (uint64_t i = i0; i < i1; ++i) some(i, j0, j1, buf.get() + (i - i0) * (j1 - j0));
+            };
+            const uint64_t below = across ? n : std::min(i0, n), right = across ? n : std::min(i1, n);
+            for (uint64_t j0 = 0; j0 < below; j0 += side) columns(j0, std::min(below, j0 + side));
+            if (right > below) columns(below, right);  // (the square on the diagonal: each page of its rows once)
+            const uint64_t run = (i1 - i0) * widest;
+            for (uint64_t i = i0; i < i1; ++i)
+                for (uint64_t j0 = right; j0 < n; j0 += run) {
+                    const uint64_t j1 = std::min(n, j0 + run);
+                    some(i, j0, j1, S.r.segment(i, j0, j1, buf.get()));
+                }
+        });
+        return;
+    }
     const uint64_t piece = std::min(n, kPiece);
     // Whole rows side by side into whole rows side by side, a cache's worth at a time.
     const bool blocks = c.structure == Structure::DENSE && n <= kPiece && !S.r.zeros_known() &&
