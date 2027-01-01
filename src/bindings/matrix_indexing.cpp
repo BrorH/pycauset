@@ -239,7 +239,7 @@ SliceInfo slice_from_object(const py::handle& obj, uint64_t dim) {
         }
     }
     if (sequence || is_vector_object(obj)) {
-        if (sequence && py::len(obj) == 0) return SliceInfo{false, true, 0, 0, 1, 0, {}};
+        if (sequence && py::len(obj) == 0) return SliceInfo{false, true, 0, 0, 1, 0, index_list(0)};
         if (sequence)
             if (auto s = int_list_slice(obj, dim)) return std::move(*s);
         // numpy.asarray, not array::ensure: a ragged list ([0, [1]]) fails to convert, ensure
