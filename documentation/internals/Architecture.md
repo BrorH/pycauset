@@ -1434,13 +1434,19 @@ date.
 - `src/math/Reductions.cpp`
 - `src/math/StreamWalks.hpp`
 
-**`run.scratch`**: per-tile scratch from the buffer pool (core/BufferPool); 33 files outside its own.
+**`run.scratch`**: per-tile scratch from the buffer pool (core/BufferPool); 42 files outside its own.
 
 - `include/pycauset/core/StoredRows.hpp`
 - `include/pycauset/math/RawRows.hpp`
 - `src/bindings/bind_diagnostics.cpp`
+- `src/bindings/matrix_indexing.cpp`
+- `src/bindings/matrix_indexing.hpp`
 - `src/causet/Sprinkler.cpp`
+- `src/compute/cpu/CpuBlockKrylov.cpp`
+- `src/compute/cpu/CpuIterative.cpp`
+- `src/compute/cpu/CpuLinalg.cpp`
 - `src/compute/cpu/CpuMatmul.cpp`
+- `src/compute/cpu/CpuMatrixFunctions.cpp`
 - `src/compute/cpu/CpuMatvecHalf.cpp`
 - `src/compute/cpu/CpuMatvecPacked.cpp`
 - `src/compute/cpu/CpuProductPanels.cpp`
@@ -1457,6 +1463,7 @@ date.
 - `src/math/Gather.cpp`
 - `src/math/Kron.cpp`
 - `src/math/LinearAlgebra.cpp`
+- `src/math/LinearAlgebraShared.hpp`
 - `src/math/MatVec.cpp`
 - `src/math/StreamFamily.hpp`
 - `src/math/StreamWalks.hpp`
@@ -1466,9 +1473,11 @@ date.
 - `src/order/Edges.cpp`
 - `src/order/EmbeddedPoints.cpp`
 - `src/order/families/Closure.cpp`
+- `src/order/families/Counts.cpp`
 - `src/order/families/Intervals.cpp`
 - `src/order/families/Paths.cpp`
 - `src/order/families/Products.cpp`
+- `src/order/families/Sweeps.cpp`
 
 **`run.long`**: Ctrl-C and progress inside a routine (core/LongRun); 27 files outside its own.
 
@@ -1921,10 +1930,10 @@ its line (and the matching cell of its chapter's adoption table).
   (`CpuLinalg.cpp:834-839`); `skew_hermitian_solve` calls `LAPACKE_zheevd` raw
   (`CpuIterative.cpp:586`); the first estimate times a 1024^3 `dgemm` outside the plan and the budget
   (`WorkEstimate.cpp:111-121`).
-- **Scratch outside the pool.** The order products' wave buffer (`new int64_t[]`,
-  `Products.cpp:274`), closure's done flags (`Closure.cpp:49`), `diagonal`'s `new W[n]` past 2048
-  values (`VectorOps.cpp:166-170`), Krylov's per-pass vectors (`CpuBlockKrylov.cpp:188-200`), and
-  `std::vector` scratch in the order families' products, counts, reduction, intervals and sweeps.
+- **Memory outside the pool.** Every working buffer of rows x columns comes out of the call's grant
+  (MEMORY_PLAN.md §3.8; `tests/engine/test_heap_blocks.py`). On the C library's heap are what is kept after
+  the call (a set's points, an `Edges` object's lists), Eigen's own matrices in the block Krylov solver
+  (counted as its route's work), a block matrix's list of leaves, and lists of a row's or a column's length.
 - **BLAS dimensions.** `require_blas_dims` refuses past `INT_MAX` (`CpuKernelsCommon.hpp:92-101`)
   while the library is ILP64 (`Blas.hpp:24-25`); `attempt_direct_path`, `trsm_right` and
   `solve_triangular_dense` narrow to `int` (`CpuMatmul.cpp:295-300`, `CpuLinalg.cpp:543-576`,

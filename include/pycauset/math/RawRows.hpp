@@ -27,6 +27,7 @@
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/Access.hpp"
+#include "pycauset/math/EntryPlan.hpp"  // scratch_plan
 #include "pycauset/core/IOAccelerator.hpp"  // runs_ahead
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/matrix/BitClosureMatrix.hpp"
@@ -99,7 +100,9 @@ inline constexpr uint64_t kMirrorBlocks = 256;  // (16,384 columns: a copy of 32
 template <typename ParallelForFn>
 inline void mirror_upper_bits(uint64_t* words, uint64_t stride, uint64_t n, ParallelForFn&& parallel_for) {
     const uint64_t nb = words_of(n);
-    std::vector<uint64_t> up(std::min(n, 64 * kMirrorBlocks) * std::min(nb, kMirrorBlocks));
+    const uint64_t tile = std::min(n, 64 * kMirrorBlocks) * std::min(nb, kMirrorBlocks);
+    const core::Plan held = scratch_plan<uint64_t>(tile);
+    const core::PoolScratch<uint64_t> up(tile);
     for (uint64_t i0 = 0; i0 < nb; i0 += kMirrorBlocks) {
         const uint64_t i1 = std::min(nb, i0 + kMirrorBlocks), w = i1 - i0;
         for (uint64_t j0 = 0; j0 <= i0; j0 += kMirrorBlocks) {  // tile (j0, i0) of the upper part into (i0, j0)

@@ -434,10 +434,11 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
         if constexpr (rules::Rules<W>::is_complex) return cj ? std::conj(W(sv)) * std::conj(raw) : W(sv) * raw;
         else return static_cast<W>(sv.real() * raw);
     };
-    std::vector<W> xc;
+    const core::Plan own = scratch_plan<W>(n * w * (cj ? 2 : 1));  // (x's copy, and acc below)
+    core::PoolScratch<W> xc;
     if (cj) {
-        xc.assign(xin, xin + n * w);
-        for (auto& e : xc) e = rules::Rules<W>::conj(e);
+        xc = core::PoolScratch<W>(n * w);
+        for (uint64_t k = 0; k < n * w; ++k) xc[k] = rules::Rules<W>::conj(xin[k]);
     }
     const W* x = cj ? xc.data() : xin;
     const TriangularMatrixBase* tri = &cls::expect<TriangularMatrixBase>(m);
@@ -495,8 +496,9 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
     // and w only: 32, the fewest ParallelFor runs in parallel (64 buffers cost cache: n = 1024
     // float64 1.6x the time), the buffers (n x w each) at most 256 MB together; below 4 MB of
     // storage one chunk, as one thread is faster than waking the pool.
-    std::vector<W> acc(n * w, W(0));
-    std::vector<std::vector<W>> part;
+    const core::PoolScratch<W> acc(n * w, /*zeroed=*/true);
+    core::Plan parts;  // (the chunks' buffers)
+    std::vector<core::PoolScratch<W>> part;
     // Integer storage under a MeasuredReads scope (math/Reductions.hpp): the stored values'
     // extremes on the product's own read (every stored row: no window), the logical ones below.
     constexpr bool kMeasures = rules::Rules<T>::is_int;
@@ -513,7 +515,8 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
             while (S && qchunks > 1 && double(qchunks) * double(n) * WD * sizeof(W) > double(uint64_t{1} << 28))
                 qchunks /= 2;
         }
-        part.assign(S ? qchunks : 0, {});
+        parts = scratch_plan<W>(S ? qchunks * n * WD : 0);
+        part = std::vector<core::PoolScratch<W>>(S ? qchunks : 0);
         if (mags) mags_c.assign(qchunks, {});
         using R = typename rules::Rules<W>::Real;
         const R cs = conj_scatter ? R(-1) : R(1);  // conj(a) flips a's imaginary part
@@ -553,7 +556,7 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
             ParallelFor(0, qchunks, [&](size_t c) {
                 W* dq = nullptr;
                 if constexpr (S) {
-                    if (p == 0) part[c].assign(n * WD, W(0));
+                    if (p == 0) part[c] = core::PoolScratch<W>(n * WD, /*zeroed=*/true);
                     dq = part[c].data();
                 }
                 // The corner of group q: its rows among its own columns [i0, i1).

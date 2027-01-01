@@ -411,6 +411,13 @@ A reader of stored rows draws its buffers (`Plan::draw_work`) from the governing
 loop or a kernel was granted for buffers it names. A bare `budget::Claim` grants nothing: only the plan and the makers of raw
 blocks (the range writer, the row source) hold one.
 
+No working buffer of rows x columns is on the C library's heap: a counter under `malloc` finds no block of 1 MiB or more
+that the engine takes there in any operation (`tests/engine/test_heap_blocks.py`). What a call makes and keeps (a set's
+points, an `Edges` object's lists) is not scratch. A list whose length is known only once it is made (the links a sweep
+finds) is granted a stated bound while it grows, a block at a time, and what it holds past that once it is made.
+The block eigenvalue solver works in Eigen's own matrices, which no grant hands out: its plan states them, and the same
+test compares what the solver holds at one time with that claim.
+
 The grant is asked afresh by every buffer and every parallel loop. Nothing keeps its size, so a later step can change
 it during a call (§10.6) without the kernels knowing.
 

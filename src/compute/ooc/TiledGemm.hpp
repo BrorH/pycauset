@@ -60,7 +60,8 @@ struct GemmOut {
     void account(blas_int r0, blas_int r1, blas_int c0, blas_int c1) const {
         if (!packed) {
             core::write_behind_account(c + static_cast<size_t>(r0) * ldc + c0,
-                                       static_cast<uint64_t>(r1 - r0) * static_cast<uint64_t>(c1 - c0) * sizeof(T));
+                                       static_cast<uint64_t>(r1 - r0) * static_cast<uint64_t>(c1 - c0) * sizeof(T),
+                                       static_cast<uint64_t>(r1 - r0) * static_cast<uint64_t>(ldc) * sizeof(T));
             return;
         }
         const blas_int from = std::max(c0, r0);

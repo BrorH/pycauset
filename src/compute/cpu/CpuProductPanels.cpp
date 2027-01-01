@@ -139,12 +139,12 @@ bool packed_columns(const MatrixBase& a, const MatrixBase& b, T* out) {
     const uint64_t n = a.rows(), w = b.cols();
     const Structure st = a.get_structure();
     if (st == Structure::DENSE || st == Structure::DIAGONAL || n != a.cols() || a.is_subview() || w == 0) return false;
-    std::vector<T> xb(n * w);
+    const auto group = [](uint64_t left) -> uint64_t { return left >= 16 ? 16 : left >= 8 ? 8 : left >= 4 ? 4 : 1; };
+    const core::Plan held = scratch_plan<T>(n * (w + 2 * group(w)));
+    const core::PoolScratch<T> xb(n * w), xg(n * group(w)), yg(n * group(w));  // (the first group is the widest)
     read_rows(b, 0, n, xb.data());
-    std::vector<T> xg, yg;
     for (uint64_t c0 = 0; c0 < w;) {
-        const uint64_t left = w - c0, g = left >= 16 ? 16 : left >= 8 ? 8 : left >= 4 ? 4 : 1;
-        xg.resize(n * g), yg.resize(n * g);
+        const uint64_t g = group(w - c0);
         for (uint64_t i = 0; i < n; ++i) std::copy(xb.begin() + i * w + c0, xb.begin() + i * w + c0 + g, xg.begin() + i * g);
         if (!cpu_detail::packed_product<T>(a, xg.data(), g, yg.data())) {
             if (c0 == 0) return false;

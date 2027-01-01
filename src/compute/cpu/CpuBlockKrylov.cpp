@@ -193,9 +193,9 @@ public:
     // closure's bits are summed on one digit a value (BlockSums::OneDigit: as fast as double sums;
     // the values' rounding moves a residual by at most |A| sqrt(n) 2^-(digit bits + 1) max|x|, below
     // the check's floor rho for delocalized vectors up to n ~ 10^9: PR 15), the fresh check too.
-    Mat apply(const Mat& Q, uint64_t width) {
+    Mat apply(const CRef& Q, uint64_t width) {
         const Eigen::Index c = Q.cols();
-        std::vector<double> x(n_ * width, 0.0), y(n_ * width);
+        const core::PoolScratch<double> x(n_ * width, /*zeroed=*/true), y(n_ * width);
         for (uint64_t i = 0; i < n_; ++i)
             for (Eigen::Index j = 0; j < c; ++j) x[i * width + j] = Q(static_cast<Eigen::Index>(i), j);
         matrix_block_multiply(a_, x.data(), width, y.data(), BlockSums::OneDigit);
@@ -551,10 +551,9 @@ uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m, cpu::TopkKind 
 
 // The plan of the block solver (core/MemoryPlan.hpp; 472) and Spectra's Arnoldi: the bases
 // (V and W, n mcap doubles each; Arnoldi's one) and the working memory: the projected problem (H
-// and its eigensolves: about 4 mcap^2 doubles) and n x ritz_cols doubles (the block solver: the
-// Ritz vectors of the wanted values, at most k + 2w columns, the check's products a pass at a
-// time, and a few n x w blocks; 0: n mcap, a restart's block). Working memory below a panel
-// (ooc/Panels.hpp: 64 MB, the scale of every routine's own scratch) is not claimed. The block
+// and its eigensolves: about 4 mcap^2 doubles) and the n-row blocks held beside the basis (block_krylov_cost
+// counts the block solver's; Arnoldi: n mcap, a restart's block). Below a panel (ooc/Panels.hpp: 64 MB) that working
+// memory is granted whatever the room, as any routine's own scratch, and from there on it is the route's. The block
 // solver's V and W are its declared temporaries (`temps`), each placed by the plan by what it
 // costs past the memory beside A's reads: V read every pass and written once; W written a block
 // an expansion, that block read back once, and read and written once a restart (n = 10^6, k =
@@ -563,10 +562,11 @@ uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m, cpu::TopkKind 
 // claimed in memory. Past the minimum: MemoryError with the numbers before anything is
 // allocated (it was std::bad_alloc, or an OOM kill, at n = 10^5, k = 20,000).
 core::Cost krylov_cost(const MatrixBase& a, double basis, double held, double passes, const char* op) {
-    if (held * sizeof(double) < static_cast<double>(ooc::kPanelBytes)) held = 0;
+    const double small = held * sizeof(double) < static_cast<double>(ooc::kPanelBytes) ? std::exchange(held, 0.0) : 0.0;
     const double work = (basis + held) * sizeof(double);
     const uint64_t bytes = work >= 1.8e19 ? std::numeric_limits<uint64_t>::max() : static_cast<uint64_t>(work);
     core::Cost c = core::one_route(op, "block_krylov", bytes, passes, "the block Krylov basis's projected problem and Ritz vectors");
+    c.scratch<double>(static_cast<uint64_t>(small));
     // A, read once a block product: declared, so its residency is the plan's from the start (it
     // was settled by the first product's own plan, after the basis had taken its room).
     if (const auto mp = a.shared_mapper(); mp && !mp->is_pending()) c.add_operand(mp.get(), mp->get_data_size());
@@ -574,12 +574,18 @@ core::Cost krylov_cost(const MatrixBase& a, double basis, double held, double pa
     return c;
 }
 
+// The block solver's blocks of n rows, at their most the fresh check's: the Ritz vectors of the wanted values (k, and one
+// more for a pair cut by k), their products a pass at a time or all of them (the basis's residuals, where the check
+// fails), the residual block, and the blocks of an expansion. A product's two n x w blocks are buffers of the grant, held whatever the room (BlockKrylov::apply;
+// the check's pass is up to 16 columns wide, 8 for a few values).
 KrylovCost block_krylov_cost(const MatrixBase& a, cpu::TopkKind kind, int k, int m, const char* op) {
     const uint64_t n = a.rows(), w = matrix_block_width(a), mcap = block_krylov_subspace(a, k, m, kind);
     // At least the first basis's mcap / w products (each restart more; how many is not known before).
     const double passes = static_cast<double>(mcap / std::max<uint64_t>(w, 1)), mc = static_cast<double>(mcap);
-    const uint64_t ritz_cols = std::min<uint64_t>(mcap, static_cast<uint64_t>(k) + 2 * w) + 4 * w;
-    KrylovCost c{krylov_cost(a, 0.0, 4.0 * mc * mc + static_cast<double>(n) * static_cast<double>(ritz_cols), passes, op), {}};
+    const uint64_t ritz = std::min<uint64_t>(mcap, static_cast<uint64_t>(k) + 1);
+    const uint64_t cols = ritz + std::max<uint64_t>(ritz, 16) + 4 * w + 8;
+    KrylovCost c{krylov_cost(a, 0.0, 4.0 * mc * mc + static_cast<double>(n) * static_cast<double>(cols), passes, op), {}};
+    c.scratch<double>(2 * n * (k > 4 ? std::max<uint64_t>(w, 16) : std::max<uint64_t>(w, 8)));
     c.v = c.temp("krylov V", core::Shape::of<double>(mcap, n), core::How::Placed);
     c.w = c.temp("krylov W", core::Shape::of<double>(mcap, n), core::How::Placed);
     c.routes[0].sweeps = [ops = c.n_operands, passes](int i, uint64_t) {
@@ -588,6 +594,13 @@ KrylovCost block_krylov_cost(const MatrixBase& a, cpu::TopkKind kind, int k, int
         return i == ops ? core::Sweeps{passes, 1} : core::Sweeps{1, 1};  // (V; W)
     };
     return c;
+}
+
+// The vectors' matrix handed over whole, not copied.
+static void keep_vectors(BlockVectors& out, Mat X) {
+    const auto kept = std::make_shared<const Mat>(std::move(X));
+    out.n = static_cast<uint64_t>(kept->rows());
+    out.X = std::shared_ptr<const double[]>(kept, kept->data());
 }
 
 // The top-k eigenvalues of a real operator of the given kind, by |value| descending, each checked
@@ -628,10 +641,8 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, cpu::T
         if (col == n) {
             // The zero matrix: every vector is an eigenvector (of 0); the first k unit vectors.
             if (vectors) {
-                vectors->n = n;
-                vectors->X.assign(n * static_cast<uint64_t>(k), 0.0);
+                keep_vectors(*vectors, Mat::Identity(static_cast<Eigen::Index>(n), k));
                 for (int t = 0; t < k; ++t) {
-                    vectors->X[static_cast<uint64_t>(t) * n + static_cast<uint64_t>(t)] = 1.0;
                     vectors->col.push_back(t);
                     vectors->sign.push_back(0);
                 }
@@ -645,6 +656,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, cpu::T
             throw std::runtime_error(op + ": the starting block's product is zero for a nonzero matrix");
     }
     bk.append(Q, AQ);
+    S = {}, Q = {}, AQ = {};  // (in the basis now)
 
     // The next block from Z (its part outside the basis), or fresh directions after an
     // invariant subspace; its product appended.
@@ -868,8 +880,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, cpu::T
                         }
                     }
                     if (vectors) {  // X = V Yr: unit Ritz vectors (Re y, Im y of a unit y for a pair)
-                        vectors->n = n;
-                        vectors->X.assign(X.data(), X.data() + X.size());
+                        keep_vectors(*vectors, std::move(X));
                     }
                     return vals;
                 }
@@ -890,6 +901,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, cpu::T
         }
         Mat Z, S;
         bool restarted = false;
+        core::Plan all;  // (after a probe: the residual of the whole basis)
         if (bk.cols_ + w > mcap && values >= kk) {
             if (++restarts > kMaxRestarts) {
                 throw std::runtime_error(op + " did not converge to tol=" + tol_str(tol) +
@@ -903,6 +915,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, cpu::T
             // the residual of all of it (catalog 641's copies).
             bk.restart(r, need);
             if (probed) {
+                all = scratch_plan<double>(n * bk.cols_);
                 Z = bk.residual_block(0, S);
             } else {
                 Z = std::move(R);

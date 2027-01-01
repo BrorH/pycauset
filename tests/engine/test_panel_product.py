@@ -237,11 +237,11 @@ def _skew_topk_route(k):
 
 def test_the_block_krylov_basis_keeps_v_in_ram_past_the_room_for_both():
     # V and W are 10 MB each here (n = 20,000, 64 columns), the plan's temporaries: with room for
-    # V alone, W is the file (V is read every pass, W written a block an expansion and read back
-    # once), with none both are; the same values.
+    # V alone beside the 13 MB the solver works in, W is the file (V is read every pass, W written
+    # a block an expansion and read back once), with none both are; the same values.
     want, route = _skew_topk_route(6)
     assert _where(route, "krylov V") == "kept" and _where(route, "krylov W") == "kept", route
-    with pinned_room(15 << 20):
+    with pinned_room(28 << 20):
         got, route = _skew_topk_route(6)
     assert _where(route, "krylov V") == "kept" and _where(route, "krylov W") == "streamed", route
     np.testing.assert_allclose(got, want, rtol=1e-12)

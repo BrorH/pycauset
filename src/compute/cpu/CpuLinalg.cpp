@@ -111,16 +111,12 @@ void copy_rows(const MatrixBase& in, T* dst) {
 // row-major buffer (LAPACK overwrites it), or column-major with `column_major`. Its RAM was
 // claimed by the entry's plan (lapack_cost).
 template <typename T>
-void copy_input(const MatrixBase& in, std::vector<T>& buf, bool column_major = false) {
+core::PoolScratch<T> copy_input(const MatrixBase& in, bool column_major = false) {
     (void)cls::expect<DenseMatrix<T>>(in);
-    if (!column_major) {
-        buf.clear();
-        buf.reserve(in.rows() * in.cols());
-        io::dense_rows<T>(in, [&](uint64_t r0, uint64_t r1, const T* p) { buf.insert(buf.end(), p, p + (r1 - r0) * in.cols()); });
-        return;
-    }
-    buf.resize(in.rows() * in.cols());
-    copy_columns<T>(in, buf.data(), in.rows());
+    core::PoolScratch<T> buf(in.rows() * in.cols());
+    if (column_major) copy_columns<T>(in, buf.data(), in.rows());
+    else copy_rows<T>(in, buf.data());
+    return buf;
 }
 
 // The outputs the entry made for the input's type (cls::expect throws for another class).
@@ -302,10 +298,9 @@ lapack_int heevd(char jobz, lapack_int n, T* a, typename rules::Rules<T>::Real* 
 
 template <typename T>
 void eigh_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
-    std::vector<T> a;
     // ?heevd with vectors: lwork n^2 complex and lrwork 2n^2 real besides the copy (measured peak
     // of eigvalsh about 2.1-2.3x the n^2 complex matrix, its input included).
-    copy_input<T>(in, a, /*column_major=*/true);
+    const core::PoolScratch<T> a = copy_input<T>(in, /*column_major=*/true);
     const lapack_int n = static_cast<lapack_int>(in.rows());
     auto& wv = out_vector<typename rules::Rules<T>::Real>(w);
     debug_trace::set_last(v ? "cpu.eigh.heevd" : "cpu.eigvalsh.heevd");
@@ -336,12 +331,11 @@ lapack_int geev_call(char jobvr, lapack_int n, T* a, T* w, T* wi, T* vr, lapack_
 template <typename T>
 void eig_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     using C = std::complex<typename rules::Rules<T>::Real>;
-    std::vector<T> a;
-    copy_input<T>(in, a, /*column_major=*/true);
+    core::PoolScratch<T> a = copy_input<T>(in, /*column_major=*/true);
     const lapack_int n = static_cast<lapack_int>(in.rows());
     auto& wv = out_vector<C>(w);
     if (n == 0) return;  // empty results, as NumPy (geev rejected ldvr = 0: RuntimeError)
-    std::vector<T> vr(v ? static_cast<size_t>(n) * n : 1);
+    core::PoolScratch<T> vr(v ? static_cast<size_t>(n) * n : 1);
     const char jobvr = v ? 'V' : 'N';
     const lapack_int ldvr = v ? n : 1;
     lapack_int info = 0;
@@ -350,7 +344,7 @@ void eig_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     const cpu::Work kind = v ? cpu::Work::EigVectors : cpu::Work::EigValues;
     if constexpr (rules::Rules<T>::is_complex) {
         info = cpu::blocking(kind, blas::units<T>(blas::cost::geev(jobvr != 'N', n)), [&] { return geev_call<T>(jobvr, n, a.data(), wv.data(PYCAUSET_RAW), nullptr, vr.data(), ldvr); });
-        std::vector<T>().swap(a);
+        a = {};
         if (v) write_rows<C>(*v, [&](uint64_t i0, uint64_t i1, C* dst) { transpose_rows<false, T>(vr.data(), n, n, i0, i1, dst); });
     } else {
         std::vector<T> wr(n), wi(n);
@@ -360,7 +354,7 @@ void eig_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
         // v_j = vr[:, j] + i vr[:, j+1]; v_{j+1} = conj(v_j).
         if (v) {
             transpose_into<false, T>(vr.data(), static_cast<size_t>(n), static_cast<size_t>(n), a.data(), static_cast<size_t>(n));
-            std::vector<T>().swap(vr);
+            vr = {};
             write_rows<C>(*v, [&](uint64_t i0, uint64_t i1, C* dst) {
                 for (uint64_t r = i0; r < i1; ++r) {
                     const T* src = a.data() + r * n;
@@ -394,9 +388,9 @@ void qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
     const lapack_int k = std::min(m, n);
     const lapack_int qc = static_cast<lapack_int>(qm.cols()), rr = static_cast<lapack_int>(rm.rows());
     if (qm.rows() != in.rows() || (qc != k && qc != m) || rr != qc || rm.cols() != in.cols()) contract("qr");
-    // The column-major m x max(n, qc) buffer: A's columns, then zeros for ?orgqr's extra columns.
+    // The column-major m x max(n, qc) buffer: A's columns, then ?orgqr's extra columns (zeros, set before it).
     const lapack_int w = std::max(n, qc);
-    std::vector<T> c(static_cast<size_t>(std::max<lapack_int>(m, 1)) * std::max<lapack_int>(w, 1), T(0));
+    const core::PoolScratch<T> c(static_cast<size_t>(std::max<lapack_int>(m, 1)) * std::max<lapack_int>(w, 1));
     copy_columns<T>(in, c.data(), static_cast<size_t>(m));
     std::vector<T> tau(std::max<lapack_int>(k, 1));
     lapack_int info = 0;
@@ -506,8 +500,7 @@ bool svd_dense(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& V
         if (VT.rows() == n) write_rows<T>(VT, [&](uint64_t i0, uint64_t i1, T* dst) { identity(i0, i1, n, dst); });
         return true;
     }
-    std::vector<T> a;
-    copy_input<T>(in, a, /*column_major=*/true);  // gesdd destroys its input
+    core::PoolScratch<T> a = copy_input<T>(in, /*column_major=*/true);  // gesdd destroys its input
     // A non-finite element: refused with NumPy's error. gesdd
     // is undefined for it (?lascl reports an illegal value): with a NaN NumPy raises everywhere,
     // with an infinity the result depends on the LAPACK build (NumPy 2.5 raises on Windows and
@@ -519,7 +512,7 @@ bool svd_dense(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& V
                    : (U.cols() == m && m != std::min(m, n)) || (VT.rows() == n && n != std::min(m, n)) ? 'A' : 'S';
     const uint64_t uc = U.cols(), vr = VT.rows();
     // gesdd writes U and Vh column-major (m x uc, vr x n), transposed into the row-major outputs.
-    std::vector<T> uf(std::max<uint64_t>(m * uc, 1)), vf(std::max<uint64_t>(vr * n, 1));
+    const core::PoolScratch<T> uf(m * uc), vf(vr * n);
     const double work = blas::units<T>(blas::cost::gesdd(job != 'N', static_cast<int64_t>(m), static_cast<int64_t>(n)));
     const lapack_int info = cpu::blocking(job == 'N' ? cpu::Work::SvdValues : cpu::Work::SvdVectors, work, [&]() -> lapack_int {
         return blas::gesdd(LAPACK_COL_MAJOR, job, (lapack_int)m, (lapack_int)n, a.data(), (lapack_int)m, s->data(PYCAUSET_RAW),
@@ -528,7 +521,7 @@ bool svd_dense(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& V
     if (info > 0) throw pycauset::linalg_error("SVD did not converge");
     if (info < 0) throw std::runtime_error("SVD: illegal argument to gesdd");
     if (job != 'N') {
-        std::vector<T>().swap(a);
+        a = {};
         // A column-major rows x cols factor is the row-major cols x rows one.
         write_rows<T>(U, [&](uint64_t i0, uint64_t i1, T* dst) { transpose_rows<false, T>(uf.data(), uc, m, i0, i1, dst); });
         write_rows<T>(VT, [&](uint64_t i0, uint64_t i1, T* dst) { transpose_rows<false, T>(vf.data(), n, vr, i0, i1, dst); });
@@ -686,7 +679,7 @@ bool lstsq_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
         return true;
     }
     const uint64_t ldb = std::max(m, n);
-    std::vector<T> ac(m * n), bc(ldb * k, T(0));
+    const core::PoolScratch<T> ac(m * n), bc(ldb * k, /*zeroed=*/true);
     copy_columns<T>(a, ac.data(), m);
     copy_columns<T>(b, bc.data(), ldb);
     // A non-finite A: ?lascl rejects it through xerbla (stderr) and NumPy raises; refused first

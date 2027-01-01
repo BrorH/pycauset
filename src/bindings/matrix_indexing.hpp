@@ -12,14 +12,23 @@
 #include "bindings_common.hpp"
 #include "element_conversion.hpp"
 #include "numpy_import.hpp"
+#include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/Doors.hpp"
 #include "pycauset/core/MatrixTraits.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 
 namespace pycauset_bindings::indexing {
 
 using namespace pycauset;
 using namespace pycauset_bindings::numpy_import;
+
+// An index array's positions, the plan that counts them kept beside them: the key holds both until its call is done
+// (the second list of a pair is granted on top of the first).
+struct IndexList {
+    core::Plan plan;
+    core::PoolScratch<uint64_t> at;
+};
 
 struct SliceInfo {
     bool is_scalar;
@@ -28,7 +37,7 @@ struct SliceInfo {
     py::ssize_t start;
     py::ssize_t step;
     uint64_t length;
-    std::vector<uint64_t> indices;
+    std::unique_ptr<IndexList> indices;  // (`length` of them; a slice pays one pointer)
 };
 
 struct ParsedIndex {

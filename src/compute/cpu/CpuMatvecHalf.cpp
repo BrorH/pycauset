@@ -212,8 +212,9 @@ bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::v
             const uint64_t pr = std::max<uint64_t>(1, panel_bytes / std::max<uint64_t>(rows * sizeof(float16_t), 1));
             // (Each block's sums in a vector of its own: blocks of one array side by side shared
             // cache lines, v @ H at n = 4,000 2.6x the time.)
-            std::vector<std::vector<float>> part(nb);
-            for (uint64_t b = 0; b < nb; ++b) part[b].assign(std::min(rows, (b + 1) * w) - b * w, 0.0f);
+            const core::Plan sums = scratch_plan<float>(rows);
+            std::vector<core::PoolScratch<float>> part(nb);
+            for (uint64_t b = 0; b < nb; ++b) part[b] = core::PoolScratch<float>(std::min(rows, (b + 1) * w) - b * w, /*zeroed=*/true);
             const auto stored = rounded ? rounded->transposed_clone() : nullptr;  // (its rows: the stored rows' values)
             auto block = [&](const uint16_t* panel, uint64_t p0, uint64_t p1, uint64_t b) {
                 const uint64_t j0 = b * w, j1 = std::min(rows, j0 + w);

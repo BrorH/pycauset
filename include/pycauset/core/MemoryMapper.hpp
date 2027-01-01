@@ -13,6 +13,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <span>
 #include <vector>
 
 #include "pycauset/core/LazyRecipe.hpp"
@@ -103,7 +104,7 @@ public:
     // Windows charges the whole view to the commit limit when it becomes writable (FILE_MAP_COPY),
     // counted in the process's private memory from then on: its first write needs room for the
     // whole view, as before. False: copy the storage first. True for a shared mapping or RAM storage.
-    bool admit_private_write(const std::vector<WriteRun>& runs);
+    bool admit_private_write(std::span<const WriteRun> runs);
     bool is_heap() const { ensure(); return heap_; }
 
     // Explicit reads (core/ReadRoute.hpp). A file of at least core::explicit_read_min_bytes()

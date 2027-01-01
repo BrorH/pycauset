@@ -578,7 +578,7 @@ uint64_t clear_pages(std::vector<uint64_t>& bits, uint64_t p0, uint64_t p1, bool
 
 // Each run's pages, counted from the view's base (`lead`: the data's offset in it), to f(p0, p1).
 template <typename F>
-void each_page_range(const std::vector<WriteRun>& runs, uint64_t lead, uint64_t limit, uint64_t page, F&& f) {
+void each_page_range(std::span<const WriteRun> runs, uint64_t lead, uint64_t limit, uint64_t page, F&& f) {
     for (const WriteRun& r : runs) {
         if (r.bytes == 0) continue;
         for (uint64_t k = 0; k < r.count; ++k) {
@@ -591,7 +591,7 @@ void each_page_range(const std::vector<WriteRun>& runs, uint64_t lead, uint64_t 
 }
 }  // namespace
 
-bool MemoryMapper::admit_private_write(const std::vector<WriteRun>& runs) {
+bool MemoryMapper::admit_private_write(std::span<const WriteRun> runs) {
     ensure();
     if (!private_ || heap_ || !base_ptr_) return true;
     const uint64_t lead = static_cast<uint64_t>(static_cast<char*>(mapped_ptr_) - static_cast<char*>(base_ptr_));

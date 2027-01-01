@@ -10,6 +10,7 @@
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/order/Families.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/RawRows.hpp"
 #include "Sweeps.hpp"
 #include "../../compute/cpu/CpuKernelsCommon.hpp"
@@ -47,9 +48,10 @@ void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64
     if (!transposed) {
         // Rows of a triangle start at column first(i): x shifted by each of the 64 offsets
         // (n words in all), so every row reads aligned words.
-        std::vector<uint64_t> shifted;
+        const core::Plan held = scratch_plan<uint64_t>(b.triangle() ? 64 * xwords : 0);
+        core::PoolScratch<uint64_t> shifted;
         if (b.triangle()) {
-            shifted.resize(64 * xwords);
+            shifted = core::PoolScratch<uint64_t>(64 * xwords);
             for (uint64_t k = 0; k < 64; ++k)
                 for (uint64_t w = 0; w < xwords; ++w) shifted[k * xwords + w] = bits64_at(x, xwords, w * 64 + k);
         }
@@ -80,8 +82,9 @@ void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64
     // Each block's counters: plane k of word c at p[(c - c0) * planes + k], and the carry-save
     // adders' ones, twos, fours per word (kept from band to band).
     struct Counters {
-        std::vector<uint64_t> p, ones, twos, fours;
+        core::PoolScratch<uint64_t> p, ones, twos, fours;
     };
+    const core::Plan held = scratch_plan<uint64_t>((planes + 3) * ywords);
     std::vector<Counters> state(blocks);
     // Rows are taken eight at a time through a carry-save adder tree (Harley-Seal: ones, twos,
     // fours per word; only the eights ripple into the counters), since a ripple per row runs as
@@ -90,7 +93,10 @@ void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64
         const uint64_t c0 = blk * block, c1 = std::min(ywords, c0 + block), width = c1 - c0;
         if (width == 0) return;
         Counters& st = state[blk];
-        if (st.p.empty()) st.p.assign(planes * width, 0), st.ones.assign(width, 0), st.twos.assign(width, 0), st.fours.assign(width, 0);
+        if (st.p.empty()) {
+            st.p = core::PoolScratch<uint64_t>(planes * width, /*zeroed=*/true);
+            for (auto* adder : {&st.ones, &st.twos, &st.fours}) *adder = core::PoolScratch<uint64_t>(width, /*zeroed=*/true);
+        }
         uint64_t* const p = st.p.data();
         uint64_t *const ones = st.ones.data(), *const twos = st.twos.data(), *const fours = st.fours.data();
         auto ripple = [&](uint64_t c, uint64_t w, uint64_t k) {  // add w at level k

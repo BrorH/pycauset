@@ -66,25 +66,12 @@
     "src/order/families/Sweeps.cpp": 1
   },
   "heap_blocks": {
-    "include/pycauset/math/RawRows.hpp": 1,
     "src/bindings/bind_order.cpp": 1,
     "src/causet/Sprinkler.cpp": 1,
-    "src/compute/cpu/CpuBlockKrylov.cpp": 3,
-    "src/compute/cpu/CpuIterative.cpp": 2,
-    "src/compute/cpu/CpuLinalg.cpp": 6,
-    "src/compute/cpu/CpuMatrixFunctions.cpp": 17,
-    "src/compute/cpu/CpuMatvecHalf.cpp": 1,
-    "src/compute/cpu/CpuMatvecPacked.cpp": 3,
-    "src/compute/cpu/CpuProductPanels.cpp": 3,
-    "src/math/LinearAlgebra.cpp": 3,
-    "src/math/LinearAlgebraShared.hpp": 1,
-    "src/math/MatVec.cpp": 3,
+    "src/compute/cpu/CpuBlockKrylov.cpp": 1,
     "src/matrix/BlockMatrix.cpp": 1,
     "src/order/Edges.cpp": 1,
-    "src/order/families/Counts.cpp": 2,
-    "src/order/families/Intervals.cpp": 2,
-    "src/order/families/Products.cpp": 5,
-    "src/order/families/Sweeps.cpp": 1
+    "src/order/families/Intervals.cpp": 1
   },
   "kept_state": {
     "include/pycauset/order/Edges.hpp": 4,

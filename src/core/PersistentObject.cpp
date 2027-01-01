@@ -58,15 +58,16 @@ void PersistentObject::close() {
 
 void PersistentObject::ensure_unique() {
     if (!mapper_) return;
-    ensure_unique({WriteRun{0, mapper_->get_data_size(), 0, 1}});
+    const WriteRun all{0, mapper_->get_data_size(), 0, 1};
+    gate({&all, 1}, false);
 }
 
-void PersistentObject::ensure_unique(const std::vector<WriteRun>& runs) {
+void PersistentObject::ensure_unique(std::span<const WriteRun> runs) {
     if (!mapper_) return;
     gate(runs, false);
 }
 
-void PersistentObject::gate(const std::vector<WriteRun>& runs, bool whole) {
+void PersistentObject::gate(std::span<const WriteRun> runs, bool whole) {
     if (policy_ == WritePolicy::ReadOnly)
         throw std::invalid_argument(
             "assignment destination is read-only: the causal matrix of a set made from a sprinkle or a "
@@ -93,7 +94,8 @@ void PersistentObject::gate(const std::vector<WriteRun>& runs, bool whole) {
 
 void PersistentObject::ensure_unique_whole() {
     if (!mapper_) return;
-    gate({WriteRun{0, mapper_->get_data_size(), 0, 1}}, true);
+    const WriteRun all{0, mapper_->get_data_size(), 0, 1};
+    gate({&all, 1}, true);
 }
 
 // Placement of a new storage: the plan's (MemoryPlan.hpp: RAM when the call's claim covers it or
