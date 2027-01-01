@@ -1522,6 +1522,11 @@ auto lines_of(const MatrixBase& m, bool by_rows, Value value, Init init = Init{A
         });
     };
 }
+// n line results known already, value(q) being line q's, as vector_from takes them.
+template <typename Value>
+auto known_lines(uint64_t n, Value value) {
+    return [n, value](const auto& put) { put(0, n, value); };
+}
 
 }  // namespace
 
