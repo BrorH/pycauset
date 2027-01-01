@@ -434,17 +434,17 @@ inline void join_lane(Lane& z, const Lane& y) {
 // Rows [0, h) of x (len values each, `stride` apart; the first is row `row`) into the lanes z. The loop over the rows
 // is in here, so a tile costs one call however narrow its rows, and out of the walk, where GCC spilled a register
 // (1.5 instructions a value): St::lanes is forced inline into it. One column has a loop of its own, without the
-// vector loop's checks a row (a sum down it 4 times faster).
+// vector loop's checks a row (a sum down it 4 times faster). (No lambda around the calls: captured, the pointers lose
+// their __restrict under MSVC, and the extremes' loop its vectors: max down a 1,024 square 48% slower.)
 template <typename St, typename Lane, typename C>
 PYCAUSET_NOINLINE void lane_rows(Lane* __restrict z, const C* __restrict x, uint64_t stride, uint64_t h, uint64_t len, uint64_t row) {
-    const auto take = [&](uint64_t r, uint64_t count) {
-        if constexpr (positions_v<St>) St::lanes(z, x + r * stride, count, row + r);  // (a row's position)
-        else St::lanes(z, x + r * stride, count);
-    };
-    if (len == 1)
-        for (uint64_t r = 0; r < h; ++r) take(r, 1);
-    else
-        for (uint64_t r = 0; r < h; ++r) take(r, len);
+    if constexpr (positions_v<St>) {  // (a row's position)
+        for (uint64_t r = 0; r < h; ++r) St::lanes(z, x + r * stride, len, row + r);
+    } else if (len == 1) {
+        for (uint64_t r = 0; r < h; ++r) St::lanes(z, x + r * stride, 1);
+    } else {
+        for (uint64_t r = 0; r < h; ++r) St::lanes(z, x + r * stride, len);
+    }
 }
 // Rows a lane takes before it is absorbed (32-bit values in 64-bit lanes stay exact).
 inline constexpr uint64_t kLaneRows = uint64_t{1} << 16;
