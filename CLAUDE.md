@@ -153,7 +153,7 @@ The element type of a visited class is `element_t<decltype(typed)>` (MatrixTrait
 CI's Windows runner compiles with VS 18 (MSVC 14.5x), newer than the VS 2022 build above: after a
 change to a kernel header, compile with it too where it is installed (its `vcvars64.bat`, then the
 same two cmake commands into `build/win_msvc18`; nothing is copied from there).
-The batch run compiles the engine with VS 2022 (batch-bench.yml, the job `vs2022`); a PR's checks do not.
+The batch run and a PR labelled `full-ci` compile the engine with VS 2022 (ci.yml, the job `vs2022`); a PR's other runs do not.
 MSVC has no `flatten` / `always_inline`: a per-element helper a loop relies on being inlined must
 say so (`PYCAUSET_SCALAR_INLINE`, `PYCAUSET_VIEW_INLINE`) or the loop must call the span form
 (`view_values`); float `min` / `max` reductions and `omp simd` float reductions stay scalar there.
