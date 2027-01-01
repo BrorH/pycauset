@@ -146,7 +146,7 @@ uint64_t copy_held(uint64_t bytes) { return 2 * copy_piece(bytes); }
 // m's bytes [0, bytes) from `from`, up the file a piece at a time on the pool's threads (a new Windows file's first
 // write far up fills the file below it with zeros, which are written, read back and written again). `src`: the storage
 // `from` is the first byte of, none for memory of no storage: its pieces come from the stored-rows source, on its read route.
-static void copy_pieces(MemoryMapper& m, const char* from, size_t bytes, const MemoryMapper* src) {
+static void copy_into(MemoryMapper& m, const char* from, size_t bytes, const MemoryMapper* src) {
     if (bytes == 0) return;
     RangeWriter w(m, bytes == m.get_data_size());
     const bool file = src && !src->is_heap();
@@ -160,11 +160,12 @@ static void copy_pieces(MemoryMapper& m, const char* from, size_t bytes, const M
             ParallelCopy(to, q.data, q.r1 - q.r0);
             return w.put(to, q.r0, q.r1 - q.r0);
         }
-        // A part per stripe of the file (none across two: no buffer of its own).
-        const uint64_t k0 = (a + q.r0) / RangeWriter::kStripe;
-        ParallelForFew(static_cast<size_t>((a + q.r1 - 1) / RangeWriter::kStripe - k0 + 1), [&](size_t k) {
-            const uint64_t lo = std::max(a + q.r0, (k0 + k) * RangeWriter::kStripe) - a;
-            const uint64_t hi = std::min(a + q.r1, (k0 + k + 1) * RangeWriter::kStripe) - a;
+        // Parts of 1 MiB of the file, none across two stripes: no buffer of its own.
+        constexpr uint64_t kPart = uint64_t{1} << 20;
+        static_assert(RangeWriter::kStripe % kPart == 0);
+        const uint64_t k0 = (a + q.r0) / kPart;
+        ParallelFor(0, static_cast<size_t>((a + q.r1 - 1) / kPart - k0 + 1), [&](size_t k) {
+            const uint64_t lo = std::max(a + q.r0, (k0 + k) * kPart) - a, hi = std::min(a + q.r1, (k0 + k + 1) * kPart) - a;
             char* const p = w.get(lo, hi - lo);
             std::memcpy(p, q.data + (lo - q.r0), static_cast<size_t>(hi - lo));
             w.put(p, lo, hi - lo);
@@ -174,9 +175,9 @@ static void copy_pieces(MemoryMapper& m, const char* from, size_t bytes, const M
 }
 
 void copy_into(MemoryMapper& m, const MemoryMapper& src) {
-    copy_pieces(m, static_cast<const char*>(src.get_data(PYCAUSET_READ)), m.get_data_size(), &src);
+    copy_into(m, static_cast<const char*>(src.get_data(PYCAUSET_READ)), m.get_data_size(), &src);
 }
-void copy_into(MemoryMapper& m, const void* src, size_t bytes) { copy_pieces(m, static_cast<const char*>(src), bytes, nullptr); }
+void copy_into(MemoryMapper& m, const void* src, size_t bytes) { copy_into(m, static_cast<const char*>(src), bytes, nullptr); }
 
 struct RangeWriter::Stripe {
     char* p = nullptr;          // file bytes [s * kStripe, ...) of the stripe
