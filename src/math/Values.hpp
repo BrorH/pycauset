@@ -480,7 +480,7 @@ public:
         C v0, v1;               // the values of a clear and of a set bit
     };
     bool two_valued() const { return bit_words_ != nullptr; }
-    bool bit_run(uint64_t i, uint64_t j, BitRun& run) const {
+    PYCAUSET_SCALAR_INLINE bool bit_run(uint64_t i, uint64_t j, BitRun& run) const {  // (once a row of bits: a call was a fifth of a row's count)
         if (!bit_words_) return false;
         const access::Layout& L = held_.base ? held_ : bit_rows_;  // (a band walk's)
         if (!bit_tri_) {  // dense bits

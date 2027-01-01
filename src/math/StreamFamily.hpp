@@ -161,7 +161,7 @@ struct Piece {
 // Written in place, a field at a time, never returned: a copy reads two fresh fields in one load, which waits for every
 // earlier store, a row of the result among them (antisymmetric + dense, 2,000 square: 24 ms became 32).
 template <typename C>
-void piece_of(const Side<C>& s, uint64_t i, uint64_t j, uint64_t j1, Lazy<C>& buf, Piece<C>& p) {
+PYCAUSET_SCALAR_INLINE void piece_of(const Side<C>& s, uint64_t i, uint64_t j, uint64_t j1, Lazy<C>& buf, Piece<C>& p) {
     const auto constant = [&](uint64_t end, const C& v) { p.mode = Mode::Const, p.end = end, p.value = v; };
     if (s.col_bc) return constant(j1, s.row_bc ? s.k : *s.r.segment(i, 0, 1, buf.get()));
     uint64_t end = j1;

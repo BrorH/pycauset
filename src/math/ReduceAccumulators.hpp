@@ -425,15 +425,15 @@ std::unique_ptr<VectorBase> int_sums_vector(const LinesOut& to, uint64_t n, cons
     std::atomic<bool> fit64{true}, fitu{true};
     const auto bits = [&](const auto& put) {
         each([&](uint64_t q0, uint64_t q1, const auto& line) {
-            bool s = true, u = true;
+            uint64_t s = 0, u = 0;  // (no branch a line: what the high 64 bits hold past the low ones' sign, and at all)
             put(q0, q1, [&](uint64_t q) {
                 const int128 x = line(q);
-                s = s && x >= std::numeric_limits<int64_t>::min() && x <= std::numeric_limits<int64_t>::max();
-                u = u && x >= 0 && x <= static_cast<int128>(std::numeric_limits<uint64_t>::max());
-                return static_cast<uint64_t>(x);
+                const uint64_t low = static_cast<uint64_t>(x), high = static_cast<uint64_t>(x >> 64);
+                s |= high ^ (0 - (low >> 63)), u |= high;
+                return low;
             });
-            if (!s) fit64.store(false, std::memory_order_relaxed);
-            if (!u) fitu.store(false, std::memory_order_relaxed);
+            if (s) fit64.store(false, std::memory_order_relaxed);
+            if (u) fitu.store(false, std::memory_order_relaxed);
         });
     };
     auto out = is_signed ? vector_from<int64_t>(to, n, bits) : vector_from<uint64_t>(to, n, bits);
