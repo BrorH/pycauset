@@ -398,7 +398,7 @@ std::unique_ptr<VectorBase> vector_from(const LinesOut& to, uint64_t n, const Ea
             for (uint64_t q = q0; q < q1; ++q) x[q] = line(q);
         });
         auto out = to.plan.make_vector(to.id, MatrixTraits<T>::data_type);
-        cls::expect<typename DenseVectorOf<T>::type>(*out).fill([&](uint64_t q) { return x[q]; });
+        cls::expect<typename DenseVectorOf<T>::type>(*out).fill(x.get());
         return out;
     } else {
         auto out = to.plan.make_vector(to.id, MatrixTraits<T>::data_type);
