@@ -37,7 +37,7 @@ jobs:
     # can affect (tools/select_tests.py: for an engine change the whole engine suite on Linux with
     # the atlas and the platform tests on Windows; a narrow area's tests otherwise) and the RAM
     # test. The
-    # rest (the read gate, the lazy-disabled suites, the parity report, the C++ unit tests:
+    # rest (the read gate, the lazy-disabled suites, the parity report, the C++ unit tests, the VS 2022 compile:
     # ~70 of the ~155 runner minutes a push took) runs in the batch, or on a PR labelled
     # `full-ci`, on every push while it carries the label. No engine jobs for a
     # draft (they run when it is marked ready), or for a PR changing only documentation, Markdown or
@@ -854,7 +854,7 @@ jobs:
     # came last. GitHub also does not count a workflow_dispatch run's check run at all (pr-rules.yml), and
     # does count its status. No job may be NAMED `tests`: a skipped check run of that name would pass the rule.
     name: tests status
-    needs: [scope, windows-build, windows, linux-build, linux, io-verdict, doors, cpp-tests]
+    needs: [scope, windows-build, windows, linux-build, linux, io-verdict, doors, cpp-tests, vs2022]
     if: always() && needs.scope.result != 'skipped'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -871,9 +871,10 @@ jobs:
         && (needs.linux.result == 'success' || (needs.linux.result == 'skipped' && (needs.scope.outputs.engine == 'false' || needs.scope.outputs.warm == 'true')))
         && (needs.io-verdict.result == 'success' || (needs.io-verdict.result == 'skipped' && (needs.scope.outputs.engine == 'false' || needs.scope.outputs.warm == 'true' || needs.scope.outputs.atlas == 'false')))
         && (needs.doors.result == 'success' || (needs.doors.result == 'skipped' && (needs.scope.outputs.engine == 'false' || needs.scope.outputs.warm == 'true')))
-        && (needs.cpp-tests.result == 'success' || (needs.cpp-tests.result == 'skipped' && needs.scope.outputs.full == 'false')) }}
+        && (needs.cpp-tests.result == 'success' || (needs.cpp-tests.result == 'skipped' && needs.scope.outputs.full == 'false'))
+        && (needs.vs2022.result == 'success' || (needs.vs2022.result == 'skipped' && needs.scope.outputs.full == 'false')) }}
     steps:
-      - run: echo "scope ${{ needs.scope.result }}, engine ${{ needs.scope.outputs.engine }}, Windows build ${{ needs.windows-build.result }}, Windows ${{ needs.windows.result }}, Linux build ${{ needs.linux-build.result }}, Linux ${{ needs.linux.result }}, I/O verdict ${{ needs.io-verdict.result }}, doors ${{ needs.doors.result }}, C++ tests ${{ needs.cpp-tests.result }}"
+      - run: echo "scope ${{ needs.scope.result }}, engine ${{ needs.scope.outputs.engine }}, Windows build ${{ needs.windows-build.result }}, Windows ${{ needs.windows.result }}, Linux build ${{ needs.linux-build.result }}, Linux ${{ needs.linux.result }}, I/O verdict ${{ needs.io-verdict.result }}, doors ${{ needs.doors.result }}, C++ tests ${{ needs.cpp-tests.result }}, VS 2022 ${{ needs.vs2022.result }}"
       - name: The status
         if: (github.event.pull_request || inputs.pr) && needs.scope.outputs.judged != 'false'
         env:
@@ -925,6 +926,42 @@ jobs:
           cmake -S . -B build/doors -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
           -Dpybind11_DIR="$(python -c 'import pybind11; print(pybind11.get_cmake_dir())')"
       - run: python tools/check_doors.py --build build/doors
+
+  vs2022:
+    # The engine compiles with Visual Studio 2022, the compiler CLAUDE.md names for Windows; the tests run on the
+    # VS 18 build above. Batch tier and `full-ci` PRs, and it decides `tests`: r2 stopped compiling here on
+    # 30 December 2026 and on 1 January 2027, each time after a merge with every check green.
+    name: Compile with Visual Studio 2022
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
+    runs-on: windows-2022
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: vs2022
+          max-size: 1G
+          save: ${{ github.ref == 'refs/heads/r2' }}  # (the batch's; pull requests read it)
+          variant: sccache
+      - run: python -m pip install "pybind11==2.12.0" "scipy-openblas64==0.3.34.481.3" ninja numpy
+      - name: Configure (the planted bypasses too)
+        run: |
+          cmake -S . -B build/vs2022 -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_C_COMPILER_LAUNCHER=sccache \
+            -Dpybind11_DIR="$(python -c 'import pybind11; print(pybind11.get_cmake_dir())')" | tee configure.log
+          grep -q "compiler identification is MSVC 19\.4" configure.log || { echo "::error::not Visual Studio 2022's compiler"; exit 1; }
+      - name: Build (every file, past the first failure)
+        run: cmake --build build/vs2022 --target _pycauset -j 4 -- -k 0
+      - name: Import
+        run: cmake --install build/vs2022 --prefix python > /dev/null && PYTHONPATH=python python -c "import pycauset"
 
   cpp-tests:
     # C++ unit tests (gtest): ParallelUtils, MemoryGovernor, IOAccelerator, CoW, the RangeWriter,

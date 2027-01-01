@@ -604,7 +604,7 @@ struct ComplexSum {
         s += mirrored(v, m);
     }
     // Column sums: the parts of each column's values added in row order.
-    static constexpr bool kLightLanes = true;
+    static constexpr bool kLightLanes = true, kRowsInLoop = true;
     using Lane = std::complex<double>;
     PYCAUSET_SCALAR_INLINE static void lanes(std::complex<double>* z, const C* x, uint64_t len) {
         double* __restrict zp = reinterpret_cast<double*>(z);
@@ -1028,7 +1028,7 @@ struct Seen {
     bool covers(C v) const { return hit || !wanted(v); }
     void merge(const Seen& o) { hit = hit || o.hit; }
     // Each column's lane: bit 0 a non-zero seen, bit 1 a zero (a byte a column: it vectorizes).
-    static constexpr bool kLightLanes = true;
+    static constexpr bool kLightLanes = true, kRowsInLoop = R::is_complex;
     using Lane = uint8_t;
     PYCAUSET_SCALAR_INLINE static void lanes(uint8_t* __restrict z, const C* __restrict x, uint64_t len) {
         for (uint64_t q = 0; q < len; ++q) z[q] |= x[q] == C(0) ? 2 : 1;
@@ -1217,7 +1217,7 @@ struct Count {
     void merge(const Count& o) { c += o.c; }
     // Each column's lane: its count (absorbed every kLaneRows rows).
     using Lane = uint64_t;
-    static constexpr bool kLightLanes = true;
+    static constexpr bool kLightLanes = true, kRowsInLoop = R::is_complex;
     PYCAUSET_SCALAR_INLINE static void lanes(uint64_t* __restrict z, const C* __restrict x, uint64_t len) {
         for (uint64_t q = 0; q < len; ++q) z[q] += hit(x[q]) ? 1 : 0;
     }
