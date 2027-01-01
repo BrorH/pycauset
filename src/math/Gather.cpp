@@ -1632,9 +1632,10 @@ private:
     const char* trace_ = "index";
 };
 
-// Every mask piece's set bits, by pieces in parallel (`in_order`: on this thread): part(x, q0, q1, fill) for each piece x, its set bits the selection's
-// positions [q0, q1); fill(put) calls put(q, i, j) for each (the q-th set bit, (i, j)). A writer opens the
-// piece's slice of the result around it. (What a position becomes is a template argument of the bit loop only.)
+// Every mask piece's set bits, by pieces in parallel (`in_order`: on this thread): part(x, q0, q1, fill) for each piece
+// x, its set bits the selection's positions [q0, q1); fill(put) calls put(q, i, j) for each (the q-th set bit, (i, j)).
+// A writer opens the piece's slice of the result around it. (What a position becomes is a template argument of the bit
+// loop only.)
 template <class Part>
 void fill_pieces(MaskBits& src, const uint64_t* off, const Part& part, bool in_order = false) {
     for (uint64_t p0 = 0, n = src.pieces(), band = src.band(); p0 < n; p0 += band) {

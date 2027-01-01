@@ -210,6 +210,9 @@ std::optional<uint64_t> integer_key(const py::handle& obj, uint64_t dim) {
     return position();
 }
 
+// A boolean matrix or vector: a mask, where it is an index.
+bool holds_bools(const ::PersistentObject& key) { return key.get_data_type() == DataType::BIT; }
+
 SliceInfo slice_from_object(const py::handle& obj, uint64_t dim) {
     if (const auto i = integer_key(obj, dim)) return SliceInfo{true, false, *i, 0, 1, 1, {}};
     if (py::isinstance<py::array>(obj)) return array_slice(py::reinterpret_borrow<py::array>(obj), dim);
@@ -225,7 +228,7 @@ SliceInfo slice_from_object(const py::handle& obj, uint64_t dim) {
     // is (no NumPy copy of it).
     if (is_vector_object(obj)) {
         auto v = obj.cast<std::shared_ptr<VectorBase>>();
-        if (v->get_data_type() == DataType::BIT) {
+        if (holds_bools(*v)) {
             if (v->size() != dim) throw py::index_error("Boolean index length must match dimension length");
             std::shared_ptr<const MatrixBase> row(pycauset::as_row_matrix(*v).release());
             const auto pos = without_gil([](auto& row) { return pycauset::index_positions(row, pycauset::IndexForm::Pairs); }, *row);
@@ -857,7 +860,7 @@ inline std::optional<MaskKey> mask_key(const py::object& key, uint64_t rows, uin
     MaskKey m;
     if (is_matrix_object(key)) {
         auto km = key.cast<std::shared_ptr<MatrixBase>>();
-        if (km->get_data_type() != DataType::BIT) throw py::index_error("a matrix used as an index must be boolean (a mask)");
+        if (!holds_bools(*km)) throw py::index_error("a matrix used as an index must be boolean (a mask)");
         if (km->rows() != rows || km->cols() != cols) throw shape_error(km->rows(), km->cols());
         m.matrix = std::move(km);
         return m;
@@ -1240,7 +1243,7 @@ bool assign_row_masked(MatrixBase& row, const py::object& key, const py::object&
     MaskKey m;
     if (is_vector_object(key)) {
         const auto v = key.cast<std::shared_ptr<VectorBase>>();
-        if (v->get_data_type() != DataType::BIT || v->size() != row.cols()) return false;
+        if (!holds_bools(*v) || v->size() != row.cols()) return false;
         m.matrix = pycauset::as_row_matrix(*v);
     } else {
         if (!py::isinstance<py::array>(key)) return false;
