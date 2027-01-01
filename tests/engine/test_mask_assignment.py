@@ -178,10 +178,12 @@ def test_a_mask_writes_plan_and_report_are_the_pages_it_writes(which, dtype, tur
         a = pc.matrix(np.zeros(shape, dtype))
         if a.backing_file == ":memory:":
             pytest.skip("in memory")
-        target, key = (a.T, mask.T.copy()) if turned else (a, mask)
+        if turned:
+            a = a.T  # (alone: a shared storage is copied first)
+        key = mask.T.copy() if turned else mask
 
         def write():
-            target[key] = 1
+            a[key] = 1
 
         slot = nat._io_ledger_start()
         write()
@@ -189,6 +191,7 @@ def test_a_mask_writes_plan_and_report_are_the_pages_it_writes(which, dtype, tur
     reported = max(e["mapped_written"] for e in entries)
     print(pages, reported)
     assert pages * 0.99 <= reported
-    if not turned or which != "whole rows":  # (a turned target's: a page a value, at most the file)
+    if turned:  # (each row's values lie in pages of their own: a page a value, at most the file)
+        assert reported <= min(int(mask.sum()) * 4096, mask.size * (8 if dtype == "float64" else 1 / 8)) + 4096
+    else:
         assert reported <= 1.3 * pages + 4096 * 16
-    assert reported <= a.rows() * a.cols() * (8 if dtype == "float64" else 1 / 8) + 4096
