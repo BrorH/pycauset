@@ -93,19 +93,19 @@ void put_bits(uint64_t* dst, uint64_t n, const At& at, const Bit& bit) {
 // The set bits of a mask's first nbits bits, bit b standing for bit `at` + b of dst: the k-th is set to bit x0 + k * step of
 // src (step 0 or 1). A word of the mask at a time.
 inline void put_masked_bits(uint64_t* dst, uint64_t at, const uint64_t* mask, uint64_t nbits, const uint64_t* src, uint64_t x0, uint64_t step) {
-    const uint64_t sh = at % 64, one = ~((step ? 0 : src[word_of(x0)] >> (x0 % 64) & 1) - 1);
+    src += word_of(x0);
+    uint64_t next = *src >> (x0 % 64), left = 64 - x0 % 64;  // the values to come of src's word, and how many
+    const uint64_t sh = at % 64, one = ~((next & 1) - 1);
     uint64_t* const d = dst + word_of(at);
     for (uint64_t q = 0; q * 64 < nbits; ++q) {
         const uint64_t m = mask[q] & low_bits(nbits - q * 64);
         if (m == 0) continue;
-        uint64_t v = one & m;
-        if (step) {  // the next values, spread over the mask's set bits
-            const uint64_t n = static_cast<uint64_t>(std::popcount(m));
-            uint64_t next = 0;
-            copy_bits(&next, 0, src, x0, n);
-            x0 += n;
-            for (uint64_t left = m; left; left &= left - 1, next >>= 1) v |= (left & (~left + 1)) & (~(next & 1) + 1);
-        }
+        uint64_t v = step ? 0 : one & m;
+        if (step)
+            for (uint64_t to = m; to; to &= to - 1, next >>= 1, --left) {  // spread over the mask's set bits
+                if (left == 0) next = *++src, left = 64;
+                v |= (to & (~to + 1)) & (~(next & 1) + 1);
+            }
         d[q] = (d[q] & ~(m << sh)) | (v << sh);
         if (sh && (m >> (64 - sh))) d[q + 1] = (d[q + 1] & ~(m >> (64 - sh))) | (v >> (64 - sh));
     }
