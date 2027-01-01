@@ -474,12 +474,10 @@ struct IntSum {
     static std::unique_ptr<VectorBase> lines(const LinesOut& to, uint64_t n, const Each& each, DataType dt) {
         return int_sums_vector(to, n, each, dt == DataType::BIT || !is_unsigned_int_dtype(dt));
     }
-    // (The lanes() are functions of their own: inlined into the walk, GCC spilled a register in some units, 1.5
-    // instructions a value. ComplexSum's is not: alone, or written over the parts, complex128 took two more.)
     // Column sums: 32-bit values in int64 lanes (exact for the family's 2^16 rows a lane), else int128.
     static constexpr bool kLightLanes = true;
     using Lane = std::conditional_t<sizeof(C) <= 4, int64_t, int128>;
-    PYCAUSET_NOINLINE static void lanes(Lane* __restrict z, const C* __restrict x, uint64_t len) {
+    PYCAUSET_SCALAR_INLINE static void lanes(Lane* __restrict z, const C* __restrict x, uint64_t len) {
         for (uint64_t q = 0; q < len; ++q) z[q] += static_cast<Lane>(x[q]);
     }
     void absorb(const Lane& z) { s = checked_add(s, static_cast<int128>(z)); }
@@ -518,7 +516,7 @@ struct RealSum {
     // Column sums: each column's values added in row order (NumPy's order along axis 0).
     static constexpr bool kLightLanes = true;
     using Lane = double;
-    PYCAUSET_NOINLINE static void lanes(double* __restrict z, const C* __restrict x, uint64_t len) {
+    PYCAUSET_SCALAR_INLINE static void lanes(double* __restrict z, const C* __restrict x, uint64_t len) {
         for (uint64_t q = 0; q < len; ++q) {
             const double v = static_cast<double>(x[q]);
             z[q] += kNan && v != v ? 0.0 : v;
@@ -608,19 +606,16 @@ struct ComplexSum {
     // Column sums: the parts of each column's values added in row order.
     static constexpr bool kLightLanes = true;
     using Lane = std::complex<double>;
-    // (Parts that widen are added in a function of their own: inside the walk GCC converts them
-    // through the stack.)
-    PYCAUSET_NOINLINE static void widened_lanes(double* __restrict z, const typename R::Real* __restrict x,
-                                                uint64_t parts) {
-        for (uint64_t q = 0; q < parts; ++q) z[q] += static_cast<double>(x[q]);
-    }
-    static void lanes(std::complex<double>* z, const C* x, uint64_t len) {
+    PYCAUSET_SCALAR_INLINE static void lanes(std::complex<double>* z, const C* x, uint64_t len) {
         double* __restrict zp = reinterpret_cast<double*>(z);
         const auto* __restrict xp = reinterpret_cast<const typename R::Real*>(x);
         if constexpr (!kNan) {
-            if constexpr (sizeof(typename R::Real) < sizeof(double)) return widened_lanes(zp, xp, 2 * len);
-            std::complex<double>* __restrict zc = z;
-            for (uint64_t q = 0; q < len; ++q) zc[q] += std::complex<double>(x[q]);
+            if constexpr (sizeof(typename R::Real) < sizeof(double)) {  // (parts that widen: as reals they vectorize)
+                for (uint64_t q = 0; q < 2 * len; ++q) zp[q] += static_cast<double>(xp[q]);
+            } else {
+                std::complex<double>* __restrict zc = z;
+                for (uint64_t q = 0; q < len; ++q) zc[q] += std::complex<double>(x[q]);
+            }
             return;
         }
         for (uint64_t q = 0; q < 2 * len; q += 2) {
@@ -723,7 +718,7 @@ struct SquareSum {
     // Column sums of |x|^2, a row at a time (down the columns: the stored order, NumPy's along axis 0).
     static constexpr bool kLightLanes = true;
     using Lane = double;
-    PYCAUSET_NOINLINE static void lanes(double* __restrict z, const C* __restrict x, uint64_t len) {
+    PYCAUSET_SCALAR_INLINE static void lanes(double* __restrict z, const C* __restrict x, uint64_t len) {
         for (uint64_t q = 0; q < len; ++q) z[q] += R::abs2(x[q]);
     }
     void absorb(double z) { s += z; }
@@ -758,7 +753,7 @@ struct AbsPower {
         l.seen = true;
     }
     template <typename L = Lane>
-    PYCAUSET_NOINLINE static void lanes(L* __restrict z, const C* __restrict x, uint64_t len) {
+    PYCAUSET_SCALAR_INLINE static void lanes(L* __restrict z, const C* __restrict x, uint64_t len) {
         if constexpr (kOrd == 1) {
             for (uint64_t q = 0; q < len; ++q) z[q] += R::abs(x[q]);
         } else {
@@ -892,7 +887,7 @@ struct RealExt {
     };
     using Lane = std::conditional_t<(R::is_int || R::is_real) && !R::is_half, ExtLane, void>;
     template <typename L = Lane>
-    PYCAUSET_NOINLINE static void lanes(L* __restrict z, const C* __restrict x, uint64_t len) {
+    PYCAUSET_SCALAR_INLINE static void lanes(L* __restrict z, const C* __restrict x, uint64_t len) {
         if constexpr (!kNan && R::is_real) {
             // (As minmax_body: a sum of v - v is nan iff a nan or an infinity is there; only then
             // the per-element nan test, which does not vectorize.)
@@ -1034,7 +1029,7 @@ struct Seen {
     // Each column's lane: bit 0 a non-zero seen, bit 1 a zero (a byte a column: it vectorizes).
     static constexpr bool kLightLanes = true;
     using Lane = uint8_t;
-    PYCAUSET_NOINLINE static void lanes(uint8_t* __restrict z, const C* __restrict x, uint64_t len) {
+    PYCAUSET_SCALAR_INLINE static void lanes(uint8_t* __restrict z, const C* __restrict x, uint64_t len) {
         for (uint64_t q = 0; q < len; ++q) z[q] |= x[q] == C(0) ? 2 : 1;
     }
     void absorb(uint8_t z) { hit = hit || (z & (zero ? 2 : 1)) != 0; }
@@ -1222,7 +1217,7 @@ struct Count {
     // Each column's lane: its count (absorbed every kLaneRows rows).
     using Lane = uint64_t;
     static constexpr bool kLightLanes = true;
-    PYCAUSET_NOINLINE static void lanes(uint64_t* __restrict z, const C* __restrict x, uint64_t len) {
+    PYCAUSET_SCALAR_INLINE static void lanes(uint64_t* __restrict z, const C* __restrict x, uint64_t len) {
         for (uint64_t q = 0; q < len; ++q) z[q] += hit(x[q]) ? 1 : 0;
     }
     void absorb(uint64_t z) { c += z; }
@@ -1261,7 +1256,7 @@ struct Both {
     using Lane = std::conditional_t<reduce::lanes_v<A> && reduce::lanes_v<B>, Pair, void>;
     static constexpr bool kLightLanes = reduce::exact_v<A> ? stream::light_lanes_v<B> : stream::light_lanes_v<A>;
     template <typename C>
-    static void lanes(Pair* __restrict z, const C* __restrict x, uint64_t len) {
+    PYCAUSET_SCALAR_INLINE static void lanes(Pair* __restrict z, const C* __restrict x, uint64_t len) {
         for (uint64_t q = 0; q < len; ++q) A::lanes(&z[q].a, x + q, 1), B::lanes(&z[q].b, x + q, 1);
     }
     static void join(Pair& z, const Pair& y) { reduce::join_lane<A>(z.a, y.a), reduce::join_lane<B>(z.b, y.b); }
@@ -1429,7 +1424,7 @@ struct ArgOf {
     };
     using Lane = std::conditional_t<(R::is_int || R::is_real) && !R::is_half, ArgLane, void>;
     template <typename L = Lane>
-    PYCAUSET_NOINLINE static void lanes(L* __restrict z, const C* __restrict x, uint64_t len, uint64_t row) {
+    PYCAUSET_SCALAR_INLINE static void lanes(L* __restrict z, const C* __restrict x, uint64_t len, uint64_t row) {
         for (uint64_t q = 0; q < len; ++q) {
             const C v = x[q], b = z[q].best;
             const bool take = b == b && (z[q].pos == kNone || (kMax ? b < v : v < b) || v != v);
