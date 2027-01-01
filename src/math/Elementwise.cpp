@@ -429,7 +429,7 @@ namespace {
 using EwOp = ElementwiseRecipe::Op;
 
 std::unique_ptr<MatrixBase> lazy_zip(Ew op, const MatrixBase& a, const MatrixBase& b) {
-    if (!lazy_enabled().load() || core::Destination::open() || op == Ew::Div) return nullptr;
+    if (!may_defer() || op == Ew::Div) return nullptr;
     const uint64_t m = a.rows(), n = a.cols();
     if (b.rows() != m || b.cols() != n || std::min(m, n) < 16 || m * n < (uint64_t{1} << 16)) return nullptr;
     const Structure st = a.get_structure();

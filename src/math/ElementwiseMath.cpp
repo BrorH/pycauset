@@ -15,7 +15,6 @@
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/DebugTrace.hpp"
-#include "pycauset/core/Destination.hpp"
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
@@ -426,7 +425,7 @@ namespace {
 std::unique_ptr<MatrixBase> lazy_abs(const MatrixBase& a) {
     const DataType d = a.get_data_type();
     const Structure st = a.get_structure();
-    if (!lazy_enabled().load() || core::Destination::open() || (d != DataType::FLOAT32 && d != DataType::FLOAT64) ||
+    if (!may_defer() || (d != DataType::FLOAT32 && d != DataType::FLOAT64) ||
         a.is_subview() || cls::closure(a) || cls::bit_view(a) || std::min(a.rows(), a.cols()) < 16 ||
         a.rows() * a.cols() < (uint64_t{1} << 16) || (st != Structure::DENSE && !is_packed_triangle(st)))
         return nullptr;

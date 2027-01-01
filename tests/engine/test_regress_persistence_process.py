@@ -1404,7 +1404,7 @@ def test_a_write_to_a_loaded_file_costs_what_it_writes(tmp_path):
         M[0, 0] = -1.0  # a page
         M[5] = -2.0  # a row: 16 KiB
         M[:, 7] = -3.0  # a column: a page of each row, 8 MiB charged (more than the room)
-    assert "cow_copy" in M.backing_file, M.backing_file  # (the column)
+    assert M.backing_file not in (":memory:", str(path)), M.backing_file  # a file of its own (the column)
     N = pc.load(path)
     with pinned_room(4 << 20):
         N[0, 0] = -1.0
@@ -1413,7 +1413,7 @@ def test_a_write_to_a_loaded_file_costs_what_it_writes(tmp_path):
         N[0, 1] = -5.0  # (its page written already)
     # Copy-on-write, no file; Windows charges the view's whole commit at the first write (and
     # counts it as private memory), so there the first write past the room still copies.
-    assert ("cow_copy" in N.backing_file) == (sys.platform == "win32"), N.backing_file
+    assert (N.backing_file != str(path)) == (sys.platform == "win32"), N.backing_file
     want = ref.copy()
     want[0, 0], want[5], want[9, 100:200], want[0, 1] = -1.0, -2.0, -4.0, -5.0
     np.testing.assert_array_equal(np.asarray(N), want)
@@ -1427,7 +1427,7 @@ def test_a_write_to_a_loaded_file_costs_what_it_writes(tmp_path):
         O[0, 0] = -1.0
     finally:
         pc.set_memory_limit(None)
-    assert "cow_copy" in O.backing_file and O[0, 0] == -1.0 and O[0, 1] == 1.0
+    assert O.backing_file not in (":memory:", str(path)) and O[0, 0] == -1.0 and O[0, 1] == 1.0
 
 
 def test_a_sprinkle_past_what_a_process_can_address_raises_the_documented_memory_error():

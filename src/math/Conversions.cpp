@@ -122,7 +122,7 @@ static std::unique_ptr<MatrixBase> identity_as(const MatrixBase& a, DataType dt)
 static std::unique_ptr<MatrixBase> lazy_cast(const MatrixBase& a, DataType dt) {
     const DataType d = a.get_data_type();
     const Structure st = a.get_structure();
-    if (!lazy_enabled().load() || core::Destination::open() || d == dt || !lazy_float(dt) || d == DataType::BIT || (is_complex_dtype(d) && !is_complex_dtype(dt)) || !is_plain(a) ||
+    if (!may_defer() || d == dt || !lazy_float(dt) || d == DataType::BIT || (is_complex_dtype(d) && !is_complex_dtype(dt)) || !is_plain(a) ||
         cls::closure(a) || cls::bit_view(a) || std::min(a.rows(), a.cols()) < 16 || a.rows() * a.cols() < (uint64_t{1} << 16) ||
         (st != Structure::DENSE && !is_packed_triangle(st)))
         return nullptr;

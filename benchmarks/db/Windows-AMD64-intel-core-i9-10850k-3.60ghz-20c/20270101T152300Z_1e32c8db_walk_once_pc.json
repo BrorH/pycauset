@@ -1,0 +1,1009 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "1e32c8db3109b0c342a4d3e8e04a96dd31142700",
+  "time": "2027-01-01T13:17:45Z",
+  "author_time": "2027-01-01T13:17:45Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-ap11rt",
+  "subject": "Benchmark database: batch run at a5b4ca0d [skip ci]"
+ },
+ "benchmarks": [
+  {
+   "group": "walk_once_pc",
+   "name": "A.T.copy float64:4000 allt[op=A.T.copy float64:4000 allt]",
+   "fullname": "walk_once_pc::walk_once_pc::A.T.copy float64:4000 allt[op=A.T.copy float64:4000 allt]",
+   "params": {
+    "op": "A.T.copy float64:4000 allt"
+   },
+   "param": "A.T.copy float64:4000 allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 1230884864,
+    "digest": "20058c977b03cbfd",
+    "numpy_seconds": 0.1249348999999711
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.01108860000022105,
+    "max": 0.011843799999951443,
+    "mean": 0.011296642857035164,
+    "stddev": 0.00027962843110850905,
+    "rounds": 7,
+    "median": 0.011164200000166602,
+    "iqr": 0.00021435000007841154,
+    "q1": 0.011137799999687559,
+    "q3": 0.01135214999976597,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.01108860000022105,
+    "hd15iqr": 0.011513599999489088,
+    "ops": 88.52187438830414,
+    "total": 0.07907649999924615,
+    "iterations": 1,
+    "data": [
+     0.011513599999489088,
+     0.011128000000098837,
+     0.011164200000166602,
+     0.011190700000042852,
+     0.01108860000022105,
+     0.011843799999951443,
+     0.011147599999276281
+    ]
+   }
+  },
+  {
+   "group": "walk_once_pc",
+   "name": "A.T+1 float64:4000 allt[op=A.T+1 float64:4000 allt]",
+   "fullname": "walk_once_pc::walk_once_pc::A.T+1 float64:4000 allt[op=A.T+1 float64:4000 allt]",
+   "params": {
+    "op": "A.T+1 float64:4000 allt"
+   },
+   "param": "A.T+1 float64:4000 allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 1872207872,
+    "digest": "8ee809c13b2b6056",
+    "numpy_seconds": 0.021217699999397155
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.021178199999667413,
+    "max": 0.02271999999993568,
+    "mean": 0.02183997142856242,
+    "stddev": 0.0006889645122811944,
+    "rounds": 7,
+    "median": 0.021397100000285718,
+    "iqr": 0.0011768500003199733,
+    "q1": 0.021307699999852048,
+    "q3": 0.02248455000017202,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.021178199999667413,
+    "hd15iqr": 0.02271999999993568,
+    "ops": 45.78760568762444,
+    "total": 0.15287979999993695,
+    "iterations": 1,
+    "data": [
+     0.021178199999667413,
+     0.021329299999706564,
+     0.022341400000186695,
+     0.021286099999997532,
+     0.02271999999993568,
+     0.022627700000157347,
+     0.021397100000285718
+    ]
+   }
+  },
+  {
+   "group": "walk_once_pc",
+   "name": "A.T.copy float64:4000 1t[op=A.T.copy float64:4000 1t]",
+   "fullname": "walk_once_pc::walk_once_pc::A.T.copy float64:4000 1t[op=A.T.copy float64:4000 1t]",
+   "params": {
+    "op": "A.T.copy float64:4000 1t"
+   },
+   "param": "A.T.copy float64:4000 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 1227280384,
+    "digest": "20058c977b03cbfd",
+    "numpy_seconds": 0.12425170000005892
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0190628000000288,
+    "max": 0.019455499999821768,
+    "mean": 0.019331671428647366,
+    "stddev": 0.0001326764199292027,
+    "rounds": 7,
+    "median": 0.019348599999830185,
+    "iqr": 0.00011130000075354474,
+    "q1": 0.01930804999983593,
+    "q3": 0.019419350000589475,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.01929329999984475,
+    "hd15iqr": 0.019455499999821768,
+    "ops": 51.72858455053774,
+    "total": 0.13532170000053156,
+    "iterations": 1,
+    "data": [
+     0.019399600000724604,
+     0.019439100000454346,
+     0.0190628000000288,
+     0.019455499999821768,
+     0.019348599999830185,
+     0.01932279999982711,
+     0.01929329999984475
+    ]
+   }
+  },
+  {
+   "group": "walk_once_pc",
+   "name": "A.T+1 float64:4000 1t[op=A.T+1 float64:4000 1t]",
+   "fullname": "walk_once_pc::walk_once_pc::A.T+1 float64:4000 1t[op=A.T+1 float64:4000 1t]",
+   "params": {
+    "op": "A.T+1 float64:4000 1t"
+   },
+   "param": "A.T+1 float64:4000 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 1868566528,
+    "digest": "8ee809c13b2b6056",
+    "numpy_seconds": 0.020769400000062888
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.029774300000099174,
+    "max": 0.03253790000053414,
+    "mean": 0.030794371428653124,
+    "stddev": 0.000920095684855169,
+    "rounds": 7,
+    "median": 0.03057260000059614,
+    "iqr": 0.0009129000000029919,
+    "q1": 0.030212499999834108,
+    "q3": 0.0311253999998371,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.029774300000099174,
+    "hd15iqr": 0.03127109999968525,
+    "ops": 32.47346685795748,
+    "total": 0.21556060000057187,
+    "iterations": 1,
+    "data": [
+     0.030138099999931,
+     0.03057260000059614,
+     0.03127109999968525,
+     0.030979699999988952,
+     0.03253790000053414,
+     0.029774300000099174,
+     0.030286899999737216
+    ]
+   }
+  },
+  {
+   "group": "walk_once_pc",
+   "name": "A.T.copy float64:262144x1 mem allt[op=A.T.copy float64:262144x1 mem allt]",
+   "fullname": "walk_once_pc::walk_once_pc::A.T.copy float64:262144x1 mem allt[op=A.T.copy float64:262144x1 mem allt]",
+   "params": {
+    "op": "A.T.copy float64:262144x1 mem allt"
+   },
+   "param": "A.T.copy float64:262144x1 mem allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 721879040,
+    "digest": "8cc1454768c17f54",
+    "numpy_seconds": 0.00032024500001170964
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.824500001130218e-05,
+    "max": 7.372999998551677e-05,
+    "mean": 7.042285713915979e-05,
+    "stddev": 1.8862812966874477e-06,
+    "rounds": 7,
+    "median": 7.030500000837492e-05,
+    "iqr": 1.9650000240289955e-06,
+    "q1": 6.918749998021667e-05,
+    "q3": 7.115250000424566e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 6.824500001130218e-05,
+    "hd15iqr": 7.372999998551677e-05,
+    "ops": 14199.935086756563,
+    "total": 0.0004929599999741185,
+    "iterations": 1,
+    "data": [
+     7.139500003177091e-05,
+     7.030500000837492e-05,
+     7.372999998551677e-05,
+     7.090999997672043e-05,
+     7.002999996075232e-05,
+     6.824500001130218e-05,
+     6.834499999968102e-05
+    ]
+   }
+  },
+  {
+   "group": "walk_once_pc",
+   "name": "A.T+1 float64:262144x1 mem allt[op=A.T+1 float64:262144x1 mem allt]",
+   "fullname": "walk_once_pc::walk_once_pc::A.T+1 float64:262144x1 mem allt[op=A.T+1 float64:262144x1 mem allt]",
+   "params": {
+    "op": "A.T+1 float64:262144x1 mem allt"
+   },
+   "param": "A.T+1 float64:262144x1 mem allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 732467200,
+    "digest": "fdc87c8b143d3d8f",
+    "numpy_seconds": 0.0003818950000095356
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00013162000000193074,
+    "max": 0.0001377750000301603,
+    "mean": 0.00013551500001085515,
+    "stddev": 2.3517156879620915e-06,
+    "rounds": 7,
+    "median": 0.00013633000003210327,
+    "iqr": 2.659999972820493e-06,
+    "q1": 0.00013439000001653768,
+    "q3": 0.00013704999998935817,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.00013162000000193074,
+    "hd15iqr": 0.0001377750000301603,
+    "ops": 7379.256908238181,
+    "total": 0.000948605000075986,
+    "iterations": 1,
+    "data": [
+     0.00013633000003210327,
+     0.00013760499996351427,
+     0.00013587000003099093,
+     0.0001364950000152021,
+     0.0001377750000301603,
+     0.0001329100000020844,
+     0.00013162000000193074
+    ]
+   }
+  },
+  {
+   "group": "walk_once_pc",
+   "name": "A.T.astype f32 float64:262144x1 mem allt[op=A.T.astype f32 float64:262144x1 mem allt]",
+   "fullname": "walk_once_pc::walk_once_pc::A.T.astype f32 float64:262144x1 mem allt[op=A.T.astype f32 float64:262144x1 mem allt]",
+   "params": {
+    "op": "A.T.astype f32 float64:262144x1 mem allt"
+   },
+   "param": "A.T.astype f32 float64:262144x1 mem allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 734531584,
+    "digest": "1f13761e1f5f0813",
+    "numpy_seconds": 0.00025221500000043305
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 7.794000002832035e-05,
+    "max": 8.41149999814661e-05,
+    "mean": 8.091357143322447e-05,
+    "stddev": 2.476734595750495e-06,
+    "rounds": 7,
+    "median": 8.065000001806766e-05,
+    "iqr": 3.0600000172853416e-06,
+    "q1": 7.939249999253662e-05,
+    "q3": 8.245250000982196e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 7.794000002832035e-05,
+    "hd15iqr": 8.41149999814661e-05,
+    "ops": 12358.86616159651,
+    "total": 0.0005663950000325713,
+    "iterations": 1,
+    "data": [
+     8.065000001806766e-05,
+     8.41149999814661e-05,
+     7.814499999767577e-05,
+     7.794000002832035e-05,
+     8.406000001741632e-05,
+     8.063999998739746e-05,
+     8.08450000022276e-05
+    ]
+   }
+  },
+  {
+   "group": "walk_once_pc",
+   "name": "A.T.copy int8:262144x1 mem allt[op=A.T.copy int8:262144x1 mem allt]",
+   "fullname": "walk_once_pc::walk_once_pc::A.T.copy int8:262144x1 mem allt[op=A.T.copy int8:262144x1 mem allt]",
+   "params": {
+    "op": "A.T.copy int8:262144x1 mem allt"
+   },
+   "param": "A.T.copy int8:262144x1 mem allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 734531584,
+    "digest": "18046545d6d6a8c5",
+    "numpy_seconds": 7.89499999882537e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.600999999027408e-05,
+    "max": 1.735499999995227e-05,
+    "mean": 1.6628571432063056e-05,
+    "stddev": 4.974578204806043e-07,
+    "rounds": 7,
+    "median": 1.665500003582565e-05,
+    "iqr": 6.749999784005915e-07,
+    "q1": 1.6257500010397053e-05,
+    "q3": 1.6932499988797645e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 1.600999999027408e-05,
+    "hd15iqr": 1.735499999995227e-05,
+    "ops": 60137.45703204602,
+    "total": 0.0001164000000244414,
+    "iterations": 1,
+    "data": [
+     1.687999997557199e-05,
+     1.6490000007252092e-05,
+     1.6025000013542014e-05,
+     1.665500003582565e-05,
+     1.6985000002023298e-05,
+     1.600999999027408e-05,
+     1.735499999995227e-05
+    ]
+   }
+  },
+  {
+   "group": "walk_once_pc",
+   "name": "A.T+1 int8:262144x1 mem allt[op=A.T+1 int8:262144x1 mem allt]",
+   "fullname": "walk_once_pc::walk_once_pc::A.T+1 int8:262144x1 mem allt[op=A.T+1 int8:262144x1 mem allt]",
+   "params": {
+    "op": "A.T+1 int8:262144x1 mem allt"
+   },
+   "param": "A.T+1 int8:262144x1 mem allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 734531584,
+    "digest": "4a0a39733723f913",
+    "numpy_seconds": 8.661000001666252e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00011352500000612053,
+    "max": 0.00011684500000228582,
+    "mean": 0.00011563857142391497,
+    "stddev": 1.202420173889938e-06,
+    "rounds": 7,
+    "median": 0.00011538999997355859,
+    "iqr": 1.5149999853747377e-06,
+    "q1": 0.00011517000000367262,
+    "q3": 0.00011668499998904736,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.00011352500000612053,
+    "hd15iqr": 0.00011684500000228582,
+    "ops": 8647.633637172312,
+    "total": 0.0008094699999674048,
+    "iterations": 1,
+    "data": [
+     0.00011352500000612053,
+     0.00011538999997355859,
+     0.00011668000001918699,
+     0.00011534499999470427,
+     0.00011668999995890772,
+     0.00011684500000228582,
+     0.00011499500001264096
+    ]
+   }
+  },
+  {
+   "group": "walk_once_pc",
+   "name": "A.T.astype f32 int8:262144x1 mem allt[op=A.T.astype f32 int8:262144x1 mem allt]",
+   "fullname": "walk_once_pc::walk_once_pc::A.T.astype f32 int8:262144x1 mem allt[op=A.T.astype f32 int8:262144x1 mem allt]",
+   "params": {
+    "op": "A.T.astype f32 int8:262144x1 mem allt"
+   },
+   "param": "A.T.astype f32 int8:262144x1 mem allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 734531584,
+    "digest": "ae5115149c195279",
+    "numpy_seconds": 0.00024742499999774736
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.861499996877683e-05,
+    "max": 5.257999996501894e-05,
+    "mean": 5.0105714269323337e-05,
+    "stddev": 1.331601256079844e-06,
+    "rounds": 7,
+    "median": 5.0030000011247466e-05,
+    "iqr": 1.4325000165626962e-06,
+    "q1": 4.916249997677369e-05,
+    "q3": 5.0594999993336384e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 4.861499996877683e-05,
+    "hd15iqr": 5.257999996501894e-05,
+    "ops": 19957.8035076977,
+    "total": 0.0003507399998852634,
+    "iterations": 1,
+    "data": [
+     5.070500001238543e-05,
+     5.0030000011247466e-05,
+     5.048499997428735e-05,
+     4.9104999970950305e-05,
+     4.921999998259707e-05,
+     4.861499996877683e-05,
+     5.257999996501894e-05
+    ]
+   }
+  },
+  {
+   "group": "walk_once_pc",
+   "name": "A.T.copy float64:65536x4 mem allt[op=A.T.copy float64:65536x4 mem allt]",
+   "fullname": "walk_once_pc::walk_once_pc::A.T.copy float64:65536x4 mem allt[op=A.T.copy float64:65536x4 mem allt]",
+   "params": {
+    "op": "A.T.copy float64:65536x4 mem allt"
+   },
+   "param": "A.T.copy float64:65536x4 mem allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 734531584,
+    "digest": "54e14c600d080155",
+    "numpy_seconds": 0.00043840000003001476
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.000129930000002787,
+    "max": 0.0001877350000086153,
+    "mean": 0.00014414428570879472,
+    "stddev": 2.0107251272883782e-05,
+    "rounds": 7,
+    "median": 0.0001362000000426633,
+    "iqr": 1.0882500009756725e-05,
+    "q1": 0.00013334499997199602,
+    "q3": 0.00014422749998175275,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.000129930000002787,
+    "hd15iqr": 0.00014763999997740028,
+    "ops": 6937.493186654895,
+    "total": 0.0010090099999615632,
+    "iterations": 1,
+    "data": [
+     0.0001362000000426633,
+     0.00013474999996105909,
+     0.0001877350000086153,
+     0.00014763999997740028,
+     0.00013193999998293294,
+     0.00014081499998610524,
+     0.000129930000002787
+    ]
+   }
+  },
+  {
+   "group": "walk_once_pc",
+   "name": "A.T+1 float64:65536x4 mem allt[op=A.T+1 float64:65536x4 mem allt]",
+   "fullname": "walk_once_pc::walk_once_pc::A.T+1 float64:65536x4 mem allt[op=A.T+1 float64:65536x4 mem allt]",
+   "params": {
+    "op": "A.T+1 float64:65536x4 mem allt"
+   },
+   "param": "A.T+1 float64:65536x4 mem allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 736739328,
+    "digest": "4d2d7ed20ca89aa3",
+    "numpy_seconds": 0.0003784750000249915
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00018790499998431188,
+    "max": 0.00023323000000345927,
+    "mean": 0.0002028835714294733,
+    "stddev": 1.45741808576617e-05,
+    "rounds": 7,
+    "median": 0.00019925000001421722,
+    "iqr": 7.534999986091856e-06,
+    "q1": 0.0001961825000080353,
+    "q3": 0.00020371749999412714,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.00018790499998431188,
+    "hd15iqr": 0.0002071599999908358,
+    "ops": 4928.935314743419,
+    "total": 0.0014201850000063131,
+    "iterations": 1,
+    "data": [
+     0.00019925000001421722,
+     0.00019545000000107394,
+     0.0001969150000149966,
+     0.0002002749999974185,
+     0.00023323000000345927,
+     0.0002071599999908358,
+     0.00018790499998431188
+    ]
+   }
+  },
+  {
+   "group": "walk_once_pc",
+   "name": "A.T.astype f32 float64:65536x4 mem allt[op=A.T.astype f32 float64:65536x4 mem allt]",
+   "fullname": "walk_once_pc::walk_once_pc::A.T.astype f32 float64:65536x4 mem allt[op=A.T.astype f32 float64:65536x4 mem allt]",
+   "params": {
+    "op": "A.T.astype f32 float64:65536x4 mem allt"
+   },
+   "param": "A.T.astype f32 float64:65536x4 mem allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 736763904,
+    "digest": "e4cc88e4eb7937b8",
+    "numpy_seconds": 0.0002555849999680504
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0001307749999796215,
+    "max": 0.00014390999999704945,
+    "mean": 0.00013855142856950155,
+    "stddev": 4.6250474934728e-06,
+    "rounds": 7,
+    "median": 0.00013870499997210574,
+    "iqr": 6.0199999779797725e-06,
+    "q1": 0.00013610750002044367,
+    "q3": 0.00014212749999842345,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0001307749999796215,
+    "hd15iqr": 0.00014390999999704945,
+    "ops": 7217.536551767635,
+    "total": 0.0009698599999865109,
+    "iterations": 1,
+    "data": [
+     0.00013546000000133062,
+     0.00013675500003955675,
+     0.0001415049999650364,
+     0.0001427500000318105,
+     0.00013870499997210574,
+     0.00014390999999704945,
+     0.0001307749999796215
+    ]
+   }
+  },
+  {
+   "group": "walk_once_pc",
+   "name": "A.T.copy int8:65536x4 mem allt[op=A.T.copy int8:65536x4 mem allt]",
+   "fullname": "walk_once_pc::walk_once_pc::A.T.copy int8:65536x4 mem allt[op=A.T.copy int8:65536x4 mem allt]",
+   "params": {
+    "op": "A.T.copy int8:65536x4 mem allt"
+   },
+   "param": "A.T.copy int8:65536x4 mem allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 736763904,
+    "digest": "3167ec0fc41e807c",
+    "numpy_seconds": 8.717499999875145e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00021290999998200278,
+    "max": 0.0002153500000076747,
+    "mean": 0.0002136999999947875,
+    "stddev": 8.351596665693183e-07,
+    "rounds": 7,
+    "median": 0.00021332499995878605,
+    "iqr": 7.474999620171784e-07,
+    "q1": 0.00021320500002275367,
+    "q3": 0.00021395249998477084,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.00021290999998200278,
+    "hd15iqr": 0.00021414499997263192,
+    "ops": 4679.4571830809155,
+    "total": 0.0014958999999635126,
+    "iterations": 1,
+    "data": [
+     0.0002153500000076747,
+     0.00021290999998200278,
+     0.00021326000000954082,
+     0.00021414499997263192,
+     0.00021375999999690977,
+     0.00021315000003596651,
+     0.00021332499995878605
+    ]
+   }
+  },
+  {
+   "group": "walk_once_pc",
+   "name": "A.T+1 int8:65536x4 mem allt[op=A.T+1 int8:65536x4 mem allt]",
+   "fullname": "walk_once_pc::walk_once_pc::A.T+1 int8:65536x4 mem allt[op=A.T+1 int8:65536x4 mem allt]",
+   "params": {
+    "op": "A.T+1 int8:65536x4 mem allt"
+   },
+   "param": "A.T+1 int8:65536x4 mem allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 736763904,
+    "digest": "8f86639263a6e6bc",
+    "numpy_seconds": 8.648999996694329e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00030857000001560664,
+    "max": 0.0003147400000216294,
+    "mean": 0.000311792857155524,
+    "stddev": 1.924166178434418e-06,
+    "rounds": 7,
+    "median": 0.0003118600000107108,
+    "iqr": 1.500000007581537e-06,
+    "q1": 0.0003110950000063895,
+    "q3": 0.000312595000013971,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.00031056000002536164,
+    "hd15iqr": 0.0003147400000216294,
+    "ops": 3207.25756556121,
+    "total": 0.002182550000088668,
+    "iterations": 1,
+    "data": [
+     0.0003147400000216294,
+     0.00031162999998741726,
+     0.00031220500000017637,
+     0.00031298500002776566,
+     0.0003118600000107108,
+     0.00031056000002536164,
+     0.00030857000001560664
+    ]
+   }
+  },
+  {
+   "group": "walk_once_pc",
+   "name": "A.T.astype f32 int8:65536x4 mem allt[op=A.T.astype f32 int8:65536x4 mem allt]",
+   "fullname": "walk_once_pc::walk_once_pc::A.T.astype f32 int8:65536x4 mem allt[op=A.T.astype f32 int8:65536x4 mem allt]",
+   "params": {
+    "op": "A.T.astype f32 int8:65536x4 mem allt"
+   },
+   "param": "A.T.astype f32 int8:65536x4 mem allt",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 736763904,
+    "digest": "c45f8173dc602ca7",
+    "numpy_seconds": 0.0002495749999980035
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0002681349999875238,
+    "max": 0.0002777100000002974,
+    "mean": 0.0002725557142899301,
+    "stddev": 3.6144356858050813e-06,
+    "rounds": 7,
+    "median": 0.0002712850000079925,
+    "iqr": 4.625000042324235e-06,
+    "q1": 0.0002703774999872621,
+    "q3": 0.00027500250002958636,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.0002681349999875238,
+    "hd15iqr": 0.0002777100000002974,
+    "ops": 3668.9746263630113,
+    "total": 0.0019078900000295107,
+    "iterations": 1,
+    "data": [
+     0.0002729000000272208,
+     0.0002712850000079925,
+     0.00027079999999841676,
+     0.0002777100000002974,
+     0.0002699549999761075,
+     0.0002771050000319519,
+     0.0002681349999875238
+    ]
+   }
+  },
+  {
+   "group": "walk_once_pc",
+   "name": "var tri ax0:4000 6t[op=var tri ax0:4000 6t]",
+   "fullname": "walk_once_pc::walk_once_pc::var tri ax0:4000 6t[op=var tri ax0:4000 6t]",
+   "params": {
+    "op": "var tri ax0:4000 6t"
+   },
+   "param": "var tri ax0:4000 6t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 1048350720,
+    "digest": "de53dac0e9f75b36",
+    "numpy_seconds": 0.04480280000007042
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0050217000007251045,
+    "max": 0.0051536000000851345,
+    "mean": 0.005074828571455977,
+    "stddev": 4.8534925940819834e-05,
+    "rounds": 7,
+    "median": 0.0050524999996923725,
+    "iqr": 6.729999995513936e-05,
+    "q1": 0.005040349999944738,
+    "q3": 0.005107649999899877,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0050217000007251045,
+    "hd15iqr": 0.0051536000000851345,
+    "ops": 197.05099116542144,
+    "total": 0.03552380000019184,
+    "iterations": 1,
+    "data": [
+     0.005045899999458925,
+     0.005110299999614654,
+     0.0051536000000851345,
+     0.0051050000001851,
+     0.0050217000007251045,
+     0.0050524999996923725,
+     0.00503480000043055
+    ]
+   }
+  },
+  {
+   "group": "walk_once_pc",
+   "name": "prod tri ax0:4000 6t[op=prod tri ax0:4000 6t]",
+   "fullname": "walk_once_pc::walk_once_pc::prod tri ax0:4000 6t[op=prod tri ax0:4000 6t]",
+   "params": {
+    "op": "prod tri ax0:4000 6t"
+   },
+   "param": "prod tri ax0:4000 6t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 1176666112,
+    "digest": "eee18df9f019f5f3",
+    "numpy_seconds": 0.0076676999997289386
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0030026999993424397,
+    "max": 0.003159199999572593,
+    "mean": 0.0030573428571837474,
+    "stddev": 6.793692783626413e-05,
+    "rounds": 7,
+    "median": 0.003013200000168581,
+    "iqr": 9.204999969369965e-05,
+    "q1": 0.0030105500004538044,
+    "q3": 0.003102600000147504,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0030026999993424397,
+    "hd15iqr": 0.003159199999572593,
+    "ops": 327.0814058849598,
+    "total": 0.02140140000028623,
+    "iterations": 1,
+    "data": [
+     0.003013200000168581,
+     0.003146799999740324,
+     0.003159199999572593,
+     0.0030026999993424397,
+     0.003010100000210514,
+     0.003011000000697095,
+     0.003058400000554684
+    ]
+   }
+  },
+  {
+   "group": "walk_once_pc",
+   "name": "var tri ax0:4000 20t[op=var tri ax0:4000 20t]",
+   "fullname": "walk_once_pc::walk_once_pc::var tri ax0:4000 20t[op=var tri ax0:4000 20t]",
+   "params": {
+    "op": "var tri ax0:4000 20t"
+   },
+   "param": "var tri ax0:4000 20t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 1054019584,
+    "digest": "de53dac0e9f75b36",
+    "numpy_seconds": 0.04442250000010972
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0038997999999992317,
+    "max": 0.004758999999467051,
+    "mean": 0.004081328571373888,
+    "stddev": 0.00030349280978999525,
+    "rounds": 7,
+    "median": 0.00400900000022375,
+    "iqr": 9.575000012773671e-05,
+    "q1": 0.003927499999917927,
+    "q3": 0.004023250000045664,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0038997999999992317,
+    "hd15iqr": 0.004023299999971641,
+    "ops": 245.01825386319544,
+    "total": 0.028569299999617215,
+    "iterations": 1,
+    "data": [
+     0.004023200000119687,
+     0.004758999999467051,
+     0.003951499999857333,
+     0.004023299999971641,
+     0.00400900000022375,
+     0.0038997999999992317,
+     0.0039034999999785214
+    ]
+   }
+  },
+  {
+   "group": "walk_once_pc",
+   "name": "prod tri ax0:4000 20t[op=prod tri ax0:4000 20t]",
+   "fullname": "walk_once_pc::walk_once_pc::prod tri ax0:4000 20t[op=prod tri ax0:4000 20t]",
+   "params": {
+    "op": "prod tri ax0:4000 20t"
+   },
+   "param": "prod tri ax0:4000 20t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 1182326784,
+    "digest": "eee18df9f019f5f3",
+    "numpy_seconds": 0.0075888000001214095
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.002409000000625383,
+    "max": 0.0032418000000689062,
+    "mean": 0.0027536142857310813,
+    "stddev": 0.00040498132241573626,
+    "rounds": 7,
+    "median": 0.002473499999723572,
+    "iqr": 0.0007372000004579604,
+    "q1": 0.0024191499996959465,
+    "q3": 0.003156350000153907,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.002409000000625383,
+    "hd15iqr": 0.0032418000000689062,
+    "ops": 363.15906885793237,
+    "total": 0.019275300000117568,
+    "iterations": 1,
+    "data": [
+     0.002473499999723572,
+     0.0031429999999090796,
+     0.0032418000000689062,
+     0.002409000000625383,
+     0.0024152999994839774,
+     0.0024229999999079155,
+     0.003169700000398734
+    ]
+   }
+  }
+ ],
+ "datetime": "2027-01-01T15:23:00.161962+00:00",
+ "version": "5.1.0",
+ "suite": "walk_once_pc",
+ "argv": [],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "r2-44d600ef, MSVC 19.51",
+  "pycauset": "C:\\scratch\\r2_44d600ef",
+  "script": "p15_op.py turn, narrow, tricol",
+  "sample": "median of one process",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.159
+}

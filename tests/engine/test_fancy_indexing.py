@@ -608,3 +608,27 @@ def test_slices_reach_the_kernels_without_a_list(dtype, transposed):
             np.testing.assert_array_equal(np.asarray(b), a, err_msg=str(key))
             a[key], b[key] = 1, 1
             np.testing.assert_array_equal(np.asarray(b), a, err_msg=str(key))
+
+
+@pytest.mark.parametrize("turned", [False, True])
+@pytest.mark.parametrize("dtype", ["bool", "int8", "uint8", "int16", "uint16", "int32", "uint32", "int64", "uint64",
+                                   "float16",
+                                   "float32", "float64", "complex64", "complex128"])
+def test_every_dtype_writes_every_kind_of_grid(dtype, turned):
+    """One walk of the storage's lines for both orientations and every selection of an axis (a uint64's values have the
+    type of a bool matrix's words, and were once written as bits)."""
+    rng = np.random.default_rng(5)
+    x = rng.integers(0, 2, (70, 131)).astype(dtype)
+    want = (x.T if turned else x).copy()
+    m = pc.matrix(x).T if turned else pc.matrix(x)
+    axes = [slice(None), slice(3, 66), slice(1, None, 3), slice(None, None, -1), np.array([5, 69, 0, 64, 5]), [7]]
+    for rows in axes:
+        for cols in axes:
+            grid = np.ix_(np.arange(want.shape[0])[rows], np.arange(want.shape[1])[cols])
+            key = (rows, cols) if isinstance(rows, slice) or isinstance(cols, slice) else grid
+            shape = want[grid].shape
+            column = (shape[0], 1)
+            for value in (np.ones((), dtype)[()], *(rng.integers(0, 2, s).astype(dtype) for s in (shape, column))):
+                m[key] = value
+                want[grid] = value
+                np.testing.assert_array_equal(np.asarray(m), want, err_msg=f"{rows}, {cols}")

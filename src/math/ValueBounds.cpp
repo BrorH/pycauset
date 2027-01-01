@@ -8,7 +8,6 @@
 #include <vector>
 
 #include "pycauset/core/DTypeDispatch.hpp"
-#include "pycauset/core/Destination.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/Reductions.hpp"
@@ -244,9 +243,6 @@ std::unique_ptr<MatrixBase> widen_bit_view(const MatrixBase& m, DataType dt) {
 }  // namespace
 
 std::unique_ptr<MatrixBase> widen(const MatrixBase& m, DataType dt) {
-    // An operand's copy, never the call's result: it takes no destination (A -= B with B uint64
-    // widened to A's int64 class wrote B's values into A, and the call then raised: prover 6, W3).
-    core::Destination::Aside aside;
     if (m.get_data_type() == dt) {
         auto c = m.clone();
         return std::unique_ptr<MatrixBase>(static_cast<MatrixBase*>(c.release()));
@@ -263,7 +259,9 @@ std::unique_ptr<MatrixBase> widen(const MatrixBase& m, DataType dt) {
     // narrower dtype) in dt, still a view (int8 closures widen, X * 300).
     // The conversion wrote the packed matrix out.
     if (auto v = widen_bit_view(m, dt)) return v;
-    auto w = convert(m, dt, Keep::Structure);
+    // (An operand's copy, never the call's result: A -= B with B uint64 widened to A's int64 class wrote B's values
+    // into A, and the call then raised: prover 6, W3.)
+    auto w = convert_operand(m, dt, Keep::Structure);
     // No values, no extremes to carry over (extremes() of nothing raises NumPy's "zero-size
     // array" error: an empty int16 vector + 2**31 raised it).
     if (m.rows() == 0 || m.cols() == 0) return w;
