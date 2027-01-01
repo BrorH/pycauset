@@ -1303,7 +1303,7 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
     // operand copy or other step on the way writes into it. A fresh one (a save's section) stays open: every
     // route's result is new storage of its class, written there (operand copies set it aside).
     std::optional<core::Destination::Aside> aside;
-    const auto set_aside = [&] { aside.emplace(core::Destination::Aside::Keep::Fresh); };
+    const auto set_aside = [&] { aside.emplace(decltype(aside)::value_type::Keep::Fresh); };
     set_aside();
     const DataType da = a.get_data_type(), db = b.get_data_type();
     if (uint64_with_signed(da, db)) {

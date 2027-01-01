@@ -342,3 +342,34 @@ def test_a_step_that_writes_its_own_temporary_is_not_refused_past_the_memory(cal
     finally:
         pc.set_memory_limit(limit)
     np.testing.assert_allclose(np.asarray(got), want, rtol=1e-12)
+
+
+@pytest.mark.parametrize("room", [40, 100, 200, 346])
+def test_a_file_multiplied_again_and_again_is_not_read_again_while_it_fits(tmp_path, room):
+    """A 128 MB file times a vector and times four columns, over and over: each call reads it at most once (its plan's
+    pass), and where the room holds the file it stays in memory. (Its own plan's claim once counted against it: it was
+    read back at every call with 200 MB of room, or let go at every pass in a 346 MB container.)"""
+    n, calls, native = 4096, 5, pc._native
+    a = np.random.default_rng(1).random((n, n))
+    np.save(tmp_path / "a.npy", a)
+    m = pc.load_npy(tmp_path / "a.npy")
+    limit = pc.get_memory_limit()
+    native._set_pressure_override(0)  # (the room is what is tested, not the machine's other programs)
+    try:
+        for x in (np.ones(n), np.ones((n, 4))):
+            v = pc.vector(x) if x.ndim == 1 else pc.matrix(x)
+            held = native._memory_pressure()
+            pc.set_memory_limit(held["process_private"] + held["process_file_resident"] + (room << 20))
+            pc.materialize(m @ v)  # (the first read)
+            slot = native._io_ledger_start()
+            for _ in range(calls):
+                got = pc.materialize(m @ v)
+            read = sum(e["read"] for e in native._io_ledger_stop(slot) if e["size"] >= a.nbytes)
+            pc.set_memory_limit(limit)
+            np.testing.assert_allclose(np.asarray(got), a @ x, rtol=1e-12)
+            assert read <= 1.02 * calls * a.nbytes, (x.shape, read / a.nbytes)  # (whole pages at the bands' edges)
+            if room << 20 > a.nbytes:
+                assert read == 0, (x.shape, read / a.nbytes)
+    finally:
+        pc.set_memory_limit(limit)
+        native._set_pressure_override(-1)
