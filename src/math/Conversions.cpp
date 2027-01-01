@@ -195,7 +195,12 @@ void fold_view(MatrixBase& a) {
     if (s == std::complex<double>(1.0, 0.0) && !(conj && is_complex_dtype(a.get_data_type()))) return a.set_conjugated(false);
     if (MatrixBase& own = a.written_matrix(); &own != &a) {  // (a view over a causal matrix's bits)
         view(own, s, conj);
-        fold_view(own);
+        try {
+            fold_view(own);
+        } catch (...) {  // (refused: the bits' matrix as it was)
+            view(own, 1.0, false);
+            throw;
+        }
         return view(a, 1.0, false);
     }
     const core::Unbroken whole;  // (half way, some stored values would be multiplied and the view keep its factor)

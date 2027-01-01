@@ -648,7 +648,7 @@ class TestAnAssignmentsStorage:
                 assert size <= source["read"] <= size + 9 * 4096  # (eight pieces, a page at the edge of each)
                 assert source["mapped_read"] == source["put"] == 0
                 window = own["mapped_written"]
-                assert own["written"] + 4096 >= size  # (the page shared with the file's header goes through the mapping)
+                assert own["written"] + 4096 >= size  # (the page beside the file's header: the mapping)
                 assert 6 * self.X[0].nbytes <= window <= 6 * self.X[0].nbytes + 2 * 4096
                 want = self.X.copy()
                 want[3:9] = -1.0
