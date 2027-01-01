@@ -1925,10 +1925,10 @@ its line (and the matching cell of its chapter's adoption table).
   (`CpuLinalg.cpp:834-839`); `skew_hermitian_solve` calls `LAPACKE_zheevd` raw
   (`CpuIterative.cpp:586`); the first estimate times a 1024^3 `dgemm` outside the plan and the budget
   (`WorkEstimate.cpp:111-121`).
-- **Scratch outside the pool.** The order products' wave buffer (`new int64_t[]`,
-  `Products.cpp:274`), closure's done flags (`Closure.cpp:49`), `diagonal`'s `new W[n]` past 2048
-  values (`VectorOps.cpp:166-170`), Krylov's per-pass vectors (`CpuBlockKrylov.cpp:188-200`), and
-  `std::vector` scratch in the order families' products, counts, reduction, intervals and sweeps.
+- **Memory outside the pool.** Every working buffer of rows x columns comes out of the call's grant
+  (MEMORY_PLAN.md §3.8; `tests/engine/test_heap_blocks.py`). On the C library's heap are what is kept after
+  the call (a set's points, an `Edges` object's lists), Eigen's own matrices in the block Krylov solver
+  (counted as its route's work), a block matrix's list of leaves, and lists of a row's or a column's length.
 - **BLAS dimensions.** `require_blas_dims` refuses past `INT_MAX` (`CpuKernelsCommon.hpp:92-101`)
   while the library is ILP64 (`Blas.hpp:24-25`); `attempt_direct_path`, `trsm_right` and
   `solve_triangular_dense` narrow to `int` (`CpuMatmul.cpp:295-300`, `CpuLinalg.cpp:543-576`,

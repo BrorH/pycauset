@@ -141,7 +141,7 @@ static std::unique_ptr<MatrixBase> int_matmul_exact(const MatrixBase& a, const M
     // The call's plan before anything is made: b's int64 copy claimed as working memory, the
     // result placed by the claim.
     ProductStep step = product_step(a, b, {n, m, target}, core::How::Once, k * m * sizeof(int64_t));
-    std::vector<int64_t> bv(k * m);
+    const core::PoolScratch<int64_t> bv(k * m);
     if (k * m != 0) read_rows(b, 0, k, bv.data());
     const bool ua = a.get_data_type() == DataType::UINT64, ub = b.get_data_type() == DataType::UINT64;
     std::atomic<bool> overflow{false};
@@ -1069,7 +1069,8 @@ static bool diag_dense_blocks(const MatrixBase& D, const MatrixBase& X, bool lef
     const IntRange lim = dtype_range(r);
     const DiagBounds bounds{r == DataType::UINT64, lim.lo, lim.hi};  // ({0, 0} when r is no integer dtype)
     const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 18) / std::max<uint64_t>(xc, 1));
-    std::vector<W> rows(std::min(block, rows_out) * xc);
+    const core::Plan held = scratch_plan<W>(std::min(block, rows_out) * xc);
+    const core::PoolScratch<W> rows(std::min(block, rows_out) * xc);
     const W* x = rows.data();
     const W* dp = d.data();
     io::Stored out(res, /*whole=*/true);
@@ -1535,7 +1536,8 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
                 using W = typename decltype(wtag)::type;
                 auto d = diagonal_values<W>(D);
                 const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 16) / std::max<uint64_t>(n, 1));
-                std::vector<W> rows(std::min(block, m) * n);
+                const core::Plan held = scratch_plan<W>(std::min(block, m) * n);
+                const core::PoolScratch<W> rows(std::min(block, m) * n);
                 const IntRange lim = dtype_range(r);
                 const DiagBounds bounds{r == DataType::UINT64, lim.lo, lim.hi};  // ({0, 0} when r is no integer dtype)
                 bool ok = true;

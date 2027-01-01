@@ -13,9 +13,11 @@
 #include <utility>
 #include <vector>
 
+#include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 
 namespace pycauset::order {
 
@@ -245,8 +247,9 @@ bool dominance_sums(const Relation& rel, const DominanceChart& ch, const int64_t
     // (no outputs: an empty relation's buffers are null)
     const uint64_t groups = sweeps ? std::min<uint64_t>(L, std::max<uint64_t>(1, (threads + sweeps - 1) / sweeps)) : 0;
     const uint64_t G = groups ? (L + groups - 1) / groups : 0;  // lanes per group (the last may have fewer)
+    const core::Plan held = scratch_plan<int64_t>(std::min(threads, sweeps * groups) * (n + 2) * G);
     if (n > 0 && groups > 0) ParallelBlocks(sweeps * groups, n * 24 * G, [&](size_t t0, size_t t1) {
-        std::vector<int64_t> tree((n + 1) * G), acc(G);
+        const core::PoolScratch<int64_t> tree((n + 1) * G), acc(G);
         for (size_t t = t0; t < t1; ++t) {
             const bool is_up = up && t < groups;
             const uint64_t c0 = (t % groups) * G, g = std::min(G, L - std::min(L, c0));
@@ -388,7 +391,9 @@ namespace {
 // sweep: a node's two keys side by side (one cache line), an empty position (kNone, 0).
 class RangeTree {
 public:
-    explicit RangeTree(uint64_t n) : size_(std::bit_ceil(std::max<uint64_t>(n, 1))), t_(2 * size_) { clear(); }
+    explicit RangeTree(uint64_t n) : size_(leaves(n)), t_(2 * size_) {}  // then clear()
+    static uint64_t leaves(uint64_t n) { return std::bit_ceil(std::max<uint64_t>(n, 1)); }
+    static uint64_t bytes(uint64_t n) { return 2 * leaves(n) * sizeof(Node); }
     void clear() { std::fill(t_.begin(), t_.end(), Node{kNone, 0}); }
     void put(uint64_t pos, uint32_t v) { t_[size_ + pos] = {v, v}; }  // then build()
     void build() {
@@ -452,7 +457,28 @@ private:
         each(2 * k + 1, m, nr, l, r, v, f);
     }
     uint64_t size_;
-    std::vector<Node> t_;
+    core::PoolScratch<Node> t_;
+};
+
+// A list of values whose length is known once it is made, out of the call's grant a block at a time: nothing is
+// copied as it grows, and a plan that granted too few claims the next block or refuses the call (Plan::take_late).
+class GrowingList {
+public:
+    static constexpr uint64_t kBlock = uint64_t{1} << 14;  // (128 KiB: a pooled size)
+    void push_back(uint64_t v) {
+        if (in_last_ == kBlock) blocks_.emplace_back(kBlock), in_last_ = 0;
+        blocks_.back()[in_last_++] = v;
+    }
+    uint64_t held() const { return blocks_.size() * kBlock; }
+    template <typename F>
+    void each(F&& f) const {
+        for (size_t b = 0; b < blocks_.size(); ++b)
+            for (uint64_t k = 0, m = b + 1 < blocks_.size() ? kBlock : in_last_; k < m; ++k) f(blocks_[b][k]);
+    }
+
+private:
+    std::vector<core::PoolScratch<uint64_t>> blocks_;
+    uint64_t in_last_ = kBlock;
 };
 
 }  // namespace
@@ -481,8 +507,11 @@ std::shared_ptr<const Edges> dominance_links(const Relation& rel, const Dominanc
     const bool ties = std::adjacent_find(ch.a_sorted.begin(), ch.a_sorted.end()) != ch.a_sorted.end() ||
                       std::adjacent_find(ch.b_sorted.begin(), ch.b_sorted.end()) != ch.b_sorted.end();
     // Keys: a's rank (equal values, equal ranks), so the tree compares 32-bit integers.
-    std::vector<uint64_t> rank_b(n);
-    std::vector<uint32_t> key(n);
+    const uint64_t threads = std::max<uint64_t>(1, ThreadPool::get_num_threads());
+    const uint64_t slabs = std::min<uint64_t>(threads, std::max<uint64_t>(1, n >> 14));
+    const core::Plan held = scratch_plan<char>(n * 12 + slabs * RangeTree::bytes(n));
+    const core::PoolScratch<uint64_t> rank_b(n);
+    const core::PoolScratch<uint32_t> key(n);
     ParallelBlocks(n, 64, [&](size_t k0, size_t k1) {
         for (size_t k = k0; k < k1; ++k) {
             rank_b[ch.by_b[k]] = k;
@@ -491,9 +520,10 @@ std::shared_ptr<const Edges> dominance_links(const Relation& rel, const Dominanc
     });
     // Slabs of the elements by a, one sweep each (a tree of its own, filled in O(n) with every
     // element above the slab): the sweeps run in parallel.
-    const uint64_t threads = std::max<uint64_t>(1, ThreadPool::get_num_threads());
-    const uint64_t slabs = std::min<uint64_t>(threads, std::max<uint64_t>(1, n >> 14));
-    std::vector<std::vector<uint64_t>> found(slabs);  // (i << 32 | j), per slab
+    // Their links, (i << 32 | j) per slab: how many is known once they are found. Granted n log2(n) while the sweeps run
+    // (points spread over a diamond have about n ln(n)), then what the lists hold.
+    std::vector<GrowingList> found(slabs);
+    core::Plan lists = scratch_plan<uint64_t>(n * std::bit_width(n) + slabs * GrowingList::kBlock);
     ParallelBlocks(slabs, n * 64, [&](size_t t0, size_t t1) {
         RangeTree tree(n);
         for (size_t t = t0; t < t1; ++t) {
@@ -504,7 +534,7 @@ std::shared_ptr<const Edges> dominance_links(const Relation& rel, const Dominanc
             while (p < n && !(a[ch.by_a[p]] > a[ch.by_a[s1 - 1]])) ++p;
             for (uint64_t q = p; q < n; ++q) tree.put(rank_b[ch.by_a[q]], key[ch.by_a[q]]);
             tree.build();
-            std::vector<uint64_t>& out = found[t];
+            GrowingList& out = found[t];
             for (uint64_t s = s1; s-- > s0;) {
                 const uint64_t i = ch.by_a[s];
                 while (p > s + 1 && a[ch.by_a[p - 1]] > a[i]) {
@@ -531,17 +561,21 @@ std::shared_ptr<const Edges> dominance_links(const Relation& rel, const Dominanc
         }
     });
     core::check_interrupt();
+    uint64_t listed = 0;
+    for (const GrowingList& f : found) listed += f.held();
+    lists = {};
+    lists = scratch_plan<uint64_t>(listed);
     // The lists, rows in label order, columns increasing.
     std::vector<uint64_t> ptr(n + 1, 0);
     for (const auto& f : found)
-        for (const uint64_t e : f) ++ptr[(e >> 32) + 1];
+        f.each([&](uint64_t e) { ++ptr[(e >> 32) + 1]; });
     for (uint64_t k = 0; k < n; ++k) ptr[k + 1] += ptr[k];
     std::vector<uint32_t> cols(ptr[n]);
     {
         std::vector<uint64_t> at(ptr.begin(), ptr.end() - 1);
         for (auto& f : found) {
-            for (const uint64_t e : f) cols[at[e >> 32]++] = static_cast<uint32_t>(e);
-            std::vector<uint64_t>().swap(f);
+            f.each([&](uint64_t e) { cols[at[e >> 32]++] = static_cast<uint32_t>(e); });
+            f = {};
         }
     }
     ParallelBlocks(n, 16, [&](size_t i0, size_t i1) {

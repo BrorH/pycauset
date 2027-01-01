@@ -1836,10 +1836,11 @@ void copy_bit_run(uint64_t* dst, uint64_t bit, const uint64_t* src, uint64_t n) 
 // The byte runs a scatter into d changes, for the write gate (a loaded file is charged the pages
 // it writes: PersistentObject::ensure_unique). A grid: each storage line it writes (a row, or a
 // column of a transposed target), from its first to its last written position; lines evenly
-// spaced (a slice) are one strided run. Pairs: a run of one element each (past 2^20 of them, the
+// spaced (a slice) are one strided run. Pairs: a run of one element each (past kPairRuns of them, the
 // whole storage). An upper bound of the pages written, never less.
+constexpr uint64_t kPairRuns = uint64_t{1} << 20;
 template <typename T>
-std::vector<WriteRun> scatter_runs(const DenseMatrix<T>& d, Positions rows, Positions cols, bool paired, uint64_t count) {
+core::PoolScratch<WriteRun> scatter_runs(const DenseMatrix<T>& d, Positions rows, Positions cols, bool paired, uint64_t count) {
     const bool t = d.is_transposed();
     const uint64_t nr = rows.size(), nc = cols.size();
     // In bits: an element, a storage line, and storage element (0, 0) of the view.
@@ -1853,15 +1854,19 @@ std::vector<WriteRun> scatter_runs(const DenseMatrix<T>& d, Positions rows, Posi
         const uint64_t a = origin + l * line + lo * es, b = origin + l * line + (hi + 1) * es;
         return WriteRun{a / 8, (b + 7) / 8 - a / 8, 0, 1};
     };
-    std::vector<WriteRun> runs;
+    const auto one = [](const WriteRun& r) {
+        core::PoolScratch<WriteRun> run(1);
+        run[0] = r;
+        return run;
+    };
     if (paired) {
-        if (count > (uint64_t{1} << 20)) return {WriteRun{0, d.require_mapper()->get_data_size(), 0, 1}};
-        runs.reserve(count);
+        if (count > kPairRuns) return one({0, d.require_mapper()->get_data_size(), 0, 1});
+        core::PoolScratch<WriteRun> runs(count);
         const uint64_t* const rp = rows.pair_axis();
         const uint64_t* const cp = cols.pair_axis();
         for (uint64_t k = 0; k < count; ++k) {
             const uint64_t i = rp[nr == 1 ? 0 : k], j = cp[nc == 1 ? 0 : k];
-            runs.push_back(t ? run_of(j, i, i) : run_of(i, j, j));
+            runs[k] = t ? run_of(j, i, i) : run_of(i, j, j);
         }
         return runs;
     }
@@ -1875,10 +1880,10 @@ std::vector<WriteRun> scatter_runs(const DenseMatrix<T>& d, Positions rows, Posi
     if (nl == 1 || even) {
         WriteRun r = run_of(lines[0], lo, hi);
         r.stride = step * line / 8, r.count = nl;
-        return {r};
+        return one(r);
     }
-    runs.reserve(nl);
-    for (uint64_t k = 0; k < nl; ++k) runs.push_back(run_of(lines[k], lo, hi));
+    core::PoolScratch<WriteRun> runs(nl);
+    for (uint64_t k = 0; k < nl; ++k) runs[k] = run_of(lines[k], lo, hi);
     return runs;
 }
 
@@ -1918,7 +1923,11 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
     const uint64_t* const ci = paired ? cols.pair_axis() : nullptr;
     const bool distinct = !paired ? increasing(rows) : nr == nc && increasing(ri, ci, count);
     // The write gate, once (copy on write: a view sharing the storage keeps its values), told what it writes.
-    d->ensure_unique(scatter_runs(*d, rows, cols, paired, count));
+    {
+        const core::Plan held = scratch_plan<WriteRun>(!paired ? std::max(nr, nc) : count > kPairRuns ? 1 : count);
+        const core::PoolScratch<WriteRun> runs = scatter_runs(*d, rows, cols, paired, count);
+        d->ensure_unique({runs.data(), runs.size()});
+    }
     const Positions rp = rows;
     const Positions cp = cols;
     if constexpr (rules::Rules<T>::is_bool) {

@@ -68,7 +68,8 @@ void write_behind_wait();
 // On the thread that called the operation a pending Ctrl-C ends the wait. Report only bytes
 // written into a writable file mapping: `write_behind_tracks(p)` says whether `p` is in one.
 PYCAUSET_DOOR(write_behind) bool write_behind_tracks(const void* p);
-PYCAUSET_DOOR(write_behind) void write_behind_account(const void* p, uint64_t bytes);
+// `extent`: how far from `p` they reach, where they do not lie side by side (a tile of a wider matrix).
+PYCAUSET_DOOR(write_behind) void write_behind_account(const void* p, uint64_t bytes, uint64_t extent = 0);
 
 struct WriteBehindStats {
     uint64_t pending = 0;       // reported bytes no pass has written yet

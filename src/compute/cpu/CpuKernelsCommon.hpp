@@ -3,6 +3,7 @@
 #pragma once
 
 #include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
 #include <algorithm>
 #include <array>
@@ -45,7 +46,7 @@ namespace pycauset::cpu_detail {
     // X[:, col[t] + 1] (sign +1: A x = z x, z = i mu or a + ib) or its conjugate (sign -1, the value
     // conj(z)). They are the vectors the fresh residual check multiplied: no product of their own.
     struct BlockVectors {
-        std::vector<double> X;
+        core::PoolScratch<double> X;
         uint64_t n = 0;
         std::vector<int64_t> col;
         std::vector<int> sign;

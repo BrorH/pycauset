@@ -107,6 +107,16 @@ inline void index_positions(const char* p, py::ssize_t n, py::ssize_t stride, ui
 // 4 us A[idx, :3]). A non-native byte order is swapped within its kind first (astype to the
 // native order: a big-endian uint64 of 2^63 or more stays out of range, where a cast to int64
 // wrapped it negative and counted it from the end).
+IndexList index_list(uint64_t n) {
+    core::Plan plan = scratch_plan<uint64_t>(n);
+    return {std::move(plan), core::PoolScratch<uint64_t>(n)};
+}
+IndexList index_list(std::span<const uint64_t> positions) {
+    auto list = index_list(positions.size());
+    std::copy(positions.begin(), positions.end(), list.at.data());
+    return list;
+}
+
 inline SliceInfo array_slice(py::array arr, uint64_t dim) {
     const char kind = arr.dtype().kind();
     if (kind == 'b') {
@@ -124,14 +134,13 @@ inline SliceInfo array_slice(py::array arr, uint64_t dim) {
         } else {
             for (py::ssize_t i = 0; i < n; ++i) count += p[i * st] != 0;
         }
-        std::vector<uint64_t> indices(static_cast<size_t>(count) + 1);  // +1: the last write lands past the end
-        uint64_t* out = indices.data();
+        auto indices = index_list(count + 1);  // +1: the last write lands past the end
+        uint64_t* out = indices.at.data();
         uint64_t c = 0;
         for (py::ssize_t i = 0; i < n; ++i) {
             out[c] = static_cast<uint64_t>(i);
             c += p[i * st] != 0;
         }
-        indices.resize(static_cast<size_t>(count));
         return SliceInfo{false, true, 0, 0, 1, count, std::move(indices)};
     }
     // Only integer arrays index (a float array was truncated), as in NumPy.
@@ -144,8 +153,8 @@ inline SliceInfo array_slice(py::array arr, uint64_t dim) {
     }
     const py::ssize_t n = arr.shape(0), st = arr.strides(0);
     const char* p = static_cast<const char*>(arr.data());
-    std::vector<uint64_t> indices(static_cast<size_t>(n));
-    uint64_t* out = indices.data();
+    auto indices = index_list(static_cast<uint64_t>(n));
+    uint64_t* out = indices.at.data();
     const bool u = kind == 'u';
     switch (arr.dtype().itemsize()) {
         case 1: u ? index_positions<uint8_t>(p, n, st, dim, out) : index_positions<int8_t>(p, n, st, dim, out); break;
@@ -165,7 +174,7 @@ inline std::optional<SliceInfo> int_list_slice(const py::handle& obj, uint64_t d
     PyObject* seq = obj.ptr();  // a list or a tuple: PySequence_Fast returns it as is
     const Py_ssize_t n = PySequence_Fast_GET_SIZE(seq);
     PyObject** items = PySequence_Fast_ITEMS(seq);
-    std::vector<uint64_t> indices(static_cast<size_t>(n));
+    auto indices = index_list(static_cast<uint64_t>(n));
     for (Py_ssize_t k = 0; k < n; ++k) {
         if (!PyLong_CheckExact(items[k])) return std::nullopt;
         int overflow = 0;
@@ -173,7 +182,7 @@ inline std::optional<SliceInfo> int_list_slice(const py::handle& obj, uint64_t d
         if (overflow) return std::nullopt;
         if (v < 0) v += static_cast<long long>(dim);
         if (v < 0 || static_cast<uint64_t>(v) >= dim) throw py::index_error("Index out of bounds");
-        indices[static_cast<size_t>(k)] = static_cast<uint64_t>(v);
+        indices.at[static_cast<size_t>(k)] = static_cast<uint64_t>(v);
     }
     return SliceInfo{false, true, 0, 0, 1, static_cast<uint64_t>(n), std::move(indices)};
 }
@@ -225,7 +234,7 @@ SliceInfo slice_from_object(const py::handle& obj, uint64_t dim) {
             std::shared_ptr<const MatrixBase> row(pycauset::as_row_matrix(*v).release());
             const auto pos = without_gil([](auto& row) { return pycauset::index_positions(row, pycauset::IndexForm::Pairs); }, *row);
             const auto cols = pos.col_positions();
-            return SliceInfo{false, true, 0, 0, 1, pos.count, std::vector<uint64_t>(cols.begin(), cols.end())};
+            return SliceInfo{false, true, 0, 0, 1, pos.count, index_list(cols)};
         }
     }
     if (sequence || is_vector_object(obj)) {
@@ -335,7 +344,7 @@ inline void release_gil_if_large(uint64_t work, void (*loop)(const void*), const
 // The positions an axis selects, in order.
 std::vector<uint64_t> slice_positions(const SliceInfo& s) {
     if (s.is_scalar) return {s.index};
-    if (s.is_array) return s.indices;
+    if (s.is_array) return {s.indices.at.data(), s.indices.at.data() + s.length};
     std::vector<uint64_t> out(s.length);
     for (uint64_t k = 0; k < s.length; ++k) out[k] = static_cast<uint64_t>(s.start + static_cast<py::ssize_t>(k) * s.step);
     return out;
@@ -343,7 +352,7 @@ std::vector<uint64_t> slice_positions(const SliceInfo& s) {
 
 // The same without a list for an integer or a slice (an index array's is `s`'s own: `s` outlives it).
 pycauset::Positions axis_positions(const SliceInfo& s) {
-    if (s.is_array) return s.indices;
+    if (s.is_array) return {s.indices.at.data(), s.length};
     if (s.is_scalar) return pycauset::Positions::run(s.index, 1);
     return pycauset::StepAxis{static_cast<uint64_t>(s.start), s.step, s.length};
 }
@@ -1168,10 +1177,11 @@ inline std::optional<py::object> principal_window(const MatrixBase& mat, const P
     // picked, a repeated i's off-diagonal entries are M[i, i]); a triangle, diagonal or identity
     // needs them strictly increasing.
     if (r.is_array) {
-        if (!p.outer || r.indices != c.indices || r.indices.empty()) return std::nullopt;
+        if (!p.outer || r.length != c.length || r.length == 0 || !std::equal(r.indices.at.data(), r.indices.at.data() + r.length, c.indices.at.data()))
+            return std::nullopt;
         const bool mirror = is_symmetric_family(st);
         bool increasing = true;
-        for (size_t k = 1; increasing && k < r.indices.size(); ++k) increasing = r.indices[k] > r.indices[k - 1];
+        for (size_t k = 1; increasing && k < r.length; ++k) increasing = r.indices.at[k] > r.indices.at[k - 1];
         if (!mirror && !increasing) return std::nullopt;
     } else if (r.step < 1 || r.step != c.step || r.start != c.start || r.length != c.length || r.length == 0) {
         // The same index set, increasing (a positive step), for rows and columns: A[1:4, 1:4], A[::2, ::2].
@@ -1218,10 +1228,8 @@ inline std::optional<py::object> principal_window(const MatrixBase& mat, const P
 
 // A mask's positions as a parsed key of two paired index arrays (the element paths' form).
 inline ParsedIndex mask_parsed(const pycauset::IndexResult& pos) {
-    ParsedIndex p{SliceInfo{false, true, 0, 0, 1, pos.count, {}}, SliceInfo{false, true, 0, 0, 1, pos.count, {}}};
-    p.rows.indices.assign(pos.row_positions().begin(), pos.row_positions().end());
-    p.cols.indices.assign(pos.col_positions().begin(), pos.col_positions().end());
-    return p;
+    return {SliceInfo{false, true, 0, 0, 1, pos.count, index_list(pos.row_positions())},
+            SliceInfo{false, true, 0, 0, 1, pos.count, index_list(pos.col_positions())}};
 }
 
 // M[i, j] of a pending product from its operands' rows and columns (the shared layer's

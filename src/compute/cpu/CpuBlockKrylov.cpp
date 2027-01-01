@@ -195,7 +195,7 @@ public:
     // the check's floor rho for delocalized vectors up to n ~ 10^9: PR 15), the fresh check too.
     Mat apply(const Mat& Q, uint64_t width) {
         const Eigen::Index c = Q.cols();
-        std::vector<double> x(n_ * width, 0.0), y(n_ * width);
+        const core::PoolScratch<double> x(n_ * width, /*zeroed=*/true), y(n_ * width);
         for (uint64_t i = 0; i < n_; ++i)
             for (Eigen::Index j = 0; j < c; ++j) x[i * width + j] = Q(static_cast<Eigen::Index>(i), j);
         matrix_block_multiply(a_, x.data(), width, y.data(), BlockSums::OneDigit);
@@ -633,7 +633,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, cpu::T
             // The zero matrix: every vector is an eigenvector (of 0); the first k unit vectors.
             if (vectors) {
                 vectors->n = n;
-                vectors->X.assign(n * static_cast<uint64_t>(k), 0.0);
+                vectors->X = core::PoolScratch<double>(n * static_cast<uint64_t>(k), /*zeroed=*/true);
                 for (int t = 0; t < k; ++t) {
                     vectors->X[static_cast<uint64_t>(t) * n + static_cast<uint64_t>(t)] = 1.0;
                     vectors->col.push_back(t);
@@ -873,7 +873,8 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, cpu::T
                     }
                     if (vectors) {  // X = V Yr: unit Ritz vectors (Re y, Im y of a unit y for a pair)
                         vectors->n = n;
-                        vectors->X.assign(X.data(), X.data() + X.size());
+                        vectors->X = core::PoolScratch<double>(static_cast<size_t>(X.size()));
+                        std::copy(X.data(), X.data() + X.size(), vectors->X.data());
                     }
                     return vals;
                 }
