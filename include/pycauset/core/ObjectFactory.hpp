@@ -32,6 +32,9 @@ public:
         bool is_transposed = false
     );
 
+    // A matrix of `shape` over a storage there already.
+    static std::unique_ptr<MatrixBase> over(std::shared_ptr<MemoryMapper> mapper, const core::Shape& shape);
+
     static std::unique_ptr<VectorBase> clone_vector(
         std::shared_ptr<MemoryMapper> mapper,
         uint64_t rows,

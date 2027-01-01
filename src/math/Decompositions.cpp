@@ -183,7 +183,11 @@ std::unique_ptr<MatrixBase> cholesky(const MatrixBase& a) {
 // `bytes`, what it will be).
 static core::Operand operand_of(const MatrixBase* m, uint64_t bytes) {
     const auto mp = m ? m->shared_mapper() : nullptr;
-    if (!mp || mp->is_pending()) return {nullptr, bytes};
+    if (!mp) return {nullptr, bytes};
+    if (mp->is_pending()) {
+        if (core::Plan::previews()) mp->ensure();  // (a step the call makes inside this one)
+        return {nullptr, bytes};
+    }
     return {mp.get(), mp->get_data_size()};
 }
 

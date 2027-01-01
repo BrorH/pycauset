@@ -255,16 +255,20 @@ inline NumpyLayout numpy_layout(const py::array& array_in, ImportAs as) {
 inline std::shared_ptr<MatrixBase> matrix_from_numpy(const py::array& array) {
     const NumpyLayout l = numpy_layout(array, ImportAs::Matrix);
     // (What the memory has no room for goes to a file, by its plan.)
-    auto made = pycauset::new_matrix({l.rows, l.cols, l.dt}, pycauset::every_value(l.dt));
-    fill_from_numpy(l.data, l.s0, l.s1, l.rows, l.cols, l.dt, *made.out);
-    return std::move(made.out);
+    return pycauset::core::Plan::outcome([&]() -> std::shared_ptr<MatrixBase> {
+        auto made = pycauset::new_matrix({l.rows, l.cols, l.dt}, pycauset::every_value(l.dt));
+        fill_from_numpy(l.data, l.s0, l.s1, l.rows, l.cols, l.dt, *made.out);
+        return std::move(made.out);
+    });
 }
 
 inline std::shared_ptr<VectorBase> vector_from_numpy(const py::array& array) {
     const NumpyLayout l = numpy_layout(array, ImportAs::Vector);
-    auto made = pycauset::new_vector(l.cols, l.dt, pycauset::every_value(l.dt));
-    fill_from_numpy(l.data, l.s0, l.s1, l.rows, l.cols, l.dt, *made.out);
-    return std::move(made.out);
+    return pycauset::core::Plan::outcome([&]() -> std::shared_ptr<VectorBase> {
+        auto made = pycauset::new_vector(l.cols, l.dt, pycauset::every_value(l.dt));
+        fill_from_numpy(l.data, l.s0, l.s1, l.rows, l.cols, l.dt, *made.out);
+        return std::move(made.out);
+    });
 }
 
 }  // namespace pycauset_bindings::numpy_import

@@ -180,6 +180,7 @@ static bool place_in_ram(uint64_t bytes, bool charged) {
 void PersistentObject::adopt_storage(std::shared_ptr<MemoryMapper> mapper) {
     if (!mapper || (mapper_ && mapper->get_data_size() != mapper_->get_data_size()))
         throw std::logic_error("adopt_storage: a storage of another size");
+    mapper->refuse_imagined();
     mapper_ = std::move(mapper);
     accelerator_.reset();
 }

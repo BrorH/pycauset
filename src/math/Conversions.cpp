@@ -307,8 +307,11 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
         return convert(a, dt, Keep::Dense);
     }
     if (s == Structure::ANTISYMMETRIC) {
-        auto d = diagonal_values<std::complex<double>>(a);
-        if (std::any_of(d.begin(), d.end(), [](const std::complex<double>& z) { return z != 0.0; }))
+        const bool any = core::Plan::answer([&] {
+            const auto d = diagonal_values<std::complex<double>>(a);
+            return std::any_of(d.begin(), d.end(), [](const std::complex<double>& z) { return z != 0.0; });
+        }, [] { return false; });
+        if (any)
             throw std::invalid_argument("Diagonal of an antisymmetric matrix must be zero");
     }
     debug_trace::set_last("pack_as");

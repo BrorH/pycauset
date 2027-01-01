@@ -34,6 +34,72 @@ namespace pycauset::detail {
 uint64_t pool_loops();  // (ParallelUtils.cpp: loops handed to the pool's workers so far)
 }
 
+namespace {
+py::dict decision_dict(const pycauset::core::Decision& d) {
+    py::dict out;
+    out["refused"] = d.refused;
+    out["at_most"] = d.at_most;
+    py::list parts;
+    for (int p = 0; p < d.n_parts; ++p) {
+        py::dict q;
+        q["op"] = d.parts[p].label;
+        q["route"] = d.parts[p].route_name;
+        q["work"] = d.parts[p].work;
+        q["passes"] = d.parts[p].passes;
+        q["arithmetic"] = d.parts[p].arithmetic;
+        parts.append(q);
+    }
+    out["parts"] = parts;
+    py::list stores;
+    static const char* kinds[] = {"operand", "temp", "result"};
+    for (const auto& st : d.storages) {
+        py::dict q;
+        q["name"] = st.name;
+        q["kind"] = kinds[static_cast<int>(st.kind)];
+        q["bytes"] = st.bytes;
+        q["kept"] = st.kept;
+        q["read"] = st.read;
+        q["write"] = st.write;
+        stores.append(q);
+    }
+    out["storages"] = stores;
+    out["work"] = d.work;
+    out["peak"] = d.peak;
+    out["read"] = d.read;
+    out["write"] = d.write;
+    out["arithmetic"] = d.arithmetic;
+    out["text"] = d.text();
+    return out;
+}
+
+// A call's steps as one decision: the bytes and the arithmetic of them all, the largest peak and work, refused when
+// one is; "steps" holds each. None for no step.
+py::object call_dict(const std::vector<pycauset::core::Decision>& steps) {
+    if (steps.empty()) return py::none();
+    py::list each;
+    pycauset::core::Decision sum;
+    sum.n_parts = 0;
+    py::list parts, stores;
+    std::string text;
+    for (const auto& d : steps) {
+        py::dict one = decision_dict(d);
+        for (const auto& p : one["parts"].cast<py::list>()) parts.append(p);
+        for (const auto& s : one["storages"].cast<py::list>()) stores.append(s);
+        sum.refused |= d.refused, sum.at_most |= d.at_most;
+        sum.work = std::max(sum.work, d.work), sum.peak = std::max(sum.peak, d.peak);
+        sum.read += d.read, sum.write += d.write, sum.arithmetic += d.arithmetic;
+        text += (text.empty() ? "" : " | then ") + d.text();
+        each.append(one);
+    }
+    py::dict out = decision_dict(sum);
+    out["parts"] = parts;
+    out["storages"] = stores;
+    out["text"] = text;
+    out["steps"] = each;
+    return out;
+}
+}  // namespace
+
 void bind_diagnostics(py::module_& m) {
     // Test-only: the governor's RAM safety margin. A huge margin makes every operation
     // "not fit in RAM": every new object is file-backed (tests/engine/test_out_of_core.py).
@@ -297,9 +363,6 @@ void bind_diagnostics(py::module_& m) {
         }
         pycauset::core::read_gate::start(regions, window, cap);
     }, py::arg("operands"), py::arg("window"), py::arg("cap"), py::arg("files") = false);
-    // The plan's preview (core/MemoryPlan.hpp, Plan::Previewing): `fn` (a call) runs to its
-    // governing plan, which decides at `room` bytes and unwinds the call; the decision, or None
-    // when the call made no plan.
     // The scratch the last governing plan held against its claims (core/MemoryPlan.hpp,
     // Plan::last_scratch; LAYER_ENFORCEMENT.md §2.3).
     m.def("_plan_scratch", [](bool reset) {
@@ -329,49 +392,37 @@ void bind_diagnostics(py::module_& m) {
         return d;
     }, py::arg("worst") = false, py::arg("reset") = false);
     m.def("_account_check", [](bool every) { pycauset::core::Plan::check_account(every); }, py::arg("every"));
+    // The steps of `fn` (a call, or several): every governing plan it makes, in order (core/MemoryPlan.hpp,
+    // Plan::Steps). _plan_preview: each decides at `room` bytes and no work is done; None when the call made no plan;
+    // "whole": whether the preview got to the call's end (else a step read what the preview has no values of).
+    // _plan_steps: as the call really runs, now.
+    // (How a preview's unwinding crosses Python: past its `except Exception`.)
+    static const py::handle previewed = PyErr_NewException("pycauset._pycauset._Previewed", PyExc_BaseException, nullptr);
+    py::register_exception_translator([](std::exception_ptr p) {
+        try {
+            if (p) std::rethrow_exception(p);
+        } catch (const pycauset::core::Plan::Previewed&) {
+            PyErr_SetString(previewed.ptr(), "previewed: no work was done");
+        }
+    });
     m.def("_plan_preview", [](const py::function& fn, uint64_t room) -> py::object {
-        pycauset::core::Plan::Previewing preview(room);
+        pycauset::core::Plan::Steps steps(room);
+        bool whole = true;
         try {
             fn();
-        } catch (py::error_already_set&) {
-            if (!preview.made()) throw;
+        } catch (py::error_already_set& e) {
+            if (!e.matches(previewed)) throw;
+            whole = false;
         }
-        if (!preview.made()) return py::none();
-        const pycauset::core::Decision& d = preview.decision();
-        py::dict out;
-        out["refused"] = d.refused;
-        py::list parts;
-        for (int p = 0; p < d.n_parts; ++p) {
-            py::dict q;
-            q["op"] = d.parts[p].label;
-            q["route"] = d.parts[p].route_name;
-            q["work"] = d.parts[p].work;
-            q["passes"] = d.parts[p].passes;
-            q["arithmetic"] = d.parts[p].arithmetic;
-            parts.append(q);
-        }
-        out["parts"] = parts;
-        py::list stores;
-        static const char* kinds[] = {"operand", "temp", "result"};
-        for (const auto& st : d.storages) {
-            py::dict q;
-            q["name"] = st.name;
-            q["kind"] = kinds[static_cast<int>(st.kind)];
-            q["bytes"] = st.bytes;
-            q["kept"] = st.kept;
-            q["read"] = st.read;
-            q["write"] = st.write;
-            stores.append(q);
-        }
-        out["storages"] = stores;
-        out["work"] = d.work;
-        out["peak"] = d.peak;
-        out["read"] = d.read;
-        out["write"] = d.write;
-        out["arithmetic"] = d.arithmetic;
-        out["text"] = d.text();
+        py::object out = call_dict(steps.decisions());
+        if (!out.is_none()) out["whole"] = whole;
         return out;
     }, py::arg("fn"), py::arg("room"));
+    m.def("_plan_steps", [](const py::function& fn) -> py::object {
+        pycauset::core::Plan::Steps steps;
+        fn();
+        return call_dict(steps.decisions());
+    }, py::arg("fn"));
     // The I/O ledger (core/IoLedger.hpp): a window's counts per storage, keyed as _storage_key.
     m.def("_io_ledger_start", []() { return pycauset::core::io_ledger::start(); });
     m.def("_io_ledger_stop", [](int slot) {

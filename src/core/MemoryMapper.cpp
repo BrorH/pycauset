@@ -361,12 +361,12 @@ void MemoryMapper::bump_version_whole() {
 }
 
 void* MemoryMapper::get_data(pycauset::key::Raw) {
-    ensure();
+    ensure_values();
     return mapped_ptr_;
 }
 
 const void* MemoryMapper::get_data(pycauset::key::Read) const {
-    ensure();
+    ensure_values();
     return mapped_ptr_;
 }
 
@@ -396,6 +396,34 @@ std::shared_ptr<MemoryMapper> MemoryMapper::pending(Producer producer,
     return out;
 }
 
+std::shared_ptr<MemoryMapper> MemoryMapper::imagined(size_t bytes, bool in_ram, std::shared_ptr<void> hold) {
+    std::shared_ptr<MemoryMapper> out = pending({}, {});
+    out->imagine(bytes, in_ram, std::move(hold), kAlways);
+    return out;
+}
+
+void MemoryMapper::imagine(size_t bytes, bool in_ram, std::shared_ptr<void> hold, uint64_t preview) {
+    data_size_ = bytes, heap_ = in_ram;
+    imagined_ = preview;
+    imagined_hold_ = std::move(hold);
+}
+
+bool MemoryMapper::is_imagined() const {
+    return imagined_ == kAlways || (imagined_ != 0 && pycauset::core::Plan::previews(imagined_));
+}
+
+void MemoryMapper::cache_put(const std::string& key, uint64_t computed_at, std::any value, CacheChecks checks) {
+    if (version() != computed_at || pycauset::core::Plan::previews()) return;  // (changed meanwhile)
+    std::lock_guard<std::mutex> lock(cache_mutex_);
+    if (!cache_) cache_.emplace();
+    (*cache_)[key] = CacheEntry{computed_at, std::move(value), std::move(checks)};
+    has_cache_.store(true, std::memory_order_release);
+}
+
+void MemoryMapper::refuse_imagined() const {
+    if (is_imagined()) throw pycauset::core::Plan::Previewed{};
+}
+
 std::shared_ptr<const pycauset::LazyRecipe> MemoryMapper::recipe() const {
     std::lock_guard<std::mutex> lock(pending_mutex_);
     return recipe_;
@@ -411,6 +439,11 @@ void MemoryMapper::set_runner(Runner runner) {
 bool pycauset::computed_when_read(const std::shared_ptr<MemoryMapper>& storage) { return storage && storage->is_pending(); }
 
 void MemoryMapper::realize() const {
+    if (is_imagined()) return;
+    if (pycauset::core::Plan::previews()) {
+        pycauset::core::Plan::imagine(*const_cast<MemoryMapper*>(this), [this] { realize_now(); });
+        return;
+    }
     // The recipe's notice first, on this thread and outside the runner (a causal matrix of points
     // announces building its bits: RelationMatrix.hpp); it may stop the computation.
     if (const auto r = recipe(); r && is_pending()) r->before_realize();
@@ -437,12 +470,14 @@ std::shared_ptr<MemoryMapper> MemoryMapper::run_producer() const {
 
 void MemoryMapper::take_produced(std::shared_ptr<MemoryMapper> src) const {
     if (!src) throw std::logic_error("deferred storage: no storage to take");
+    src->refuse_imagined();
     // Adopting takes the storage away from src: it must be src's alone (a cached result's
     // clone shares its storage with the cache entry).
     if (src.use_count() > 1) throw std::logic_error("deferred storage: the produced storage is shared");
     // The object is not const (only this accessor is): the storage is filled in once.
     auto* self = const_cast<MemoryMapper*>(this);
     src->ensure();
+    self->data_size_ = 0, self->heap_ = false;  // (a preview's: imagine)
     self->adopt(*src);
     // The derived values the producer measured while writing (a sum's extremes) are this
     // storage's: the values are the same (realizing does not bump the version).

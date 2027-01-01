@@ -340,8 +340,9 @@ decltype(auto) as_given(Views<N>& views, const T& x) {
 }
 }  // namespace detail
 
+namespace detail {
 template <class F, class... Args>
-auto without_gil(const GilPolicy& how, F f, const Args&... args) {
+auto run_without_gil(const GilPolicy& how, F f, const Args&... args) {
     static_assert(std::is_empty_v<F>, "without_gil: the body captures nothing; pass what it reads as arguments");
     static_assert(!(detail::hides_an_object<Args>() || ...),
                   "without_gil: pass an engine object itself (*p), not its smart pointer or a closure over it, and no Python object");
@@ -373,6 +374,13 @@ auto without_gil(const GilPolicy& how, F f, const Args&... args) {
         pycauset::core::run_watched([&] { out.emplace(std::apply(f, given)); });
         return R(std::move(*out));
     }
+}
+}  // namespace detail
+
+// (Each is a step of what Python runs: a preview of several calls goes on past it, Plan::outcome.)
+template <class F, class... Args>
+auto without_gil(const GilPolicy& how, F f, const Args&... args) {
+    return pycauset::core::Plan::outcome([&] { return detail::run_without_gil(how, f, args...); });
 }
 
 template <class F, class... Args>

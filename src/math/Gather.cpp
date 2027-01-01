@@ -1714,10 +1714,19 @@ struct MaskSelection::Counted {
 
     template <class Mask>
     explicit Counted(const Mask& mask)
-        : matrix(storage_of(mask)), plan(entry_plan(EntryCost(std::span(&matrix, 1)))), src(mask),
+        : matrix(storage_of(mask)),
+          plan(core::Plan::answer([&] { return std::optional(entry_plan(EntryCost(std::span(&matrix, 1)))); },
+                                  [] { return std::optional<core::Plan>(); })), src(mask),
           held(scratch_plan<uint64_t>(src.pieces() + 1)), offsets(src.pieces() + 1) {
         debug_trace::set_last(src.trace());  // (how the mask is read)
-        piece_offsets(src, offsets.get());
+        uint64_t* const to = offsets.get();
+        if (plan) {
+            piece_offsets(src, to);
+        } else {  // (a preview: every bit set)
+            to[0] = 0;
+            for (uint64_t p = 0; p < src.pieces(); ++p)
+                to[p + 1] = to[p] + std::min(src.cols() - p % src.per_row() * MaskBits::kPieceBits, MaskBits::kPieceBits);
+        }
         count = off[src.pieces()];
         plan.reset();
     }
