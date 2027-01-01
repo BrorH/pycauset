@@ -300,6 +300,13 @@ Grant* governing_grant() {
     Grant* const g = governing_or_own()->grant;
     return g ? g : t_own.s.grant;
 }
+// Whether a step's declared buffers need a claim: 1 MiB or more, or less than that on top of what the call holds already
+// (a gather's 800 KB of points beside its reader's 260 KB a thread are small each, and late together).
+bool past_small(uint64_t bytes) {
+    if (bytes >= budget::kSmallBytes || !bytes) return bytes != 0;
+    const Grant& g = *governing_grant();
+    return g.held.load(std::memory_order_relaxed) % Grant::kPlan + bytes > g.allowed.load(std::memory_order_relaxed) + budget::kSmallBytes;
+}
 
 uint64_t sat_add(uint64_t a, uint64_t b) {
     return a > std::numeric_limits<uint64_t>::max() - b ? std::numeric_limits<uint64_t>::max() : a + b;
@@ -989,7 +996,7 @@ Plan::Plan(const Cost& cost, Handed handed) : s_(std::make_unique<State>()), sto
     uint64_t scratch = 0;
     for (int p = 0; p < cost.n_parts; ++p) scratch = std::max(scratch, cost.parts[p].cost->scratch_bytes());
     scratch += cost.scratch_bytes();
-    if (known && scratch >= budget::kSmallBytes && !(t_preview && !outer))
+    if (known && past_small(scratch) && !(t_preview && !outer))
         s.scratch = std::make_unique<budget::Claim>(scratch, scratch, budget::Min::overdraft);
     // A nested plan draws from its caller's claim where that covers it.
     const uint64_t outer_claim = outer && outer->claim ? outer->claim->bytes() : 0;
@@ -1431,7 +1438,7 @@ void Plan::require_export(uint64_t bytes, const char* hint) {
 Plan Plan::loop(uint64_t parts, uint64_t per_part, uint64_t shared) {
     const uint64_t at_once = std::min<uint64_t>(parts, std::max<size_t>(ThreadPool::get_num_threads(), 1));
     const uint64_t need = at_once * per_part + shared;
-    if (need < budget::kSmallBytes) return Plan();  // (a small call reads no figure, as entry_plan's)
+    if (!past_small(need)) return Plan();  // (a small call reads no figure, as entry_plan's)
     // One part is granted whatever the room (an overdraft, as a step's floor); past it the parts that run side by
     // side follow the claim (side_by_side()).
     const uint64_t least = std::min(need, std::max(shared + per_part, budget::room_giving_back_files() / 2));
@@ -1452,7 +1459,7 @@ size_t Plan::side_by_side() {
 }
 
 Plan::Plan(const Stores& stores) : stores_(stores) {
-    if (const uint64_t scratch = stores.scratch_bytes(); scratch >= budget::kSmallBytes && budget::known())
+    if (const uint64_t scratch = stores.scratch_bytes(); past_small(scratch) && budget::known())
         s_ = std::move(holding(scratch, scratch).s_), s_->work = 0;  // (declared: none of it is a route's to size by)
 }
 
