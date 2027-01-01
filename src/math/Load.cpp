@@ -8,26 +8,20 @@
 #include "pycauset/core/StoredRows.hpp"  // dense_rows
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/EntryPlan.hpp"
-#include "pycauset/math/ScalarOps.hpp"  // is_plain
 #include "pycauset/math/ViewRead.hpp"
 
 namespace pycauset {
 
 namespace {
 template <typename T>
-bool lies(const MatrixBase& a) {
-    return a.get_data_type() == MatrixTraits<T>::data_type && is_plain(a) && reads_stored<T>(a);
-}
-
-template <typename T>
 uint64_t staging(const MatrixBase& a) {
-    return lies<T>(a) || !(columns_by_bands<T>(a) || columns_by_bands<T>(*a.transpose())) ? 0 : std::min<uint64_t>(kLoadBand, a.rows() * a.cols() * sizeof(T));
+    return reads_stored<T>(a) || !(columns_by_bands<T>(a) || columns_by_bands<T>(*a.transpose())) ? 0 : std::min<uint64_t>(kLoadBand, a.rows() * a.cols() * sizeof(T));
 }
 }  // namespace
 
 bool lies_as(const MatrixBase& a, DataType dt) {
     bool as = false;
-    visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) { as = lies<typename decltype(tag)::type>(a); });
+    visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) { as = reads_stored<typename decltype(tag)::type>(a); });
     return as;
 }
 
@@ -45,10 +39,10 @@ void load_into(const MatrixBase& a, Order order, uint64_t ld, T* out) {
     const MatrixBase& across = order == Order::Rows ? *flipped : a;
     const uint64_t lines = by_line.rows(), width = by_line.cols();
     if (lines == 0 || width == 0) return;
-    if (lies<T>(across)) {
+    if (reads_stored<T>(across)) {
         io::dense_rows<T>(across, [&](uint64_t r0, uint64_t r1, const T* p) { transpose_into<T>(p, r1 - r0, lines, out + r0, ld); });
     } else {
-        if (lies<T>(by_line))
+        if (reads_stored<T>(by_line))
             io::dense_rows<T>(by_line, [&](uint64_t r0, uint64_t r1, const T* p) {
                 std::memcpy(static_cast<void*>(out + r0 * width), p, (r1 - r0) * width * sizeof(T));
             });
@@ -61,7 +55,7 @@ void load_into(const MatrixBase& a, Order order, uint64_t ld, T* out) {
 
 template <typename T>
 core::InMemory<const T> load(const MatrixBase& a) {
-    if (lies<T>(a))
+    if (reads_stored<T>(a))
         if (const core::Ram<const T> own = core::InMemory<const T>::storage(a)) return core::InMemory<const T>(own);
     return core::InMemory<const T>(load_copy<T>(a, Order::Rows));
 }

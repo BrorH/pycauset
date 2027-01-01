@@ -716,7 +716,8 @@ void along_rows(const Step& step, const Side<C>& S, Rows by, uint64_t rows, uint
     // result's pieces go straight to their place: the explicit route would hold the whole band's stripes open.
     if (S.r.tiles() && c.structure == Structure::DENSE && !S.r.zeros_known() && dst.direct()) {
         const bool across = S.r.layout().mirrored(0, n);  // (every row down the storage's columns: a transposed operand)
-        const uint64_t side = std::min<uint64_t>(n, 128), widest = across ? side : std::min(n, std::max(side, tile));
+        const uint64_t page = 4096 / std::max<uint64_t>(1, S.r.layout().elem);  // (its columns)
+        const uint64_t side = std::min<uint64_t>(n, 128), widest = across ? side : std::min(n, std::max(side, tile + page));
         const uint64_t own = tile * (widest * sizeof(C) + sizeof(typename Step::State)) + S.r.scratch_bytes(tile, widest);
         each_tile(S, rows, tile, n, own, [&](uint64_t i0, uint64_t i1) {
             const core::PoolScratch<C> buf((i1 - i0) * widest);
@@ -730,9 +731,9 @@ void along_rows(const Step& step, const Side<C>& S, Rows by, uint64_t rows, uint
                 S.r.block(i0, i1, j0, j1, buf.get());
                 for (uint64_t i = i0; i < i1; ++i) some(i, j0, j1, buf.get() + (i - i0) * (j1 - j0));
             };
-            const uint64_t below = across ? n : std::min(i0, n), right = across ? n : std::min(i1, n);
+            const uint64_t below = across ? n : std::min(i0, n), right = across ? n : std::min((i1 + page - 1) / page * page, n);
             for (uint64_t j0 = 0; j0 < below; j0 += side) columns(j0, std::min(below, j0 + side));
-            if (right > below) columns(below, right);  // (the square on the diagonal: each page of its rows once)
+            if (right > below) columns(below, right);  // (the square on the diagonal, to the end of its rows' page: read once)
             const uint64_t run = (i1 - i0) * widest;
             for (uint64_t i = i0; i < i1; ++i)
                 for (uint64_t j0 = right; j0 < n; j0 += run) {

@@ -1,7 +1,6 @@
 // The files that still read or write single values (key::Element, Keys.hpp): one quoted path per line,
 // shrink only. tools/doors.json (kind `element`) names each place and what it waits for.
 "include/pycauset/core/ClassQuestions.hpp",
-"include/pycauset/core/ObjectFactory.hpp",
 "src/bindings/bind_matrix.cpp",
 "src/bindings/bind_vector.cpp",
 "src/bindings/matrix_indexing.cpp",

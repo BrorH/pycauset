@@ -5,15 +5,10 @@
 // does not know whether it has a destination, and its plan does not count new storage for one.
 //
 // A fresh destination (save's payload section, save_npy's: storage nothing holds values in yet,
-// zeros, that no operand reads) is taken at one more point, the one where every new storage is
-// made (PersistentObject::initialize_storage): the first new storage of exactly its class, dtype,
-// shape and bytes created on the thread outside an Aside is the destination's storage. So a
-// routine computing a result that ends in a file writes it there once, whichever routine it is
-// and whether or not it declares its result to its plan (catalog 853: the causal bits of a saved causal set were
-// built into a temporary file and then copied into the save: 2x the file written). A routine
-// that makes a scratch of the result's exact class and shape before its result takes the
-// destination with the scratch: the save sees another storage come back and writes the result
-// as it writes any storage (correct, the old cost; tests/engine/test_written_once.py finds it).
+// zeros, that no operand reads) takes a result whose values are placed among zeros too (How::Placed),
+// so a routine computing a result that ends in a file writes it there once, whichever routine it is
+// (catalog 853: the causal bits of a saved causal set were built into a temporary file and then
+// copied into the save: 2x the file written; tests/engine/test_written_once.py).
 //
 // While a Destination lives on a thread, the first result declared there of exactly the
 // destination's class, dtype, shape (and stored diagonal) is a new object over the destination's
@@ -57,12 +52,6 @@ public:
     PYCAUSET_DOOR(destination) static MemoryMapper* claim(const Shape& shape, How how, std::span<const MatrixBase* const> operands,
                                                           Reads reads = Reads::ByElement);
     PYCAUSET_DOOR(destination) static std::unique_ptr<MatrixBase> result();
-
-    // A new storage of `bytes` for a (structure, dtype, rows x cols) object: the fresh
-    // destination's storage when one lives on this thread, untaken and not set aside, of exactly
-    // that class, shape and size; else null (PersistentObject::initialize_storage asks it).
-    static std::shared_ptr<MemoryMapper> take_new_storage(Structure structure, DataType dtype, uint64_t rows,
-                                                          uint64_t cols, uint64_t bytes);
 
     // The thread's destination set aside while this lives: nothing inside takes it (a lazy
     // result computed inside a call, a product's operand copies). Restored on destruction.

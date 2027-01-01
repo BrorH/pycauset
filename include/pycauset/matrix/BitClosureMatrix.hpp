@@ -88,6 +88,9 @@ public:
 // copied with the view's factor and conjugation applied (convert; defined in Conversions.cpp).
 std::unique_ptr<MatrixBase> written_copy(const TriangularMatrixBase& written, const MatrixBase& view);
 
+// The storage of a view's packed form, made by the plan of a call that reads `bits` (Conversions.cpp).
+std::unique_ptr<MatrixBase> new_packed(const core::Shape& shape, const MatrixBase& bits);
+
 // What every closure has, whatever its element type (the bits, the sign, materialization).
 class BitClosureMatrix : public AntiSymmetricMatrixBase, public BitView {
 public:
@@ -249,7 +252,9 @@ private:
     // factor applied (the eager result), otherwise the stored values.
     std::unique_ptr<SymmetricMatrix<T>> packed(bool logical) const {
         const uint64_t n = rows();
-        auto m = std::make_unique<SymmetricMatrix<T>>(n, "", sign_ < 0 ? Structure::ANTISYMMETRIC : Structure::SYMMETRIC);
+        const Structure st = sign_ < 0 ? Structure::ANTISYMMETRIC : Structure::SYMMETRIC;
+        std::unique_ptr<SymmetricMatrix<T>> out(static_cast<SymmetricMatrix<T>*>(
+            new_packed(core::Shape::of<T>(n, n, st), *bits_).release()));  // (the class the shape names)
         auto val = [&](T raw) -> T {
             if (!logical) return raw;
             const std::complex<double> z = view_value(raw, scalar_, is_conjugated());
@@ -260,14 +265,14 @@ private:
         const T v1 = val(one_), v0 = val(zero_);
         const T diag = sign_ < 0 ? T(0) : v0;  // the antisymmetric diagonal is +0
         const access::Layout Lc = access::layout_of(*bits_);  // C's rows
-        io::write_each_row<T>(*m, n / 2, [&](uint64_t i, T* row) {  // row[j - i] is (i, j)
+        io::write_each_row<T>(*out, n / 2, [&](uint64_t i, T* row) {  // row[j - i] is (i, j)
             row[0] = diag;
             const uint64_t nb = bits_->row_bits(i), first = bits_->first_col(i);  // first = i + 1
             const auto* w = reinterpret_cast<const uint64_t*>(Lc.stored_row(i).ptr);
             T* dst = row + (first - i);
             select_words(w, 0, nb, v0, v1, dst);
         });
-        return m;
+        return out;
     }
 
     T one_;
@@ -406,7 +411,9 @@ private:
     // per element was the cost). `logical`: the view factor applied.
     std::unique_ptr<TriangularMatrix<T>> packed(bool logical) const {
         const uint64_t n = rows();
-        auto m = std::make_unique<TriangularMatrix<T>>(n, "", has_diagonal_);
+        const auto shape = core::Shape::of<T>(n, n, Structure::TRIANGULAR, has_diagonal_);
+        std::unique_ptr<TriangularMatrix<T>> out(static_cast<TriangularMatrix<T>*>(
+            new_packed(shape, *bits_).release()));  // (the class the shape names)
         auto val = [&](T raw) -> T {
             if (!logical) return raw;
             const double v = view_value(raw, scalar_, false).real();
@@ -416,13 +423,13 @@ private:
         const T v1 = val(one_), v0 = val(zero_);
         const T vd = diag_ ? val(*diag_) : T(0);
         const access::Layout Lc = access::layout_of(*bits_);  // C's rows
-        io::write_each_row<T>(*m, n / 2, [&](uint64_t i, T* row) {  // from column has_diagonal_ ? i : i + 1
+        io::write_each_row<T>(*out, n / 2, [&](uint64_t i, T* row) {  // from column has_diagonal_ ? i : i + 1
             if (diag_) *row++ = vd;  // the shift's diagonal (C strict)
             const uint64_t nb = bits_->row_bits(i);
             const auto* w = reinterpret_cast<const uint64_t*>(Lc.stored_row(i).ptr);
             select_words(w, 0, nb, v0, v1, row);
         });
-        return m;
+        return out;
     }
 
     std::shared_ptr<TriangularMatrix<bool>> bits_;

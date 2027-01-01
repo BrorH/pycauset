@@ -33,7 +33,7 @@ flowchart TB
     end
     subgraph OBJ["Objects and storage"]
         fac["ObjectFactory: class for (structure, dtype), storage_bytes"]
-        po["PersistentObject: initialize_storage, write gate, copy on write"]
+        po["PersistentObject: new_storage, write gate, copy on write"]
         mm["MemoryMapper: heap or mapped file, section, pending, version, cache, handles"]
         closer["Closer thread: async unmap of large temporaries"]
         pool["BufferPool and PoolScratch"]
@@ -109,8 +109,8 @@ sequenceDiagram
     E->>P: Plan(Cost) or entry_plan
     P->>B: room, give_back, Claim(min, want)
     P->>P: route, bound, E6d require_storage_room, records of declared operands
-    E->>F: create_matrix(rows, cols, dtype, structure)
-    F->>O: initialize_storage(bytes)
+    E->>F: make(shape, how)
+    F->>O: new_storage(bytes)
     O->>P: Plan::place(bytes): charge, bound check
     P->>B: place_in_ram(bytes, covered)
     alt RAM
@@ -159,8 +159,8 @@ sequenceDiagram
 | MemoryBudget | `core/MemoryBudget.hpp/.cpp` | the one room figure; claims; the held ledger (dirty, resident, closing); the limit; the thread's placement request; the refusal text; how much of a file stays | `room`, `fits`, `Claim`, `refuse`, `place_in_ram`, `keep_resident`, `room_for_files`, `room_for_held`, `room_giving_back_files`, `set_limit`, `set_thread_request`, `give_back` (defined in MemoryMapper.cpp) | the plan, StoredRows, RangeWriter, BufferPool, WriteBehind, MemoryMapper, export guard | governor, pool counters, write-behind's resident part | `MEMORY_PLAN.md` §3.1 |
 | core::Plan | `core/MemoryPlan.hpp/.cpp` | at the entry: the route, the claim, the storage bound, the result file's disk check (E6d), each storage's residency once a call, each range's keep answer once a call, a new file's write route | `Plan(Cost)`, `route`, `claimed`, `working`, `floor`, `place`, `writes`, `of`, `keep`, `step`, `derived_fits`, `require_export`, `OnWorker`, `Outside`, `serve_only` | every entry with a Cost (table b), PersistentObject, MemoryMapper, ReadRoute, StoredRows, Values, Gather, CpuIterative, RelationMatrix, numpy export guard, ParallelUtils, LongRun | budget, `require_storage_room`, Destination::open, ReadGate, DebugTrace | `MEMORY_PLAN.md` §3.2 |
 | EntryPlan | `math/EntryPlan.hpp`, `src/math/EntryPlan.cpp` | the families' one-line plan: operands as records, the result's bytes, no working memory | `entry_plan`, `result_bytes_of` | ZipEntry, MapFamily, Scans, ReduceFamily, Gather, bind_persistence | `Plan`, `ObjectFactory::storage_bytes`, `elementwise_rows` | `MEMORY_PLAN.md` §3.2 |
-| ObjectFactory | `core/ObjectFactory.hpp/.cpp` | the class for (structure, dtype); a class's storage size | `create_matrix`, `create_vector`, `identity_matrix`, `one_element`, `storage_bytes`, `clone_matrix`, `clone_vector` | entries, kernels | `make_matrix`, `adopt_matrix` (DTypeDispatch) | Adding Types |
-| PersistentObject | `core/PersistentObject.hpp/.cpp` | an object's storage handle and view metadata; placement call at creation; the write gate (read-only, order policy, copy on write, version bump); the copy-on-write copy | `initialize_storage`, `ensure_unique(runs)`, `ensure_unique_whole`, `copy_storage_now`, `adopt_storage`, `shared_mapper`, `is_file_backed`, `close` | every class constructor and writer | Plan::place, MemoryMapper, ParallelCopy, StorageUtils | Memory and Data "PersistentObject" |
+| ObjectFactory | `core/ObjectFactory.hpp/.cpp` | the class for (structure, dtype); a class's storage size | `make`, `make_vector`, `identity_matrix`, `storage_bytes`, `clone_matrix`, `clone_vector` | `Plan::make` only (`make`); entries | `detail::build_matrix`, `adopt_matrix` (DTypeDispatch) | Adding Types |
+| PersistentObject | `core/PersistentObject.hpp/.cpp` | an object's storage handle and view metadata; placement call at creation; the write gate (read-only, order policy, copy on write, version bump); the copy-on-write copy | `new_storage`, `ensure_unique(runs)`, `ensure_unique_whole`, `copy_storage_now`, `adopt_storage`, `shared_mapper`, `is_file_backed`, `close` | every class constructor and writer | Plan::place, MemoryMapper, ParallelCopy, StorageUtils | Memory and Data "PersistentObject" |
 | MemoryMapper | `core/MemoryMapper.hpp/.cpp` | one storage: pool block or mapped file (shared, copy-on-write, section), sizing and disk reserve, the write route taken at map time, read and write handles, freshness, pending storage and its producer, version and derived cache slots, temporaries, fork safety | ctor, `get_data`, `pending`, `ensure`, `produce`, `fulfil`, `bump_version`, `bump_version_whole`, `admit_private_write`, `take_write_handle`, `read_handle`, `flush_for_reads`, `cache_get/put`, `set_temporary`, `require_disk_room`, `require_storage_room` | PersistentObject, the plan (records), readers, the sink, Destination, LazyRecipe producers | Plan::writes, budget::fits, BufferPool, WriteBehind, Closer, IO hints | Memory and Data, Storage Semantics |
 | Closer | `src/core/MemoryMapper.cpp:694-797` | large temporaries unmapped on a thread of their own, at most 4 waiting | `closer().offer`, `drain_closing_temporaries` | `close_file`, disk-room checks, `give_back` | munmap / CloseHandle, `budget::hold(closing)` | Memory and Data "PersistentObject" |
 | BufferPool / PoolScratch | `core/BufferPool.hpp/.cpp` | freed RAM blocks kept for reuse, sizes, limit under the room; aligned I/O buffers | `pool_acquire`, `pool_release`, `pool_acquire_aligned`, `PoolScratch<T>`, `set_pool_limit`, `pool_in_use` | MemoryMapper (RAM storage), kernels' scratch, Cursor, RangeWriter, Stored | mmap / VirtualAlloc, budget::room | Memory and Data "The RAM buffer pool" |
@@ -184,17 +184,17 @@ sequenceDiagram
 
 | Cost (file:line) | op | Routes: name (work_min / work_want, temp_bytes, passes) | Other fields | Read back |
 |---|---|---|---|---|
-| `entry_plan`, `EntryPlan.cpp` | caller's | `rows` (0 / the walk's, 0, 1) | operands declared, and every storage the call makes (`EntryCost`); by result bytes alone for the routines not on `Plan::make` (`bound_storage` false; `result_file`) | no working memory to read; bands claim their own through `Plan::step` (`Access.hpp:248`, `Gather.cpp:223`) |
+| `entry_plan`, `EntryPlan.cpp` | caller's | `rows` (0 / the walk's, 0, 1) | operands declared, and every storage the call makes (`EntryCost`) | no working memory to read; bands claim their own through `Plan::step` (`Access.hpp:248`, `Gather.cpp:223`) |
 | `product_step`, `LinearAlgebra.cpp` (`EntryCost`) | matmul: integer and thin float panels, bits, triangles, diagonals, `int_matmul_exact` | `rows` (0 / the panels' or the kernel's scratch, 0, 1) | operands and result declared | integer panels: `plan.working()` into `int_product_panels`; the float ones size their own |
-| `matmul_cost`, `LinearAlgebra.cpp` | matmul | `ram.gemm` (0 / a walk's bands of A's file when thin, else 0; operand copies, a cast, the digits; strips formula); `ooc.tiled_gemm` (`tiled_gemm_min` / copies and files + 128 MB, the same, `passes_at`) | operands, result and the integer digits declared (`makes_all`) | part: `tiled_work` reads the route and `claimed()` for the held strip only; the RAM route's grid is `gemm_grid` from shape |
+| `matmul_cost`, `LinearAlgebra.cpp` | matmul | `ram.gemm` (0 / a walk's bands of A's file when thin, else 0; operand copies, a cast, the digits; strips formula); `ooc.tiled_gemm` (`tiled_gemm_min` / copies and files + 128 MB, the same, `passes_at`) | operands, result and the integer digits declared | part: `tiled_work` reads the route and `claimed()` for the held strip only; the RAM route's grid is `gemm_grid` from shape |
 | `matvec_plan`, `MatVec.cpp` (`EntryCost`) | matrix @ vector, vector @ matrix | `rows` (0 / a walk's bands of the file, 0, 1) | the matrix declared; results by the rules' own plans (`made_vector`) | no: kernels size 16 / 64 MB pieces; StoredRows claims its own buffers |
-| `lapack_cost`, `CpuLinalg.cpp`, under a cost a routine (`eigh_cost`, `eig_cost`, `qr_cost`, `svd_cost`, `solve_cost`, `lstsq_cost`; `expm_cost`, `schur_cost` in `CpuMatrixFunctions.cpp`) | the routine | `ram.lapack` (need / need, 0, 1); `work_writing` for eigen, qr, svd | every result declared and made by the plan (`makes_all`), why, hint | n/a (one route, in RAM) |
+| `lapack_cost`, `CpuLinalg.cpp`, under a cost a routine (`eigh_cost`, `eig_cost`, `qr_cost`, `svd_cost`, `solve_cost`, `lstsq_cost`; `expm_cost`, `schur_cost` in `CpuMatrixFunctions.cpp`) | the routine | `ram.lapack` (need / need, 0, 1); `work_writing` for eigen, qr, svd | every result declared and made by the plan, why, hint | n/a (one route, in RAM) |
 | `slab_lu_cost`, `SlabLu.cpp` (`Decompositions.cpp`: lu_factor, lu_factor_u, lu, solve, inv) | lu_factor (lu, solve, inv's factor part) | `ram.slab_lu` (reader / reader, 0, 1, `result_in_ram`); `ooc.slab_lu` (one slab group / every slab, 0, 3) | operands: A (solve past one slab: A and B, each with its columns: a slab's run of each past the memory, its rows once in memory); F and the interchanges declared; lu composes it with `slab_unpack_cost` (F read, L, U and p made) | part: `plan.working()` sizes the slab group; route label from `f->is_file_backed()` |
 | `slab_cholesky_cost`, `SlabLu.cpp:106` (`Decompositions.cpp:197`) | cholesky | `ram.slab_cholesky` (work / work, 0, 1 + slabs / 3); `ooc.slab_cholesky` (work / half the slabs, 0, 2) | | part: `plan.claimed()` (`Decompositions.cpp:207`); route label from `lt->is_file_backed()` (`:200-201`) |
 | `slab_solve_cost`, `SlabLu.cpp:122` (via `solve_plan`, `Decompositions.cpp:575-577`; `:603, 625, 688, 827`) | lu_solve, cho_solve, solve, inv | `ram.slab_solve` (work / work, temps, 1); `ooc.slab_solve` (work / work, temps, 1 + blocks) | | no: column blocks from `slab_columns(n, nrhs)`; slab or LAPACK chosen by `ooc::slabbed()` before the plan |
 | `krylov_cost`, `CpuBlockKrylov.cpp` | caller's (eigh, eigvalsh, eig with k) | `block_krylov` (work / same, 0, mcap / w); Spectra's: its basis + work in RAM | why, hint; the block solver's V and W declared temps (`block_krylov_cost`, sweeps V {passes, 1}, W {1, 1}), the values and vectors its results | no: one route |
 | trace blocks, `Reductions.cpp` (`EntryCost`) | trace | `rows` (0 / 0, 0, 1) | both operands declared; a block's product by its own plan | no: block size constant |
-| order product, `Products.cpp:251` | the order layer's product | `order.rows_pass` (0 / 1 or 4 GiB, 0, 1) | `bound_storage` false | yes: waves from `plan.working()` (`:256`) |
+| order product, `Products.cpp:251` | the order layer's product | `rows` (0 / 1 or 4 GiB, 0, 1) | its buffers only | yes: waves from `plan.working()` (`:256`) |
 | `Plan::step`, `MemoryPlan.cpp:304` | `access.bands`, `gather.transposed_bands`, `io.stored: held rows` | a claim of min (overdraft) to want, at most half the room | never governs | yes: `Access.hpp:249-250`, `Gather.cpp:224`, `Stored.cpp:114` |
 
 ### Every budget::Claim
@@ -323,7 +323,7 @@ sequenceDiagram
 - **Closing.** A temporary of 64 MiB or more is unmapped on the closer thread, at most 4 waiting
   (`MemoryMapper.cpp:706-707, 730-786, 1453`); its resident pages are `Held::closing` meanwhile.
   POSIX unlinks a temporary's name as soon as `set_temporary(true)` runs (`:295`), which
-  `initialize_storage` calls right after mapping (`PersistentObject.cpp:209`).
+  `new_storage` calls right after mapping (`PersistentObject.cpp:209`).
 - **Pending storage.** `MemoryMapper::pending(producer, recipe)` (`:352-363`); every accessor calls
   `ensure()`; `realize` runs the recipe's `before_realize`, then the runner (the bindings' GIL
   releaser), `call_once` (`:377-386, 435-442`). The producer runs under `Plan::Outside`
@@ -345,11 +345,11 @@ sequenceDiagram
   (`MemoryMapper.cpp:23-26`), `bump_version` drops the cache and makes a private mapping writable
   (`MemoryMapper.hpp:221-233`); entries carry the version and optional `CacheCheck`s run once, at
   the first lookup (`:238-263`): a saved derived value is checked lazily, not at load.
-- **`ObjectFactory` decides nothing about memory.** It forwards to `make_matrix` / `adopt_matrix`
+- **`ObjectFactory` decides nothing about memory.** It forwards to `detail::build_matrix` / `adopt_matrix`
   (`ObjectFactory.cpp:28, 79`); `storage_bytes` is the class's own size rule for plans
   (`:38-48`, used by `result_bytes_of`, `EntryPlan.cpp:15-19`). Placement happens in the class
-  constructor through `initialize_storage` (`PersistentObject.cpp:143-227`).
-- **`initialize_storage` refuses impossible shapes first** (`PersistentObject.cpp:157-175`) and maps
+  constructor through `new_storage` (`PersistentObject.cpp:143-227`).
+- **`new_storage` refuses impossible shapes first** (`PersistentObject.cpp:157-175`) and maps
   a zero-byte opened storage as `:memory:` (`:190-192`).
 - **`ProcessState.cpp` is not memory state.** It holds `lazy_enabled`, the derived cache's counters
   and switches and the access counter (`ProcessState.cpp:14-45`).
@@ -481,7 +481,7 @@ Columns as in the [[internals/Architecture|engine map]], section 4. "Sink" is `i
 
 | Routine (entry) | dtype | class | family / kernel | reads | plan | sizes | writes | scratch | progress | lazy / derived |
 |---|---|---|---|---|---|---|---|---|---|---|
-| new object (`initialize_storage`, `PersistentObject.cpp:143`) | n/a | n/a | n/a | n/a | yes: `Plan::place` under the governing plan, else the budget | n/a | n/a | pool block for RAM | n/a | n/a |
+| new object (`new_storage`, `PersistentObject.cpp:143`) | n/a | n/a | n/a | n/a | yes: `Plan::place` under the governing plan, else the budget | n/a | n/a | pool block for RAM | n/a | n/a |
 | new file's write route (`MemoryMapper` ctor, `MemoryMapper.cpp:82`) | n/a | n/a | n/a | n/a | yes: `Plan::writes` | n/a | decides mapped or explicit | n/a | n/a | n/a |
 | copy on write (`gate`, `copy_storage_now`, `PersistentObject.cpp:68-141`) | n/a | n/a | own | mapping (`:138`) | part: trivial plan by design (`Plan::Outside`, `:106`) | n/a | mapping by design (`RangeWriter.hpp:118-121`) | n/a | blocking ParallelCopy | version bumped, cache dropped (`:90`) |
 | `A.copy()` same class (`Conversions.cpp:246`), unpickle (`bind_matrix.cpp:857`) | given | given | `copy_into` | own: raw source pointer | no (the `pack_as` path has none) | n/a | sink | n/a | ParallelFor ticks | n/a |
@@ -507,7 +507,7 @@ Columns as in the [[internals/Architecture|engine map]], section 4. "Sink" is `i
 ## Key call paths
 
 - **A new result**: the entry's `core::Plan(cost)` (claim, or refusal by `budget::refuse`) ->
-  the class constructor -> `PersistentObject::initialize_storage` -> `Plan::place` (RAM or file) ->
+  the class constructor -> `PersistentObject::new_storage` -> `Plan::place` (RAM or file) ->
   `MemoryMapper` (pool block for RAM; for a file `Plan::writes` decides Mapped or Explicit at
   construction) -> registered with the write-behind.
 - **Reading an operand**: `io::StoredRows` (or `walk_of`) -> `choose_read_route` (RAM, off,

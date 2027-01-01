@@ -19,6 +19,6 @@ They raise for a rectangular operand: `numpy.linalg.LinAlgError` (a `ValueError`
 
 ## Where rectangular shapes are carried
 
-`MatrixBase` / `PersistentObject` store `rows` and `cols`; `ObjectFactory::create_matrix`
+`MatrixBase` / `PersistentObject` store `rows` and `cols`; `ObjectFactory::make`
 takes both; the container stores both; `shape` in Python is `(rows, cols)`. See
 [[guides/NxM Support|NxM Support]].

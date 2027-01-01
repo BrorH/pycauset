@@ -22,8 +22,8 @@ flowchart TB
     subgraph CAT["Catalogue and dispatch"]
         types["Types.hpp: Structure, DataType"]
         traits["MatrixTraits: C++ type to DataType"]
-        disp["DTypeDispatch: offered, ClassOf, make_matrix, open_matrix, adopt_matrix, visit_matrix"]
-        fac["ObjectFactory: create_matrix, identity_matrix, storage_bytes, clone_matrix"]
+        disp["DTypeDispatch: offered, ClassOf, open_matrix, adopt_matrix, visit_matrix"]
+        fac["ObjectFactory: make, identity_matrix, storage_bytes, clone_matrix"]
         cq["ClassQuestions: cls::as, expect, bit_view, typed_window, stored_diagonal"]
     end
     subgraph OBJ["Objects"]
@@ -193,10 +193,10 @@ classDiagram
 |---|---|---|---|---|---|---|
 | Enums | `core/Types.hpp` | `Structure` (codes 0 to 11, 8 unused), `DataType` (14 dtypes, code 7 removed), the dtype name table, kind predicates, the storage tier | `dtype_name`, `is_*_dtype`, `is_storage_tier` | everything | none | [[internals/DType System|DType System]] |
 | Type traits | `core/MatrixTraits.hpp` | C++ element type to `DataType` | `MatrixTraits<T>::data_type` | classes, dispatch | none | Adding Types |
-| Catalogue and dispatch | `core/DTypeDispatch.hpp` | which (structure, dtype) pairs exist (`offered`), which class holds each (`ClassOf`), tag to class without RTTI | `offered`, `is_offered`, `make_matrix`, `open_matrix`, `adopt_matrix`, `visit_matrix`, `visit_dtype`, `visit_dtype_in`, `with_blas_data` | factory, bindings, persistence, entries | `cls::expect` | Adding Types |
-| Object factory | `core/ObjectFactory.hpp/.cpp` | new storage, zero blocks, a class's storage size for a plan | `create_matrix`, `identity_matrix`, `one_element`, `storage_bytes`, `clone_matrix`, `create_vector` | entries, kernels, `MatrixBase::clone`, `EntryPlan` | `make_matrix`, `adopt_matrix` | Adding Types |
+| Catalogue and dispatch | `core/DTypeDispatch.hpp` | which (structure, dtype) pairs exist (`offered`), which class holds each (`ClassOf`), tag to class without RTTI | `offered`, `is_offered`, `open_matrix`, `adopt_matrix`, `visit_matrix`, `visit_dtype`, `visit_dtype_in`, `with_blas_data` | factory, bindings, persistence, entries | `cls::expect` | Adding Types |
+| Object factory | `core/ObjectFactory.hpp/.cpp` | new storage, zero blocks, a class's storage size for a plan | `make`, `identity_matrix`, `storage_bytes`, `clone_matrix` | `Plan::make` only (`make`); `MatrixBase::clone`, `EntryPlan` | `detail::build_matrix`, `adopt_matrix` | Adding Types |
 | Class questions | `core/ClassQuestions.hpp` | which class an object is, by tag | `cls::as`, `expect`, `bit_view`, `closure`, `typed_window`, `stored_diagonal`, `holds_structure` | entries, families, kernels | none | OPERATOR_LAYER.md |
-| Persistent object | `core/PersistentObject.hpp/.cpp` | the storage handle, view state, write gate (copy on write, fork, loaded files, version bump), placement of new storage, write policy | `ensure_unique`, `ensure_unique_whole`, `initialize_storage`, `adopt_storage`, `set_scalar` | every class, `Destination` | `MemoryMapper`, `core::Plan::place`, `ParallelCopy` | [[internals/Memory and Data|Memory and Data]] |
+| Persistent object | `core/PersistentObject.hpp/.cpp` | the storage handle, view state, write gate (copy on write, fork, loaded files, version bump), placement of new storage, write policy | `ensure_unique`, `ensure_unique_whole`, `new_storage`, `adopt_storage`, `set_scalar` | every class, `Destination` | `MemoryMapper`, `core::Plan::place`, `ParallelCopy` | [[internals/Memory and Data|Memory and Data]] |
 | Matrix base | `matrix/MatrixBase.hpp`, `src/matrix/MatrixBase.cpp` | logical shape, window offsets, the clone helpers, element access | `view_clone`, `scaled_clone`, `transposed_clone`, `windowed_clone`, `get_element_as_*`, `as_bit_view` | everything | `ObjectFactory::clone_matrix`, `compose_factors` | Architecture.md |
 | Storage classes | `DenseMatrix.hpp`, `DenseBitMatrix.hpp/.cpp`, `TriangularMatrix.hpp/.cpp`, `TriangularBitMatrix.hpp/.cpp`, `SymmetricMatrix.hpp`, `DiagonalMatrix.hpp`, `IdentityMatrix.hpp` | one class per structure for every dtype; each a layout, `get`/`set` (the stored value), `element_as_*` (the view rule) | `get`, `set`, `fill`, `data`, `transpose`, `multiply_scalar`, `storage_bytes` | dispatch, readers, kernels | `view_value`, the write gate | Adding Types |
 | Bit views | `matrix/BitClosureMatrix.hpp` | `C +- C.T` and `k * C` (with a diagonal shift) read from C's bits; materialized on the first write | `BitClosure<T>`, `BitScaledMatrix<T>`, `bit_unit`, `cells`, `cell_key`, `materialized_copy` | element-wise, scalar ops, map family, value bounds, eigensolvers, matvec, value reader | `ParallelFor`, `access::layout_of`, `view_value` | `LAZY.md` L2 |
@@ -279,8 +279,8 @@ classDiagram
   opens a section of the staging file under `SectionStorage`, makes the save's plan
   (`entry_plan("save", ...)`), declines when the plan places the payload in RAM, then calls
   `produce()` under a fresh `Destination(section)`: `produce` does not set `Destination::Aside`, and
-  whichever routine makes the result, its new storage is the section
-  (`PersistentObject::initialize_storage` asks `Destination::take_new_storage`). The
+  whichever routine declares the result, the section is its storage
+  (`core::Stores::result` asks `Destination::claim`). The
   mapper is then `fulfil`led by `_take_saved` with the saved file mapped copy-on-write (`:445-457`).
 - **Consumers that read a recipe instead of realizing it**:
   - matrix-vector products (`matrix_vector_multiply`, `MatVec.cpp:976-1100`, and `vector_matrix_multiply`
@@ -335,7 +335,7 @@ classDiagram
   the derived algebra relates them by their set value (`DerivedAlgebra.hpp:84-91`). Only a write materializes them.
 - **Materialization bypasses the shared layers.** A write calls `materialize_in_place` -> `packed(false)`
   (`BitClosureMatrix.hpp:280-316`, `:456-487`): the packed class made with `std::make_unique` (not
-  `ObjectFactory`, no Cost, no plan of its own, only `Plan::place` through `initialize_storage`), rows
+  `ObjectFactory`, no Cost, no plan of its own, only `Plan::place` through `new_storage`), rows
   written through `Layout::writable_row` on `ParallelFor` (raw, not the sink, no LongRun tick).
   `materialized_copy` of an already written view is a serial `set()` loop over n^2 / 2 elements, each
   through the write gate (`:215-223`, `:406-424`).
@@ -437,7 +437,7 @@ classDiagram
 ### Block matrices
 
 - **A grid's cache is per object, not per grid.** `BlockMatrix::clone`, `of_leaves` and the constructors
-  all reach `init_storage` -> `initialize_storage(0, ...)`, a new 0-byte `MemoryMapper`
+  all reach `init_storage` -> `open_storage(0, ...)`, a new 0-byte `MemoryMapper`
   (`BlockMatrix.cpp:103-128`). So `G.T`, `2 * G`, `resolved()` and every clone have their own version
   and an empty cache: the derived algebra never relates G and G.T; a grid's derived values hold
   for the same object only.
@@ -492,7 +492,7 @@ Columns as in the [[internals/Architecture|engine map]], section 4. "n/a" where 
 | element write `A[i, j] = x` (`set` -> `ensure_unique(runs)`, `DenseMatrix.hpp:116`) | yes (NumPy's cast) | part: a structural zero refused or the grid leaf made dense (`BlockMatrix.cpp:263-265`) | n/a | part: the copy placed by `Plan::Outside` (`PersistentObject.cpp:176`) | n/a | part: raw element store, the copy by `ParallelCopy` (`:208`) | n/a | n/a | yes: bumps the version (`:160`) |
 | closures `C +- C.T`, `2C - 2C.T`, shifts `C +- cI` (`try_bit_closure`, `try_view_closure`, `bit_shift`, `Elementwise.cpp:47-175`) | yes (result dtype from the promotion table; shift values from a 3 x 3 probe `:144-175`) | yes | n/a | n/a | n/a | n/a | n/a | n/a | yes: views over bits, keyed with `cell_key` |
 | cast views `k * C` (`map::two_valued_as`, `MapFamily.hpp`) | yes + bounds | yes | n/a | n/a | n/a | n/a | n/a | n/a | yes |
-| bit-view write or `materialize` (`materialize_in_place`, `packed`, `materialized_copy`; `BitClosureMatrix.hpp:215-316`, `:406-487`) | yes | yes | own: `Layout::stored_row` of C | no: no Cost; `Plan::place` only through `initialize_storage` | n/a | no: `writable_row` raw; a written view's copy by `set()` per element | n/a | no: `ParallelFor`, no LongRun tick | n/a |
+| bit-view write or `materialize` (`materialize_in_place`, `packed`, `materialized_copy`; `BitClosureMatrix.hpp:215-316`, `:406-487`) | yes | yes | own: `Layout::stored_row` of C | no: no Cost; `Plan::place` only through `new_storage` | n/a | no: `writable_row` raw; a written view's copy by `set()` per element | n/a | no: `ParallelFor`, no LongRun tick | n/a |
 | lazy product `A @ B` (`lazy_product`, `LinearAlgebra.cpp:325-357`) | yes (`promotion::resolve`; path count dtype by n) | yes (`resolve_product_structure`) | recipe | no at creation; the eager product's plan at realization | n/a | pending | n/a | n/a | yes: depth 8, size floor, lazy switch; ignores an open destination |
 | lazy `A + B`, `A - B`, `A * B` (`lazy_zip`, `Elementwise.cpp:527-578`) | yes + bounds (`:551-563`) | yes (`zip::result_class`) | recipe | no at creation | n/a | pending | n/a | n/a | yes: declines under a destination |
 | lazy `abs` (`lazy_abs`, `ElementwiseMath.cpp:429-450`) | part: float32 / float64 only | yes (`pattern::unary_result`) | recipe | no at creation | n/a | pending | n/a | n/a | yes |
@@ -513,7 +513,7 @@ Columns as in the [[internals/Architecture|engine map]], section 4. "n/a" where 
 | grid product (`block::matmul`, `BlockOps.cpp:212-260`) | part: as above | yes | yes (each leaf product's) | yes: per term (`dense_product_sum` makes its result under the first term's plan) | the leaf products' | the leaf products' | n/a | the leaf products' | part: a single-term leaf may be a pending product |
 | grid element write (`writable_leaf`, `BlockMatrix.cpp:252-267`) | yes (grid dtype) | part: the leaf converted to dense to hold one element | n/a | n/a | n/a | part: a whole-leaf `convert` for one element | n/a | n/a | yes: the grid's write gate |
 | `refine_partitions` (`bind_block.cpp:91-102`) | yes | part: cut non-dense leaves copied dense or packed (`BlockOps.cpp:150-161`) | part: `window_copy` | no | n/a | part: copies | n/a | n/a | n/a |
-| `ObjectFactory::create_matrix` / `make_matrix` | yes (catalogue) | yes | n/a | yes: `initialize_storage` -> `Plan::place` | n/a | n/a | n/a | n/a | n/a |
+| `ObjectFactory::make` (by `Plan::make`) | yes (catalogue) | yes | n/a | yes: `new_storage` -> `Plan::place` | n/a | n/a | n/a | n/a | n/a |
 
 ## Key call paths
 

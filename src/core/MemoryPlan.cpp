@@ -18,6 +18,7 @@
 #include "pycauset/vector/VectorBase.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <chrono>
 #include <condition_variable>
@@ -85,18 +86,9 @@ struct Plan::State {
     };
     std::vector<Watched> watched;
     double passes = 1.0;
-    bool makes_all = false;  // Cost::makes_all
-    // The decision (Decision.hpp's record), and what places by it: each temporary and result, by its id
-    // (Plan::make), or matched to the call's new storage by its bytes in their declared order.
-    Decision decision;
-    struct Slot {
-        uint64_t bytes;
-        bool kept, used;
-        double passes = 1.0;  // its reads past the memory, as the decision predicted (the I/O check's)
-        int made = -1;        // its index in the cost's Stores (placed by it); -1: matched by its bytes
-    };
-    std::mutex slots_m;
-    std::vector<Slot> slots;
+    Decision decision;  // (Decision.hpp's record; where it puts what the plan makes: Stores::Declared::kept)
+    // The reads past the memory the decision predicted of each storage the plan makes (the I/O check's).
+    std::array<double, Stores::kMost> made_passes{};
     // A composed plan's parts: for each, the part's operands as the decision's storages (Part::map).
     std::vector<std::vector<int>> part_maps, part_makes;  // (and as the composed cost's own: Model::P::makes)
     bool is_part = false;      // a nested plan that took its part's decision
@@ -360,23 +352,20 @@ Residency record(Plan::State& s, const MemoryMapper& m, uint64_t bytes) {
     std::lock_guard<std::mutex> lock(s.records_m);
     for (const auto& k : s.records)
         if (k.first == &m) return k.second;
-    // A declared temporary the plan placed (the call made it after the plan): where the decision
-    // put it (a factor written to a file is read past the memory however much room is left), its
-    // reads held to the decision's passes under the I/O check, as an operand's are.
-    Residency r = Residency::Resident;
-    bool decided = false;
-    if (!m.is_heap()) {
-        const std::lock_guard<std::mutex> slots(s.slots_m);
-        for (const Plan::State::Slot& slot : s.slots)
-            if (slot.used && !slot.kept && slot.bytes == m.get_data_size() && !decided) {
-                decided = true, r = Residency::Streamed;
-                if (io_ledger::checking()) io_ledger::declare(m.get_data(PYCAUSET_READ), std::max(1.0, slot.passes));
-            }
-    }
-    if (!decided) r = classify(m, bytes, s.resident_room);
+    const Residency r = classify(m, bytes, s.resident_room);
     s.records.push_back(record_entry(m, r));
     if (r == Residency::Resident) hold_range(s, m, bytes);
     return r;
+}
+
+// A storage the governing plan `s` made and put in a file: read past the memory however much room is left, its
+// reads held to the decision's `passes` under the I/O check, as an operand's are.
+void record_made(Plan::State& s, const MemoryMapper& m, double passes) {
+    if (m.is_heap()) return;  // (the thread's request for RAM won)
+    std::lock_guard<std::mutex> lock(s.records_m);
+    std::erase_if(s.records, [&](const Plan::State::Record& k) { return k.first == &m; });  // (a freed storage's, at its address)
+    s.records.push_back(record_entry(m, Residency::Streamed));
+    if (io_ledger::checking()) io_ledger::declare(m.get_data(PYCAUSET_READ), std::max(1.0, passes));
 }
 }  // namespace
 
@@ -981,7 +970,6 @@ PYCAUSET_NOINLINE void Plan::take_part(const Cost& cost, Handed handed) {
 
 Plan::Plan(const Cost& cost, Handed handed) : s_(std::make_unique<State>()), stores_(cost) {
     State& s = *s_;
-    s.makes_all = cost.makes_all;
     s.op = name_of(cost);
     State* const outer = t_governing;
     if (handed.of_) {
@@ -1097,8 +1085,9 @@ Plan::Plan(const Cost& cost, Handed handed) : s_(std::make_unique<State>()), sto
         if (st.kind == Store::Operand || st.into) continue;  // (a destination's storage is there already)
         if (!st.anon) declared = sat_add(declared, st.bytes);
         if (!pick.kept[i]) all_in = false, files = sat_add(files, st.anon ? 0 : st.bytes);
-        if (!st.anon) s.slots.push_back({st.bytes, pick.kept[i] != 0, false, pick.streamed[i], st.made});
-        if (st.made >= 0) stores_.at_[st.made].kept = pick.kept[i] ? 1 : 0;
+        if (st.made < 0) continue;
+        stores_.at_[st.made].kept = pick.kept[i] ? 1 : 0;
+        s.made_passes[static_cast<size_t>(st.made)] = pick.streamed[i];
     }
     const uint64_t want = wanted();
     // What it declares and does not keep, its results' and temporaries' files, checked against the backing
@@ -1112,19 +1101,16 @@ Plan::Plan(const Cost& cost, Handed handed) : s_(std::make_unique<State>()), sto
         pycauset::require_storage_room(files, s.op);
     s.unspent = claimed() > pick.work ? claimed() - pick.work : 0;
     // The storage the call may create: what it declares, and its routes' bound on what they write beside it.
-    uint64_t storage = std::numeric_limits<uint64_t>::max();
-    if (cost.bound_storage) {
-        uint64_t temp_bound = 0;
-        for (int p = 0; p < s.decision.n_parts; ++p) {
-            const Cost& k = cost.n_parts ? *cost.parts[p].cost : cost;
-            temp_bound = std::max(temp_bound, k.routes[pick.routes[static_cast<size_t>(p)]].temp_bytes);
-        }
-        storage = sat_add(cost.result_bytes, std::max(temp_bound, declared - std::min(declared, cost.result_bytes)));
+    uint64_t temp_bound = 0;
+    for (int p = 0; p < s.decision.n_parts; ++p) {
+        const Cost& k = cost.n_parts ? *cost.parts[p].cost : cost;
+        temp_bound = std::max(temp_bound, k.routes[pick.routes[static_cast<size_t>(p)]].temp_bytes);
     }
-    // A plan that makes all of its call's storage counts its own only. What a step inside the call creates is in the
+    const uint64_t storage = sat_add(cost.result_bytes, std::max(temp_bound, declared - std::min(declared, cost.result_bytes)));
+    // A plan counts its own storage only. What a step inside the call creates is in the
     // step's plan, and charged to the call like the rest (charge), so it is added to what the call may create
     // (cumsum(C + C.T) past the memory was refused for the mirrored bits its reader writes).
-    if (outer && outer->makes_all) {
+    if (outer) {
         uint64_t bound = outer->bound.load(std::memory_order_relaxed);
         while (!outer->bound.compare_exchange_weak(bound, sat_add(bound, storage), std::memory_order_relaxed)) {
         }
@@ -1135,7 +1121,7 @@ Plan::Plan(const Cost& cost, Handed handed) : s_(std::make_unique<State>()), sto
         bool ram_routes = true;  // (an out-of-core route places what it did not declare in files)
         for (const int r : pick.routes) ram_routes &= r == 0;
         s.spill = known && (!all_in || !ram_routes);
-        if (cost.bound_storage) s.bound = std::max(storage, room);
+        s.bound = std::max(storage, room);
         s.file_room->store(room > claimed() ? room - claimed() : 0);
         s.grant = new Grant;
         s.grant->work.store(std::min(claimed(), pick.work), std::memory_order_relaxed);
@@ -1270,7 +1256,6 @@ thread_local bool t_serves = false;  // a thread that runs no operation (serve_o
 // The storage a plan is making on this thread (Plan::make), while it makes it.
 struct Making {
     Plan::State* by;
-    int id;
     int kept;  // Stores::Declared::kept
     const Making* before;
 };
@@ -1312,9 +1297,9 @@ bool Plan::place(uint64_t bytes) {
     State* const s = t_governing;
     const Making* const m = t_making;
     // The I/O check: storage of 1 MiB or more placed inside an operation with no governing plan
-    // (and not the user's: Outside) is a result or temporary nobody planned; under a plan that makes
-    // every storage of its call (Cost::makes_all), one it did not make (core/IoLedger.hpp).
-    if ((!s || (s->makes_all && !m)) && bytes >= (uint64_t{1} << 20) && t_outside_depth == 0 && io_ledger::checking())
+    // (and not the user's: Outside) is a result or temporary nobody planned; under a plan, one no plan
+    // made (core/IoLedger.hpp).
+    if ((!s || !m) && bytes >= (uint64_t{1} << 20) && t_outside_depth == 0 && io_ledger::checking())
         if (const char* op = s ? s->op : operation_name(NameKey())) {
             char line[200];
             std::snprintf(line, sizeof line, s ? "undeclared: %s placed %llu bytes its plan did not declare"
@@ -1322,28 +1307,12 @@ bool Plan::place(uint64_t bytes) {
                           op, static_cast<unsigned long long>(bytes));
             io_ledger::breach(line);
         }
-    // Where the decision put it, kept (drawn from the claim) or in a file: the storage the governing plan makes, by
-    // its id; else a declared one of these bytes (the first unplaced); else what a nested plan that makes it decided.
+    // (Small storage is not charged: a step's trivial plan states none of it.)
     if (s && bytes >= budget::kSmallBytes) {
-        const bool own = m && m->by == s;
-        int slot = -1;
-        {
-            const std::lock_guard<std::mutex> lock(s->slots_m);
-            for (Plan::State::Slot& q : s->slots)
-                if (!q.used && (own ? q.made == m->id : q.made < 0 && q.bytes == bytes)) {
-                    q.used = true;
-                    slot = q.kept ? 1 : 0;
-                    break;
-                }
-        }
-        if (slot < 0 && m) slot = m->kept;
-        if (slot == 0) {
-            charge(*s, bytes);
-            return budget::thread_request() == budget::kInRam;
-        }
+        charge(*s, bytes);
+        // Where the plan that makes it put it: kept (drawn from the claim below), or in a file.
+        if (m && m->kept == 0) return budget::thread_request() == budget::kInRam;
     }
-    // (Small storage under a plan that makes all of its call's: a step's trivial plan states none of it.)
-    if (s && (bytes >= budget::kSmallBytes || !s->makes_all)) charge(*s, bytes);
     const bool covered = s && (draw(*s, bytes) || (m && m->by != s && draw(*m->by, bytes)));
     if (s && !covered && s->spill && bytes >= budget::kSmallBytes && budget::thread_request() != budget::kInRam)
         return false;  // (the call's storage past its claim: a file, see the constructor)
@@ -1352,13 +1321,21 @@ bool Plan::place(uint64_t bytes) {
 
 template <typename Build>
 auto Plan::making(StoreId id, const Build& build) {
-    const Making now{s_.get(), id.at, id.at >= 0 && id.at < stores_.n_ ? stores_.at_[id.at].kept : -1, t_making};
+    const int kept = id.at >= 0 && id.at < stores_.n_ ? stores_.at_[id.at].kept : -1;
+    const Making now{s_.get(), kept, t_making};
     struct Until {  // (the class's constructor throws for a shape past what can be stored)
         ~Until() { t_making = t_making->before; }
     };
     t_making = &now;
     const Until until;
-    return build();
+    auto made = build();
+    if (kept == 0 && s_.get() == t_governing) record_made(*s_, *made->require_mapper(), s_->made_passes[static_cast<size_t>(id.at)]);
+    return made;
+}
+
+bool Plan::in_ram(StoreId id) const {
+    const Stores::Declared& d = stores_.at_[id.at];
+    return d.kept < 0 ? budget::place_in_ram(d.bytes, false) : d.kept == 1 || budget::thread_request() == budget::kInRam;
 }
 
 // The composed cost's storage that `id` of this part is (-1: the part's own).

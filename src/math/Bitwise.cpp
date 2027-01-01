@@ -6,6 +6,7 @@
 //   kernels:    the zip family (ZipBitwise.cpp): integers in their compute dtype, stored as the
 //               result's (bitwise results commute with the modular narrowing); bool as a
 //               predicate whose bits come word by word. ~a is a ^ (all ones).
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/BlockOps.hpp"
 #include "pycauset/math/Bitwise.hpp"
 #include "pycauset/math/DtypeRules.hpp"

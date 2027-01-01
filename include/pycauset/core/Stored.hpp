@@ -72,9 +72,7 @@ public:
     Stored(VectorBase& v, bool whole, bool scattered = false);  // a vector of values (not bits): n stored rows of one value
     // The writer of a result a BLAS routine writes where it lies, when that is a file, to hand it each part as it is written
     // (none for a view, whose rows are not the storage's).
-    static std::optional<Stored> of_file(MatrixBase& m) {
-        return m.is_file_backed() && !m.is_subview() ? std::optional<Stored>(std::in_place, m, /*whole=*/false) : std::nullopt;
-    }
+    static std::optional<Stored> of_file(MatrixBase& m);
     ~Stored();  // a rectangle's buffer never passed to done() (the caller threw) goes back to the pool
     Stored(const Stored&) = delete;
     Stored& operator=(const Stored&) = delete;

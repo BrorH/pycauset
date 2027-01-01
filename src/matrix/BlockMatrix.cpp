@@ -101,7 +101,7 @@ void BlockMatrix::init_storage(DataType dtype) {
     data_type_ = dtype == DataType::UNKNOWN ? block_dtype(leaves_) : dtype;
     // No payload of its own (the leaves hold the values): a storage of 0 bytes carries the
     // version and the derived-value cache, as an identity's.
-    initialize_storage(0, "", "block", 0, Structure::BLOCK, data_type_, rows_, cols_);
+    open_storage(0, "", 0, Structure::BLOCK, data_type_, rows_, cols_);
 }
 
 std::unique_ptr<BlockMatrix> BlockMatrix::of_leaves(std::vector<uint64_t> row_parts, std::vector<uint64_t> col_parts,

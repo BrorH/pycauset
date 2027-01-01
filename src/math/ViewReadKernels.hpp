@@ -421,7 +421,7 @@ bool reads_by_tiles(const MatrixBase& a) {
 }
 template <typename C>
 bool reads_stored(const MatrixBase& a) {
-    return a.get_structure() != Structure::BLOCK && typed_readable(a) && values::Reader<C>(a).reads_stored();
+    return a.get_data_type() == MatrixTraits<C>::data_type && is_plain(a) && typed_readable(a) && values::Reader<C>(a).reads_stored();
 }
 // Storage read by its rows, dense or past the memory, goes by bands of rows, each row's run of the columns read once and turned
 // in memory. Read as columns of the transposed view, its pieces of 16 columns took 128 bytes of every stored row a tile, and
@@ -432,8 +432,7 @@ template <typename C>
 bool columns_by_bands(const MatrixBase& a) {
     if (a.get_structure() == Structure::BLOCK || !typed_readable(a)) return true;
     const values::Reader<C> r(a);
-    const auto stored = a.shared_mapper();
-    return !r.tiles() && (r.reads_stored() || (stored && core::Plan::of(*stored) != core::Residency::Resident));
+    return !r.tiles() && (reads_stored<C>(a) || !r.in_memory());
 }
 template <typename C>
 void read_columns(const MatrixBase& a, uint64_t r0, uint64_t r1, uint64_t j0, uint64_t j1, C* s, uint64_t band_bytes) {

@@ -74,16 +74,20 @@ struct WriteRun {
 
 class MemoryMapper {
 public:
-    // size is the size of the DATA section.
-    // private_writes: map an existing file copy-on-write. Reads come from the file; a written
+    // New bytes: RAM (":memory:") or a new file of this name, for PersistentObject alone (key::NewBytes).
+    MemoryMapper(pycauset::key::NewBytes, const std::string& filename, size_t data_size);
+
+    // An existing file: data_size bytes (the DATA section) from `offset`. ":memory:" names no file: refused.
+    // Shared: writes reach the file.
+    // Private: map an existing file copy-on-write. Reads come from the file; a written
     // page becomes private memory; the file never changes. Used for saved snapshots (pc.load).
     // The mapping is read-only until the write gate (bump_version) first opens it: Windows
     // charges a copy-on-write view's every page to the commit limit when it is mapped, so a
     // loaded file that is only read charges nothing (535; a 41.5 GB file took 41.5 GB of commit
     // at each load). A private mapping cannot be remapped.
-    // section: bytes [offset, offset + data_size) of an existing file being written (SectionStorage).
-    MemoryMapper(const std::string& filename, size_t data_size, size_t offset = 0, bool create_new = false,
-                 bool private_writes = false, bool section = false);
+    // Section: bytes [offset, offset + data_size) of an existing file being written (SectionStorage).
+    enum class Open : uint8_t { Shared, Private, Section };
+    MemoryMapper(const std::string& filename, size_t data_size, size_t offset = 0, Open open = Open::Shared);
     ~MemoryMapper();
 
     PYCAUSET_DOOR(raw_write) void* get_data(pycauset::key::Raw);
@@ -394,6 +398,7 @@ private:
 
     struct PendingTag {};
     explicit MemoryMapper(PendingTag);
+    MemoryMapper(const std::string& filename, size_t data_size, size_t offset, Open open, bool create_new);
     void realize() const;
     void realize_now() const;
     std::shared_ptr<MemoryMapper> run_producer() const;   // null when realized meanwhile

@@ -408,26 +408,33 @@ void bind_persistence(py::module_& m) {
     // then its checksum read back: (bytes, checksum). None when the storage is not pending, the
     // save's plan would place it in RAM, or its route did not take the section (another class): save
     // then writes it as it writes any storage (computed first, as a realize computes it).
-    m.def("_save_pending", [payload_checksum](const pycauset::MatrixBase& mat, const std::string& path,
+    // The storage (structure, stored shape, diagonal) of a plan of what a save writes: made in RAM and written once (the
+    // faster way: a file mapping's first writes fault page by page), or past the memory straight into the section of
+    // `path` at `offset`, which is opened (null: in RAM).
+    struct SavePlan {
+        pycauset::core::Plan plan;
+        std::unique_ptr<pycauset::MatrixBase> section;
+    };
+    const auto save_plan = [](const pycauset::MatrixBase& mat, const pycauset::core::Shape& shape, const std::string& path, uint64_t offset) {
+        const pycauset::MatrixBase* const in[] = {&mat};
+        pycauset::EntryCost cost(in);
+        cost.result_file = false;
+        const pycauset::core::StoreId id = cost.returned("result", shape, pycauset::core::How::Placed);
+        SavePlan s{pycauset::entry_plan(cost), nullptr};
+        if (s.plan.in_ram(id)) return s;
+        const pycauset::SectionStorage writing;
+        s.section = pycauset::open_matrix(shape.structure, shape.dtype, shape.rows, shape.cols, path, offset, 0, 1.0, false,
+                                          pycauset::MatrixOptions{shape.has_diagonal});
+        return s;
+    };
+    m.def("_save_pending", [payload_checksum, save_plan](const pycauset::MatrixBase& mat, const std::string& path,
                                               uint64_t offset) -> py::object {
         const auto mp = mat.shared_mapper();
         if (!mp || !mp->is_pending() || mat.is_subview()) return py::none();
         const bool t = mat.is_transposed();
         const uint64_t rows = t ? mat.cols() : mat.rows(), cols = t ? mat.rows() : mat.cols();  // the storage's shape
-        const pycauset::MatrixOptions opts{pycauset::cls::stored_diagonal(mat)};
-        std::unique_ptr<pycauset::MatrixBase> section;
-        {
-            const pycauset::SectionStorage writing;
-            section = pycauset::open_matrix(mat.get_structure(), mat.get_data_type(), rows, cols, path, offset, 0, 1.0,
-                                            false, opts);
-        }
-        // The save's plan (its operands' records, the result's place: pycauset::entry_plan): a result
-        // it places in RAM is computed there and written once (the faster way: a file mapping's
-        // first writes fault page by page); one it sends to a file goes here, under that plan.
-        const pycauset::MatrixBase* const in[] = {&mat};
-        const uint64_t payload = section->shared_mapper()->get_data_size();
-        const pycauset::core::Plan plan = pycauset::entry_plan(in, payload, /*result_file=*/false);
-        if (pycauset::core::Plan::place(payload)) return py::none();
+        auto [plan, section] = save_plan(mat, {rows, cols, mat.get_data_type(), mat.get_structure(), pycauset::cls::stored_diagonal(mat)}, path, offset);
+        if (!section) return py::none();
         std::shared_ptr<MemoryMapper> produced;
         bool section_taken = false;
         {
@@ -470,19 +477,11 @@ void bind_persistence(py::module_& m) {
     // write-out of one dense panel of rows at a time made each panel a new storage first, a file
     // of its own past the memory: the result written twice (catalog 600). False when the plan
     // places the values in RAM (the export's panels are the faster way there).
-    m.def("_write_dense_section", [](const pycauset::MatrixBase& mat, const std::string& path, uint64_t offset) {
+    m.def("_write_dense_section", [save_plan](const pycauset::MatrixBase& mat, const std::string& path, uint64_t offset) {
         const pycauset::DataType dt = mat.get_data_type();
         if (dt == pycauset::DataType::BIT) throw std::invalid_argument("_write_dense_section: bool is not stored as NumPy's");
-        std::unique_ptr<pycauset::MatrixBase> section;
-        {
-            const pycauset::SectionStorage writing;
-            section = pycauset::open_matrix(pycauset::Structure::DENSE, dt, mat.rows(), mat.cols(), path, offset, 0,
-                                            1.0, false, pycauset::MatrixOptions{});
-        }
-        const uint64_t bytes = section->shared_mapper()->get_data_size();
-        const pycauset::MatrixBase* const in[] = {&mat};
-        const pycauset::core::Plan plan = pycauset::entry_plan(in, bytes, /*result_file=*/false);  // (as _save_pending's)
-        if (pycauset::core::Plan::place(bytes)) return false;
+        auto [plan, section] = save_plan(mat, {mat.rows(), mat.cols(), dt}, path, offset);
+        if (!section) return false;
         without_gil([](auto& mat, auto section) {
             std::unique_ptr<pycauset::MatrixBase> out;
             {

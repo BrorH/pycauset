@@ -94,14 +94,10 @@ core::Cost cpu::lapack_cost(const char* label, DataType dt, double held, std::in
     for (const MatrixBase* x : loaded) staging = std::max(staging, static_cast<double>(load_staging(*x, dt)));
     const auto bytes = [&](double b) { return b >= 1.8e19 ? UINT64_MAX : static_cast<uint64_t>(b); };
     const uint64_t need = bytes(held + staging);
-    core::Cost c;
-    c.label = label;
     // One route, in RAM: the copy and its workspace claimed for the call;
     // the outputs are placed (in RAM from the claim while they fit, else in files).
-    c.routes[0] = core::Route{"ram.lapack", need, need, 0, 1.0};
+    core::Cost c = core::one_route(label, "ram.lapack", need, 1.0, "LAPACK works on the whole matrix in memory, with its workspace");
     if (writing >= 0) c.routes[0].work_writing = std::min(bytes(writing), need);
-    c.makes_all = true;
-    c.why = "LAPACK works on the whole matrix in memory, with its workspace";
     return c;
 }
 
@@ -116,12 +112,14 @@ struct Held {
         const double width = rules::element_bits(dt) / 8, real = width / (is_complex_dtype(dt) ? 2 : 1);
         bytes = (held + ws.work) * width + ws.rwork * real + ws.iwork * sizeof(lapack_int);
         writing = kept * width;
-        // And OpenBLAS's working buffers, touched by the process's first blocked call and kept after: 1-9 MB for these
-        // routines at n = 800-2,000 on 1 to 20 threads (each in a process of its own, beside its arrays and queried
-        // workspace). Counted for a copy at least that large; a smaller call's share stays within the reserve. (It was
-        // 32 MiB, of which 24 were the speed probe's three blocks: WorkEstimate.cpp claims its own.)
-        constexpr double kBlasBuffers = double(uint64_t{12} << 20);
-        if (held * width >= kBlasBuffers) bytes += kBlasBuffers, writing += kBlasBuffers;
+        // And OpenBLAS's working buffers, a share for each thread, touched by the process's first blocked call and kept
+        // after: up to 34.4 MiB on the maintainer's PC with 20 threads (inv of 1,500; solve of 3,000 27.0; 1 January 2027),
+        // 1-9 MB at n = 800-2,000 on a cloud machine (each call in a process of its own, beside its arrays and workspace).
+        // Counted for a copy of at least 12 MiB; a smaller call's share stays within the reserve. (It was 32 MiB, of which
+        // 24 were the speed probe's three blocks: WorkEstimate.cpp claims its own.)
+        constexpr double kMiB = double(uint64_t{1} << 20);
+        const double buffers = std::max(12.0, 1.75 * static_cast<double>(ThreadPool::get_num_threads())) * kMiB;
+        if (held * width >= 12 * kMiB) bytes += buffers, writing += buffers;
     }
 };
 

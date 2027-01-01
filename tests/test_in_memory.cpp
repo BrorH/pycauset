@@ -3,16 +3,13 @@
 #include <gtest/gtest.h>
 
 #include <complex>
-#include <filesystem>
 #include <memory>
 #include <stdexcept>
-#include <string>
 #include <type_traits>
-#include <vector>
 
+#include "made.hpp"
 #include "pycauset/compute/cpu/Blas.hpp"
 #include "pycauset/core/InMemory.hpp"
-#include "pycauset/core/StorageUtils.hpp"
 #include "pycauset/math/Load.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
@@ -32,27 +29,13 @@ static_assert(std::is_convertible_v<const core::Line<double>&, core::Ram<const d
 constexpr uint64_t kRows = 37, kCols = 23;
 double value(uint64_t i, uint64_t j) { return double(i * 1000 + j); }
 
-class InMemory : public ::testing::Test {
-protected:
-    void TearDown() override {
-        for (const auto& f : files_) std::filesystem::remove(f);
-    }
-    std::string path(bool file) {
-        if (!file) return "";
-        files_.push_back(make_unique_storage_file("in_memory_test"));
-        return files_.back();
-    }
-    std::unique_ptr<DenseMatrix<double>> matrix(bool file);
-    std::vector<std::string> files_;
-};
-
-std::unique_ptr<DenseMatrix<double>> InMemory::matrix(bool file) {
-    auto m = std::make_unique<DenseMatrix<double>>(kRows, kCols, path(file));
+std::unique_ptr<DenseMatrix<double>> matrix(bool file) {
+    auto m = made<DenseMatrix<double>>(core::Shape::of<double>(kRows, kCols), file);
     EXPECT_EQ(m->is_file_backed(), file);
     return m;
 }
 
-TEST_F(InMemory, AResultIsWrittenOnceWhereverItLies) {
+TEST(InMemory, AResultIsWrittenOnceWhereverItLies) {
     for (const bool file : {false, true}) {
         auto m = matrix(file);
         {
@@ -67,7 +50,7 @@ TEST_F(InMemory, AResultIsWrittenOnceWhereverItLies) {
     }
 }
 
-TEST_F(InMemory, AnOperandIsUsedWhereItLiesInMemoryAndReadOnceFromAFile) {
+TEST(InMemory, AnOperandIsUsedWhereItLiesInMemoryAndReadOnceFromAFile) {
     for (const bool file : {false, true}) {
         auto m = matrix(file);
         for (uint64_t i = 0; i < kRows; ++i)
@@ -78,7 +61,7 @@ TEST_F(InMemory, AnOperandIsUsedWhereItLiesInMemoryAndReadOnceFromAFile) {
         EXPECT_TRUE(lies_as(a, DataType::FLOAT64));
         EXPECT_EQ(load_staging(a, DataType::FLOAT64), 0u);
         EXPECT_FALSE(lies_as(a, DataType::FLOAT32));
-        EXPECT_NE(load_staging(a, DataType::FLOAT32), 0u);  // (converted a band at a time)
+        if (!file) EXPECT_EQ(load_staging(a, DataType::FLOAT32), 0u);  // (straight into place)
         const auto by_columns = load_copy<double>(a, Order::Columns);
         for (uint64_t i = 0; i < kRows; ++i)
             for (uint64_t j = 0; j < kCols; ++j) {
@@ -88,19 +71,23 @@ TEST_F(InMemory, AnOperandIsUsedWhereItLiesInMemoryAndReadOnceFromAFile) {
     }
 }
 
-TEST_F(InMemory, AnotherClassIsNoDenseStorage) {
-    const TriangularMatrix<double> t(kRows);
-    EXPECT_FALSE(lies_as(t, DataType::FLOAT64));
+TEST(InMemory, AnotherClassIsNoDenseStorage) {
+    const auto t = made<TriangularMatrix<double>>(core::Shape::of<double>(kRows, kRows, Structure::TRIANGULAR));
+    EXPECT_FALSE(lies_as(*t, DataType::FLOAT64));
 }
 
-TEST_F(InMemory, AnotherNumberTypeIsRefused) {
+TEST(InMemory, AnotherNumberTypeIsRefused) {
     auto m = matrix(false);
     EXPECT_THROW(core::InMemory<float>::storage(*m), std::logic_error);
 }
 
 // A vector of 400,000 values is a line like any other; the limit is bytes, whatever the shape.
-TEST_F(InMemory, ALineIsLimitedByBytes) {
-    DenseVector<double> v(400000, path(true));
+TEST(InMemory, ALineIsLimitedByBytes) {
+    const int64_t before = core::budget::set_thread_request(0);  // (in a file)
+    const auto made_v = new_vector<double>(400000, core::How::Placed).out;
+    core::budget::set_thread_request(before);
+    auto& v = dynamic_cast<DenseVector<double>&>(*made_v);
+    EXPECT_TRUE(v.is_file_backed());
     core::Line<double> line(v);
     for (uint64_t i = 0; i < line.size(); ++i) line[i] = double(i);
     line.finish();

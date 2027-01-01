@@ -1,5 +1,6 @@
 // Products of two vectors (dot, cross) and the norms.
 #include "../compute/cpu/Popcount.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/core/BitWords.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "LinearAlgebraShared.hpp"
