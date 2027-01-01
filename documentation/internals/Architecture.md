@@ -1437,13 +1437,20 @@ date.
 - `src/math/Reductions.cpp`
 - `src/math/StreamWalks.hpp`
 
-**`run.scratch`**: per-tile scratch from the buffer pool (core/BufferPool); 33 files outside its own.
+**`run.scratch`**: per-tile scratch from the buffer pool (core/BufferPool); 43 files outside its own.
 
 - `include/pycauset/core/StoredRows.hpp`
 - `include/pycauset/math/RawRows.hpp`
 - `src/bindings/bind_diagnostics.cpp`
+- `src/bindings/matrix_indexing.cpp`
+- `src/bindings/matrix_indexing.hpp`
 - `src/causet/Sprinkler.cpp`
+- `src/compute/cpu/CpuBlockKrylov.cpp`
+- `src/compute/cpu/CpuIterative.cpp`
+- `src/compute/cpu/CpuKernelsCommon.hpp`
+- `src/compute/cpu/CpuLinalg.cpp`
 - `src/compute/cpu/CpuMatmul.cpp`
+- `src/compute/cpu/CpuMatrixFunctions.cpp`
 - `src/compute/cpu/CpuMatvecHalf.cpp`
 - `src/compute/cpu/CpuMatvecPacked.cpp`
 - `src/compute/cpu/CpuProductPanels.cpp`
@@ -1460,6 +1467,7 @@ date.
 - `src/math/Gather.cpp`
 - `src/math/Kron.cpp`
 - `src/math/LinearAlgebra.cpp`
+- `src/math/LinearAlgebraShared.hpp`
 - `src/math/MatVec.cpp`
 - `src/math/StreamFamily.hpp`
 - `src/math/StreamWalks.hpp`
@@ -1469,9 +1477,11 @@ date.
 - `src/order/Edges.cpp`
 - `src/order/EmbeddedPoints.cpp`
 - `src/order/families/Closure.cpp`
+- `src/order/families/Counts.cpp`
 - `src/order/families/Intervals.cpp`
 - `src/order/families/Paths.cpp`
 - `src/order/families/Products.cpp`
+- `src/order/families/Sweeps.cpp`
 
 **`run.long`**: Ctrl-C and progress inside a routine (core/LongRun); 27 files outside its own.
 
