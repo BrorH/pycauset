@@ -1742,8 +1742,9 @@ std::optional<uint64_t> MaskSelection::find(uint64_t i, uint64_t j) const {
     for (uint64_t p = i * src.per_row(), end = p + src.per_row(); p < end; ++p) {
         const Piece x = piece(p);
         if (j < x.first || j >= x.first + x.bits) continue;
-        if (!bit_at(x.w, j - x.first)) return std::nullopt;
-        return x.k + mask_row_count(x.w, j - x.first);
+        const uint64_t before = mask_row_count(x.w, j - x.first);
+        if (mask_row_count(x.w, j - x.first + 1) == before) return std::nullopt;  // (not set)
+        return x.k + before;
     }
     return std::nullopt;
 }
