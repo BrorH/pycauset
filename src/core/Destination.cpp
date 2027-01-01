@@ -6,6 +6,7 @@
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/core/RangeWriter.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/matrix/BlockMatrix.hpp"
 
@@ -230,6 +231,16 @@ bool assign(MatrixBase& dest, const MatrixBase& result, const std::shared_ptr<Me
         result.get_data_type() != dest.get_data_type() || cls::stored_diagonal(dest) != cls::stored_diagonal(result))
         return false;
     return take_state(dest, result, taken != nullptr);
+}
+
+void hold(MatrixBase& fresh, const MatrixBase& result) {
+    const auto to = fresh.shared_mapper(), from = result.shared_mapper();
+    if (to == from) return;
+    if (!to || !from || result.get_structure() != fresh.get_structure() || result.get_data_type() != fresh.get_data_type() ||
+        result.rows() != fresh.rows() || result.cols() != fresh.cols() || result.is_subview() || result.is_transposed() ||
+        result.is_conjugated() || result.get_scalar() != 1.0 || cls::bit_view(result) || to->get_data_size() != from->get_data_size())
+        throw std::logic_error("compute_fresh: the result is not of the storage's class, or is a view");
+    copy_into(*fresh.require_mapper(), *result.require_mapper());
 }
 
 bool assign(VectorBase& dest, const VectorBase& result) {

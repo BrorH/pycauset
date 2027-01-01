@@ -128,7 +128,6 @@
   "src/math/CausalMatrix.cpp | natural_labelling | set_bit | stays: scattered bits, edge by edge": 1,
   "src/math/Compare.cpp | compare | get_element_as_double | stays: one value asked": 1,
   "src/math/Conversions.cpp | convert | get_element_as_double | stays: one value asked": 1,
-  "src/math/Conversions.cpp | convert | set_element_as_double | waits: Part B, diagonal of a full matrix": 1,
   "src/math/Conversions.cpp | diagonal_from_vector | get | stays: n values of a diagonal, body handed to the shared writer": 1,
   "src/math/Decompositions.cpp | eigh_compute | set_complex | waits: Part B, diagonal of a full matrix": 1,
   "src/math/Decompositions.cpp | inverse_compute | set_complex | waits: Part B, diagonal of a full matrix": 1,
@@ -399,6 +398,7 @@
  },
  "destination": {
   "src/bindings/bind_matrix.cpp | bind_matrix_classes | Destination | held: was in the text count own_destinations": 2,
+  "src/bindings/bind_matrix.cpp | export_values | Destination | ": 2,
   "src/bindings/bind_persistence.cpp | bind_persistence | Destination | held: was in the text count own_destinations": 4,
   "src/core/MemoryMapper.cpp | MemoryMapper::realize_now | Aside | held: was in the text count own_destinations": 1,
   "src/core/MemoryMapper.cpp | MemoryMapper::realize_now | Destination | held: was in the text count own_destinations": 1,

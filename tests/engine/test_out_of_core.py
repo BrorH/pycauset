@@ -191,7 +191,7 @@ def test_an_opened_file_written_past_the_memory_keeps_the_saved_file(n, tmp_path
         m += 1.0
         want += 1.0
         native._write_behind_flush_now()
-        np.testing.assert_array_equal(to_np(m), want)
+    np.testing.assert_array_equal(to_np(m), want)  # (the array needs memory: outside the block)
     np.testing.assert_array_equal(to_np(pc.load(path)), a)
 
 

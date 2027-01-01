@@ -482,16 +482,7 @@ void bind_persistence(py::module_& m) {
         auto [plan, section] = save_plan(mat, {mat.rows(), mat.cols(), dt}, path, offset);
         if (!section) return false;
         without_gil([](auto& mat, auto section) {
-            std::unique_ptr<pycauset::MatrixBase> out;
-            {
-                pycauset::core::Destination into(*section, pycauset::core::Destination::Fresh::Yes);
-                out = pycauset::convert(mat, mat.get_data_type(), pycauset::Keep::Dense);
-            }
-            if (out->shared_mapper() != section->shared_mapper()) {  // another storage: copied in once
-                if (out->shared_mapper()->get_data_size() != section->shared_mapper()->get_data_size() || !pycauset::is_plain(*out))
-                    throw std::logic_error("_write_dense_section: the write-out is not a plain dense storage");
-                pycauset::core::copy_into(*section->require_mapper(), *out->require_mapper());
-            }
+            pycauset::core::compute_fresh(*section, [&] { return pycauset::convert(mat, mat.get_data_type(), pycauset::Keep::Dense); });
         }, mat, own(*section));
         return true;
     }, py::arg("obj"), py::arg("path"), py::arg("offset"));
