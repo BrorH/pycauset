@@ -139,8 +139,8 @@ WriteRoute choose_write_route(MemoryMapper& m, bool whole, bool scattered) {
     return r;
 }
 
-// A file's piece: an eighth of a small one (the stored-rows source reads no wider pieces explicitly).
-static uint64_t copy_piece(uint64_t bytes) { return std::clamp<uint64_t>(bytes / 8, 1, io::kStreamPieceBytes); }
+// A file's piece: a sixteenth of a small one (two are held, and the source reads none wider than an eighth explicitly).
+static uint64_t copy_piece(uint64_t bytes) { return std::clamp<uint64_t>(bytes / 16, 1, io::kStreamPieceBytes); }
 uint64_t copy_held(uint64_t bytes) { return 2 * copy_piece(bytes); }
 
 // m's bytes [0, bytes) from `from`, up the file a piece at a time on the pool's threads (a new Windows file's first

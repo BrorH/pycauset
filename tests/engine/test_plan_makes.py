@@ -645,7 +645,7 @@ class TestAnAssignmentsStorage:
                 source, own = entries[old], entries[nat._storage_key(a)[0]]
                 print(plan["text"], source, own, sep="\n")
                 assert plan["read"] == plan["write"] == size
-                assert size <= source["read"] <= size + 9 * 4096  # (eight pieces, a page at the edge of each)
+                assert size <= source["read"] <= size + 17 * 4096  # (sixteen pieces, a page at the edge of each)
                 assert source["mapped_read"] == source["put"] == 0
                 window = own["mapped_written"]
                 assert own["written"] + 4096 >= size  # (the page beside the file's header: the mapping)
