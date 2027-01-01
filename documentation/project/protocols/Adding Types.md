@@ -20,7 +20,7 @@ there. Now one catalogue decides.
 |---|---|
 | `offered<Structure, T>()` | **the** predicate: does the pair exist? |
 | `ClassOf<Structure, T>::type` | the C++ class holding the pair |
-| `make_matrix` / `open_matrix` / `adopt_matrix` | create, load (persistence), clone: built from the two above |
+| `ObjectFactory::make` / `open_matrix` / `adopt_matrix` | create, load (persistence), clone: built from the two above |
 | `visit_matrix(m, f)` | runtime dispatch to the concrete class: built from the two above |
 | `throw_unsupported(s, dt)` | the error for a pair that does not exist, with the reason |
 

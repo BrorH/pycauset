@@ -57,7 +57,7 @@ between a routine and the shared layer, in four parts. The fourth is new machine
 
 | | Today | After |
 |---|---|---|
-| Result placement | a routine declares its result to its plan, which asks the destination, or gets a temporary file | the place where every new storage is made (`PersistentObject::initialize_storage`) gives a call's result its final home: no routine needs to ask (built) |
+| Result placement | a routine declares its result to its plan, which asks the destination, or gets a temporary file | the place where every new storage is made (`PersistentObject::new_storage`) gives a call's result its final home: no routine needs to ask (built) |
 | Result writes | the shared writer, or raw pointers (about 30 kernels) | the shared writer only, ratcheted to zero by `tools/check_memory.py` |
 | Operand reads | each loop decides its passes; operands undeclared | a call declares each operand and its passes; the plan answers with a group size (how many blocks share one read) and a resident share (how much of it stays in memory across passes) |
 | Cheap forms | dropped when the bytes are built | kept beside the bytes while nothing writes them (the points' chart beside the causal bits) |

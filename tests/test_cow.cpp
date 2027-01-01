@@ -1,4 +1,6 @@
 #include <gtest/gtest.h>
+#include "made.hpp"
+#include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/core/PersistentObject.hpp"
 #include <memory>
@@ -7,7 +9,7 @@ using namespace pycauset;
 
 TEST(CoWTest, DenseMatrixLazyCopy) {
     uint64_t n = 10;
-    auto mat1 = std::make_unique<DenseMatrix<double>>(n, ""); // RAM-backed
+    auto mat1 = made<DenseMatrix<double>>(core::Shape::of<double>(n, n)); // RAM-backed
     mat1->set(0, 0, 1.0);
 
     // Clone
@@ -32,7 +34,7 @@ TEST(CoWTest, DenseMatrixLazyCopy) {
 
 TEST(CoWTest, DenseMatrixLazyCopyWriteOriginal) {
     uint64_t n = 10;
-    auto mat1 = std::make_unique<DenseMatrix<double>>(n, "");
+    auto mat1 = made<DenseMatrix<double>>(core::Shape::of<double>(n, n));
     mat1->set(0, 0, 1.0);
 
     auto mat2_base = mat1->clone();
@@ -46,4 +48,11 @@ TEST(CoWTest, DenseMatrixLazyCopyWriteOriginal) {
     EXPECT_NE(mat1->data(PYCAUSET_READ), mat2->data(PYCAUSET_READ));
     EXPECT_EQ(mat1->get(0, 0), 3.0);
     EXPECT_EQ(mat2->get(0, 0), 1.0);
+}
+
+// ":memory:" names no file: neither a class nor a mapper makes RAM by opening it (new bytes take a key: core/Keys.hpp).
+TEST(CoWTest, OpeningMemoryIsRefused) {
+    EXPECT_THROW(DenseMatrix<double>(2, 2, ":memory:", 0, 0, 1.0, false), std::invalid_argument);
+    EXPECT_THROW(open_matrix(Structure::DENSE, DataType::FLOAT64, 2, 2, ":memory:", 0, 0, 1.0, false, {}), std::invalid_argument);
+    EXPECT_THROW(MemoryMapper(":memory:", 32), std::invalid_argument);
 }

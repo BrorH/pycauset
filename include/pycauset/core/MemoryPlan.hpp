@@ -182,7 +182,7 @@ public:
         for (int i = 0; i < n_; ++i) b = std::max(b, at_[i].bytes);
         return b;
     }
-    // The new bytes of its results (a cost of a routine that makes its own storage still sets it: F2b).
+    // The new bytes of its results.
     uint64_t result_bytes = 0;
 
 private:
@@ -262,10 +262,9 @@ struct Cost : Stores {
     const char* label = "";
     Route routes[4];
     int n_routes = 1;
-    bool bound_storage = true;  // refuse the call's storage past result + temporaries and the room
-    // Every storage of the call is declared in its Stores and made by its plan: one of 1 MiB or more placed any
-    // other way under it is a breach of the I/O check ("undeclared", core/IoLedger.hpp).
-    bool makes_all = false;
+    // (Every storage of the call is declared in its Stores and made by its plan, or by a step's: one of 1 MiB or more
+    // placed any other way is a breach of the I/O check, "undeclared", core/IoLedger.hpp; past what they declared
+    // and the room, refused.)
     // The result, where it is not placed in RAM, is a new file in the backing directory: checked
     // against that directory's disk before it is made (E6d). False for a result written elsewhere
     // (save's payload: a section of the file being saved).
@@ -283,8 +282,7 @@ struct Cost : Stores {
     }
     const Operand& operand(int i) const { return operands ? operands[i] : held[i]; }
     // The index of a storage it declares: its operands come first, then what it declares in that order but
-    // the first result, which is the last. (A routine that makes its own storage still is matched by bytes: the
-    // call's first new storage of the result's exact size is the result: MEMORY_PLAN.md §10.)
+    // the first result, which is the last.
     int index(StoreId id) const {
         const int main = main_result();
         if (id.at == main) return n_storages() - 1;
@@ -295,6 +293,15 @@ struct Cost : Stores {
     const Part* parts = nullptr;
     int n_parts = 0;
 };
+
+// The cost of a routine with one route, which holds `work` bytes of working memory while it runs.
+inline Cost one_route(const char* label, const char* route, uint64_t work, double passes, const char* why) {
+    Cost c;
+    c.label = label;
+    c.routes[0] = Route{route, work, work, 0, passes};
+    c.why = why;
+    return c;
+}
 
 // A cost with the names of the storages it declares, `Ids` a struct of StoreIds (an LU's factor and interchanges): the
 // routine asks its plan for them by these.
@@ -307,7 +314,6 @@ class Composed : public Cost {
 public:
     explicit Composed(const char* name) {
         label = name;
-        makes_all = true;
         parts = parts_;
     }
     Composed(const Composed&) = delete;
@@ -397,6 +403,9 @@ public:
         auto storage = make_words(id, data);
         return {std::move(storage), data};
     }
+
+    // Whether `id` goes in RAM, for a caller that opens another file for it otherwise (a save's section).
+    bool in_ram(StoreId id) const;
 
     const Route& route() const;
     int route_index() const;  // its index in the cost (Cost::routes); 0 with no plan

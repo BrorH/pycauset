@@ -12,20 +12,7 @@ namespace pycauset {
 
 class ObjectFactory {
 public:
-    // --- Matrix Creation ---
-    
-    // Creates a new matrix with the specified dimensions, dtype and structure
-    // (`opts.has_diagonal`: triangular results that keep a diagonal).
-    static std::unique_ptr<MatrixBase> create_matrix(
-        uint64_t rows,
-        uint64_t cols,
-        DataType dtype,
-        Structure mtype,
-        const std::string& backing_file = "",
-        const MatrixOptions& opts = {}
-    );
-
-    // The bytes create_matrix's new storage has: the class's own size rule (its storage_bytes,
+    // The bytes a new matrix's storage has: the class's own size rule (its storage_bytes,
     // which its constructors use), its rows' padding included (a bit row's 64 bytes, a packed
     // row's 64 bits), for a plan made before the matrix is (math/EntryPlan.hpp).
     static uint64_t storage_bytes(uint64_t rows, uint64_t cols, DataType dtype, Structure mtype,
@@ -45,15 +32,6 @@ public:
         bool is_transposed = false
     );
 
-    // --- Vector Creation ---
-
-    static std::unique_ptr<VectorBase> create_vector(
-        uint64_t n, 
-        DataType dtype, 
-        Structure mtype, 
-        const std::string& backing_file = ""
-    );
-
     static std::unique_ptr<VectorBase> clone_vector(
         std::shared_ptr<MemoryMapper> mapper,
         uint64_t rows,
@@ -67,6 +45,7 @@ public:
 private:
     // A storage its call declared (core::Plan::make): only the plan asks for one.
     friend class core::Stores;
+    friend std::unique_ptr<MatrixBase> identity_matrix(uint64_t, uint64_t, DataType, std::complex<double>, bool);  // (no storage)
     static std::unique_ptr<MatrixBase> make(const core::Shape& shape, core::How how);
     static std::unique_ptr<VectorBase> make_vector(const core::Shape& shape, core::How how);
 };
@@ -76,12 +55,5 @@ private:
 // integer dtypes, a bool identity holds no factor.
 std::unique_ptr<MatrixBase> identity_matrix(uint64_t rows, uint64_t cols, DataType dtype,
                                             std::complex<double> factor = 1.0, bool conjugated = false);
-// A 1 x 1 matrix of T's dtype holding `value`: a scalar where a matrix is expected.
-template <typename T>
-std::unique_ptr<MatrixBase> one_element(T value) {
-    auto m = std::make_unique<DenseMatrix<T>>(1, 1, std::string());
-    m->set(0, 0, value);
-    return m;
-}
 
 }

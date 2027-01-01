@@ -128,29 +128,22 @@
     "src/core/MemoryGovernor.cpp": 4
   },
   "own_costs": {
-    "src/compute/cpu/CpuBlockKrylov.cpp": 2,
-    "src/compute/cpu/CpuLinalg.cpp": 2,
-    "src/compute/ooc/SlabLu.cpp": 7,
-    "src/math/LinearAlgebra.cpp": 3,
-    "src/order/families/Products.cpp": 2
+    "src/compute/ooc/SlabLu.cpp": 6,
+    "src/math/LinearAlgebra.cpp": 3
   },
   "own_storage": {
-    "include/pycauset/matrix/BitClosureMatrix.hpp": 6,
+    "include/pycauset/matrix/BitClosureMatrix.hpp": 4,
     "include/pycauset/matrix/SymmetricMatrix.hpp": 1,
     "include/pycauset/matrix/TriangularMatrix.hpp": 1,
     "src/bindings/bind_block.cpp": 1,
     "src/bindings/bind_matrix.cpp": 3,
     "src/bindings/bind_persistence.cpp": 1,
     "src/bindings/matrix_indexing.cpp": 1,
-    "src/math/CausalMatrix.cpp": 1,
     "src/math/Decompositions.cpp": 1,
-    "src/math/Elementwise.cpp": 7,
+    "src/math/Elementwise.cpp": 6,
     "src/math/ValueBounds.cpp": 2,
     "src/matrix/TriangularBitMatrix.cpp": 2,
-    "src/order/RelationMatrix.cpp": 2,
-    "src/order/families/Closure.cpp": 1,
-    "src/order/families/Materialise.cpp": 1,
-    "src/order/families/Restriction.cpp": 1
+    "src/order/RelationMatrix.cpp": 1
   },
   "own_threads": {
     "include/pycauset/compute/cpu/Blas.hpp": 1,

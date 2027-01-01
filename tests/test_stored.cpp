@@ -6,17 +6,16 @@
 
 #include <algorithm>
 #include <atomic>
-#include <filesystem>
 #include <memory>
 #include <random>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "made.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ReadRoute.hpp"
 #include "pycauset/core/RangeWriter.hpp"
-#include "pycauset/core/StorageUtils.hpp"
 #include "pycauset/core/Stored.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/matrix/DiagonalMatrix.hpp"
@@ -109,39 +108,32 @@ protected:
     void TearDown() override {
         core::set_explicit_writes(core::ExplicitWrites::Auto);
         core::set_explicit_reads(core::ExplicitReads::Auto, uint64_t{64} << 20);
-        for (const auto& f : files_) std::filesystem::remove(f);
     }
-    std::string file() {
-        if (!GetParam()) return "";
-        files_.push_back(make_unique_storage_file("stored_test"));
-        return files_.back();
-    }
-    std::vector<std::string> files_;
 };
 
 TEST_P(StoredWrite, Dense) {
-    DenseMatrix<double> m(600, 700, file());
-    write_all(m, GetParam());
+    const auto m = made<DenseMatrix<double>>(core::Shape::of<double>(600, 700), GetParam());
+    write_all(*m, GetParam());
 }
 
 TEST_P(StoredWrite, PackedTriangle) {
-    TriangularMatrix<float> m(1501, file(), true);
-    write_all(m, GetParam());
+    const auto m = made<TriangularMatrix<float>>(core::Shape::of<float>(1501, 1501, Structure::TRIANGULAR, true), GetParam());
+    write_all(*m, GetParam());
 }
 
 TEST_P(StoredWrite, PackedStrictTriangle) {
-    TriangularMatrix<int8_t> m(3001, file(), false);
-    write_all(m, GetParam());
+    const auto m = made<TriangularMatrix<int8_t>>(core::Shape::of<int8_t>(3001, 3001, Structure::TRIANGULAR), GetParam());
+    write_all(*m, GetParam());
 }
 
 TEST_P(StoredWrite, BitTriangle) {
-    TriangularMatrix<bool> m(6000, file());
-    write_all(m, GetParam());
+    const auto m = made<TriangularMatrix<bool>>(core::Shape::of<bool>(6000, 6000, Structure::TRIANGULAR), GetParam());
+    write_all(*m, GetParam());
 }
 
 TEST_P(StoredWrite, Diagonal) {
-    DiagonalMatrix<int32_t> m(400000, file());
-    write_all(m, GetParam());
+    const auto m = made<DiagonalMatrix<int32_t>>(core::Shape::of<int32_t>(400000, 400000, Structure::DIAGONAL), GetParam());
+    write_all(*m, GetParam());
 }
 
 INSTANTIATE_TEST_SUITE_P(Routes, StoredWrite, ::testing::Values(false, true),

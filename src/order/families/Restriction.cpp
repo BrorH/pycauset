@@ -29,10 +29,9 @@ std::unique_ptr<TriangularMatrix<bool>> restriction(const Relation& r, const std
     for (uint64_t a = 0; a < m; ++a)
         if (idx[a] >= n || (a && idx[a] <= idx[a - 1]))
             throw std::invalid_argument("restriction: the elements must be increasing and below " + std::to_string(n));
-    const core::Plan plan = family_plan(r, triangle_bytes(m));
+    auto [plan, out] = family_triangle(m, {&r});
     work::add(double(m) * double(m > 0 ? m - 1 : 0) / 2, work::Route::order);  // (a pair each: core/WorkCount.hpp)
-    auto out = std::make_unique<TriangularMatrix<bool>>(m, "");
-    if (m < 2) return out;
+    if (m < 2) return std::move(out);
     // Through the result's stored-data object (core/Stored.hpp): each row whole, once (explicit
     // writes past the memory; else the mapping's, on the dirty-data budget).
     io::Stored res(*out, true);
@@ -55,7 +54,7 @@ std::unique_ptr<TriangularMatrix<bool>> restriction(const Relation& r, const std
         }
     }, 16);
     res.finish();
-    return out;
+    return std::move(out);
 }
 
 void line(const Relation& r, uint64_t i, bool column, bool* y) {

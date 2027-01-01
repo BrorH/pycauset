@@ -22,10 +22,9 @@ std::unique_ptr<TriangularMatrix<bool>> materialise(const Relation& m) {
     if (!L.triangle() || L.diag || L.rows != L.cols)
         throw std::logic_error("materialise: a strict upper triangle (natural labelling) only");
     const uint64_t n = L.rows;
-    const core::Plan plan = family_plan(m, triangle_bytes(n));
+    auto [plan, out] = family_triangle(n, {&m});
     work::add(double(m.layout().stored()), work::Route::order);  // (a pair each: core/WorkCount.hpp)
-    auto out = std::make_unique<TriangularMatrix<bool>>(n, "");
-    if (n < 2) return out;
+    if (n < 2) return std::move(out);
     // Through the result's stored-data object (core/Stored.hpp): whole rows, each byte once
     // (explicit writes past the memory; else the mapping's, on the dirty-data budget).
     io::Stored res(*out, true);
@@ -45,7 +44,7 @@ std::unique_ptr<TriangularMatrix<bool>> materialise(const Relation& m) {
         }
     });
     res.finish();
-    return out;
+    return std::move(out);
 }
 
 }  // namespace pycauset::order

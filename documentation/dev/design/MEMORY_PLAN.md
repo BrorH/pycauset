@@ -370,17 +370,20 @@ solvers too) and the matrix functions, each routine with its own cost: `slab_lu_
 write their own routes, the others state their bytes and storages to a shared cost (`lapack_cost`,
 `krylov_cost`). Where a product's rule is chosen below the entry, its one storage is made
 there by a plan of its own (`made_matrix`, `made_vector`, math/EntryPlan.hpp). Under
-their plans (`Cost::makes_all`) the call's storage is bounded by what it and the plans nested in it declared, and storage of 1 MiB or
-more placed any other way is a breach of the I/O check ("undeclared"). Not yet, and what the `entry_plan` of a
-number of bytes, `Cost::bound_storage` and the match by bytes stay for: the payload of `save` and `save_npy`, and the
-order layer (the relations' matrices, its row pass, the sprinkler); their storage is still matched to their plan by
-its bytes (`Plan::place`).
+their plans the call's storage is bounded by what it and the plans nested in it declared, and storage of 1 MiB or
+more placed any other way is a breach of the I/O check ("undeclared").
 
 Indexing and the bindings are on it too: every gather (`gathered`, Gather.cpp), NumPy imports, `pc.zeros` and the other
 constructors, the values of an indexed assignment (`new_matrix`, `new_vector`, math/EntryPlan.hpp: one new storage and
 its plan, never the destination's, since an operand is often read in while the call's destination is open). A result
 whose length is not known before is counted first: `positions_of` (nonzero, argwhere, a mask) counts the set bits under
 one plan, then declares its vectors at their exact length in a second. Nothing is sized by a guess.
+
+The order layer makes its causal matrices the same way (`order::family_triangle`: the relations read, and the stored bits
+of the result), and a save asks its plan whether the payload is made in RAM (`Plan::in_ram`) before it opens the file's
+section for it. No other way to make storage is left: `key::New` (LAYER_ENFORCEMENT.md §2.4). The dominance links of a
+sprinkling (`dominance_links`, Sweeps.cpp) collect lists of a length that is not known before, in heap vectors: working
+memory, not a storage, and not claimed yet.
 
 ### 3.7 The write-behind and the resident part
 MEMORY_SAFETY.md's mechanisms stay. Their inputs come from the budget: the dirty-data budget is a
@@ -535,7 +538,7 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    claim first (so `budget::place_in_ram` puts it in RAM: `Plan::place(bytes)`, the one placement
    call, which also answers with the trivial plan, the budget alone, when no plan governs), and the
    pool's workers run their chunks under the caller's plan (`Plan::OnWorker`, ParallelUtils.cpp and
-   LongRun's watched step: E4 step 1), and with `bound_storage` it is refused
+   LongRun's watched step: E4 step 1), and it is refused
    past the larger of the declared result + temporaries and the room at the plan (TempBudget's
    bound, the free-memory share now all of the room: decision 3). The matvec entries and the
    LAPACK entries plan (`cpu::lapack_cost`: the factorizations from LAPACK's workspace queries,
@@ -921,12 +924,13 @@ there, read once (the LAPACK routines, cholesky, the panel product). No engine f
 layer makes a `core::Plan` (the `plan` doors, 0 on tools/doors.json). Left with no operand handed
 over: the order layer's row pass (its
 buffers only: its caller's plan has the bits). Still written in the routines: the costs
-themselves. `own_costs` counts 16; it does not see the four behind `core::CostOf` that write their own routes
-(slab LU, slab Cholesky, slab solve, `lu`'s unpacking: SlabLu.cpp), so 20 remain.
+of the routines with more than one route, whose bytes and sweeps are their algorithm's (`own_costs` counts 9 places: slab
+LU, slab Cholesky, the slab solve, `matmul_cost`). A routine with one route states its figures to `core::one_route`.
 *First piece (built):* a temporary the decision put in a file has its predicted passes declared
 to the ledger, as an operand has (`record()`, MemoryPlan.cpp); it was judged "undeclared" before.
 *Built:* the maker (§3.6): the plans of the loop families, the products, the factorizations, the eigen problems
-and the matrix functions make every storage of their calls.
+and the matrix functions make every storage of their calls; then indexing, the bindings, the order layer and the saves,
+and new storage takes a key that only the plan's factory makes.
 *Report when done:* every routine moved, and any left out with the reason.
 
 ### 10.3.2 Code reads the mapping without the ledger seeing it

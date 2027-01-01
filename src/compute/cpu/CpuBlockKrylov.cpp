@@ -565,15 +565,11 @@ core::Cost krylov_cost(const MatrixBase& a, double basis, double held, double pa
     const double small = held * sizeof(double) < static_cast<double>(ooc::kPanelBytes) ? std::exchange(held, 0.0) : 0.0;
     const double work = (basis + held) * sizeof(double);
     const uint64_t bytes = work >= 1.8e19 ? std::numeric_limits<uint64_t>::max() : static_cast<uint64_t>(work);
-    core::Cost c;
-    c.label = op;
+    core::Cost c = core::one_route(op, "block_krylov", bytes, passes, "the block Krylov basis's projected problem and Ritz vectors");
     c.scratch<double>(static_cast<uint64_t>(small));
-    c.routes[0] = core::Route{"block_krylov", bytes, bytes, 0, passes};
     // A, read once a block product: declared, so its residency is the plan's from the start (it
     // was settled by the first product's own plan, after the basis had taken its room).
     if (const auto mp = a.shared_mapper(); mp && !mp->is_pending()) c.add_operand(mp.get(), mp->get_data_size());
-    c.makes_all = true;
-    c.why = "the block Krylov basis's projected problem and Ritz vectors";
     c.hint = "Ask for fewer eigenvalues (k) or a smaller subspace (m)";
     return c;
 }

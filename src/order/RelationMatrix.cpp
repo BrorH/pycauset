@@ -101,23 +101,32 @@ Route route() { return g_route.load(std::memory_order_relaxed); }
 PlannedBuild::PlannedBuild() { ++t_planned; }
 PlannedBuild::~PlannedBuild() { --t_planned; }
 
-core::Plan family_plan(const Relation& in, uint64_t result, double passes) {
-    core::Operand o[1];
-    int k = 0;
-    if (const MemoryMapper* mp = in.storage()) o[k++] = {mp, bits_bytes(in)};
-    return entry_plan(std::span<const core::Operand>(o, k), result, true, 0, passes);
-}
-
-core::Plan family_plan(const Relation& a, const Relation& b, uint64_t result, double passes) {
+namespace {
+// f(cost) with the cost of a family that reads `reads`, each one's storage once.
+template <typename F>
+auto with_family_cost(std::initializer_list<const Relation*> reads, double passes, const F& f) {
     core::Operand o[2];
-    int k = 0;
-    for (const Relation* r : {&a, &b})
+    size_t k = 0;
+    for (const Relation* r : reads)
         if (const MemoryMapper* mp = r->storage(); mp && !(k == 1 && o[0].storage == mp)) o[k++] = {mp, bits_bytes(*r)};
-    return entry_plan(std::span<const core::Operand>(o, k), result, true, 0, passes);
+    EntryCost cost({});
+    cost.storages = {o, k};
+    cost.passes = passes;
+    return f(cost);
+}
+}  // namespace
+
+core::Plan family_plan(std::initializer_list<const Relation*> reads, double passes) {
+    return with_family_cost(reads, passes, [](const EntryCost& cost) { return entry_plan(cost); });
 }
 
-core::Plan family_plan(uint64_t result) {
-    return entry_plan(std::span<const core::Operand>(), result, true);
+Made<TriangularMatrix<bool>> family_triangle(uint64_t n, std::initializer_list<const Relation*> reads) {
+    return with_family_cost(reads, 1.0, [n](EntryCost& cost) {
+        const core::StoreId id = cost.result(core::Shape::of<bool>(n, n, Structure::TRIANGULAR), core::How::Placed, {});
+        core::Plan plan = entry_plan(cost);
+        auto out = as_class<TriangularMatrix<bool>>(plan.make(id));
+        return Made<TriangularMatrix<bool>>{std::move(plan), std::move(out)};
+    });
 }
 
 core::Plan made_pieces_plan(const BitRows& L, uint64_t piece) {
@@ -127,8 +136,6 @@ core::Plan made_pieces_plan(const BitRows& L, uint64_t piece) {
     const uint64_t threads = std::max<uint64_t>(ThreadPool::get_num_threads(), 1);
     return scratch_plan<char>(std::min(all, threads * std::max(piece + row, kBlock * row)));  // (sources of rows apart)
 }
-
-uint64_t triangle_bytes(uint64_t n) { return result_bytes_of<bool>(n, n, Structure::TRIANGULAR); }
 
 std::vector<uint64_t> row_ranges(const RowPass& pass, const BitRows& b, uint64_t parts, double (*weight)(uint64_t, uint64_t)) {
     const uint64_t n = b.rows;
@@ -294,7 +301,8 @@ std::unique_ptr<TriangularMatrix<bool>> moved_matrix(const MatrixBase& before, s
     const BitRows& L = moved->layout();
     if (!L.triangle() || L.diag || L.rows != L.cols)
         throw std::invalid_argument("moved_matrix: a strict upper triangle (natural labelling) only");
-    auto out = std::make_unique<TriangularMatrix<bool>>(n, "");  // (rows laid out as L's and t's: one formula)
+    const auto old = relation_of(before);
+    auto [plan, out] = family_triangle(n, {old.get()});  // (rows laid out as L's and t's: one formula)
     std::vector<uint64_t> moved_ones(changed);
     std::sort(moved_ones.begin(), moved_ones.end());
     moved_ones.erase(std::unique(moved_ones.begin(), moved_ones.end()), moved_ones.end());
@@ -303,7 +311,6 @@ std::unique_ptr<TriangularMatrix<bool>> moved_matrix(const MatrixBase& before, s
     // matrix's row with its bits at the moved columns m > k (column m: bit m - k - 1) set from the
     // moved relation. The old copy (the whole matrix through the mapping, then the moved rows and
     // columns patched over it) wrote the result's pages twice, out of order on Windows.
-    const auto old = relation_of(before);
     io::write_each_row<uint64_t>(*out, n, [&](uint64_t k, uint64_t* w) {
         const bool is_moved = std::binary_search(moved_ones.begin(), moved_ones.end(), k);
         if (const uint64_t nb = L.nbits(k)) {
@@ -315,7 +322,7 @@ std::unique_ptr<TriangularMatrix<bool>> moved_matrix(const MatrixBase& before, s
             put_bit(w, *m - k - 1, moved->pair(k, *m));
     });
     out->set_write_policy(PersistentObject::WritePolicy::ReadOnly);
-    return out;
+    return std::move(out);
 }
 
 bool build_planned(const MatrixBase& m) {
