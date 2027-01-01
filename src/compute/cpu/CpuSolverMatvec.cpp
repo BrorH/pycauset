@@ -58,7 +58,7 @@ bool bit_matvec(const MatrixBase& m, const VectorBase& v, DenseVector<R>& out) {
     const auto b = order::relation_of(m);
     if (!b) return false;
     const bool tr = m.is_transposed();
-    const uint64_t nx = tr ? b->rows() : b->cols(), ny = tr ? b->cols() : b->rows();
+    const uint64_t ny = tr ? b->cols() : b->rows();
     ResultPieces<R> y(out);
     if constexpr (rules::Rules<R>::is_float) {
         const auto x = vector_values<double>(v);
