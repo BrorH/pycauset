@@ -1338,16 +1338,18 @@ bool Plan::in_ram(StoreId id) const {
     return d.kept < 0 ? budget::place_in_ram(d.bytes, false) : d.kept == 1 || budget::thread_request() == budget::kInRam;
 }
 
-void Plan::require_in_ram(StoreId id, const char* why) const {
-    if (in_ram(id)) return;
-    const char* name = call_name(NameKey());
-    budget::refuse(name ? name : "the call", stores_.at_[id.at].bytes, why);
-}
-
 // The composed cost's storage that `id` of this part is (-1: the part's own).
 int Plan::of_whole(StoreId id) const {
     if (id.at < 0 || id.at >= stores_.n_) return -1;
     return s_->whole->s_->part_makes[s_->part][static_cast<size_t>(id.at)];
+}
+
+std::unique_ptr<MatrixBase> Plan::make_in_ram(StoreId id) {
+    struct InRam {
+        int64_t before = budget::set_thread_request(budget::kInRam);
+        ~InRam() { budget::set_thread_request(before); }
+    } const in_ram;
+    return make(id);
 }
 
 std::unique_ptr<MatrixBase> Plan::make(StoreId id) {
@@ -1409,10 +1411,10 @@ Residency Plan::of(const MemoryMapper& storage, uint64_t bytes) {
     return storage.is_pending() ? Residency::Resident : record(*s, storage, bytes);
 }
 
-void Plan::require_export(uint64_t bytes, const char* hint) {
-    const auto fits = [&] { return budget::fits(bytes, budget::Margin::half); };
+void Plan::require_export(uint64_t bytes, budget::Margin margin, const char* hint) {
+    const auto fits = [&] { return budget::fits(bytes, margin); };
     if (!fits() && !(budget::give_back() && fits()) && !(budget::give_back(budget::GiveBack::files) && fits()))
-        budget::refuse("Export to NumPy", bytes, "the new array", hint, budget::Margin::half);
+        budget::refuse("Export to NumPy", bytes, "the new array", hint, margin);
 }
 
 Plan Plan::loop(uint64_t parts, uint64_t per_part, uint64_t shared) {

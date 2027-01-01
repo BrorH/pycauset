@@ -47,21 +47,19 @@ def estimate_materialized_bytes(obj: Any) -> int | None:
 
 
 def ensure_export_allowed(obj: Any, *, allow_huge: bool) -> None:
-    if allow_huge:
-        return
     # By size only, as every export: RAM or file backing does not matter.
     est = estimate_materialized_bytes(obj)
     if est is None:
         return
-    _check_size(est)
+    _check_size(est, allow_huge)
 
 
-def _check_size(est: int) -> None:
+def _check_size(est: int, allow_huge: bool) -> None:
     from .. import _pycauset  # loaded with the package
 
     # The engine's one export check and text (numpy_export_guard.hpp): the ceiling, then the
     # free memory; MemoryError, NumPy's class for an array it cannot allocate.
-    _pycauset._export_check(min(est, 2**64 - 1))  # (past 64 bits: refused as the largest)
+    _pycauset._export_check(min(est, 2**64 - 1), allow_huge)  # (past 64 bits: refused as the largest)
 
 
 # Number of exports since import. The operation atlas (tests/atlas) reads it around an
@@ -94,12 +92,12 @@ def export_to_numpy(obj: Any, *, allow_huge: bool, dtype: Any = None, copy: bool
                 target = np.dtype(dtype)
             except TypeError:
                 raise TypeError(f"unsupported dtype: {dtype!r}") from None
-    if target is not None and not allow_huge:
+    if target is not None:
         # The converted array exists next to the exported one: both count (only the export did).
         shape = _safe_shape(obj)
         if shape is not None:
             converted = shape[0] * shape[1] * target.itemsize
-            _check_size((estimate_materialized_bytes(obj) or 0) + converted)
+            _check_size((estimate_materialized_bytes(obj) or 0) + converted, allow_huge)
 
     fast_export = getattr(obj, "_to_numpy_fast", None)
     if callable(fast_export):

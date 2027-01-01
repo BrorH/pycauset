@@ -27,9 +27,8 @@ def set_export_max_bytes(limit: int | None) -> None:
     """Set the largest NumPy export, in bytes.
 
     `np.asarray(x)`, `np.array(x)` and `pycauset.to_numpy(x)` raise `MemoryError` for an export
-    above this ceiling (RAM- and file-backed objects alike). Without a ceiling (the default) an
-    export raises only when the new array would not fit in free RAM. `to_numpy(x, allow_huge=True)`
-    skips the check.
+    above this ceiling (RAM- and file-backed objects alike), and with or without one for an export
+    that would not fit in free RAM. `to_numpy(x, allow_huge=True)` skips the ceiling.
 
     Parameters
     ----------
@@ -69,16 +68,18 @@ def set_export_max_bytes(limit: int | None) -> None:
 def to_numpy(obj: Any, *, allow_huge: bool = False, dtype: Any = None, copy: bool = True) -> Any:
     """A new NumPy array with the values of a matrix, vector or block matrix.
 
-    `np.asarray(x)` does the same with the default arguments. The export is a copy and is
-    size-guarded: an array that would not fit in free RAM, or is above the
-    `set_export_max_bytes` ceiling, raises unless `allow_huge=True`.
+    `np.asarray(x)` does the same with the default arguments. The export is always a copy in
+    memory: an array that would not fit in free RAM, or is above the `set_export_max_bytes`
+    ceiling, raises. For a matrix larger than the memory, `save` it, turn the file into a `.npy`
+    with `convert_file`, and open that with `np.load(path, mmap_mode="r")`.
 
     Parameters
     ----------
     obj : matrix, vector or BlockMatrix
         The object to export.
     allow_huge : bool
-        Skip the size guard (materialize into RAM on purpose).
+        Skip the ceiling, and the safety margin kept of the free RAM. An array larger than the
+        memory the machine has free still raises.
     dtype : NumPy dtype or None
         The result's dtype (converted after the export; the guard counts both arrays).
     copy : bool
@@ -93,7 +94,7 @@ def to_numpy(obj: Any, *, allow_huge: bool = False, dtype: Any = None, copy: boo
     Raises
     ------
     MemoryError
-        The size guard blocks the export.
+        The array does not fit in free RAM, or is above the ceiling.
     ValueError
         `copy=False`.
     TypeError
@@ -114,6 +115,7 @@ def to_numpy(obj: Any, *, allow_huge: bool = False, dtype: Any = None, copy: boo
     --------
     asarray : the same, under NumPy's asarray name
     save_npy : export to a .npy file
+    convert_file : a saved matrix as a .npy file, which NumPy can open without reading it whole
     set_export_max_bytes : the size guard of NumPy exports
     [[guides/Numpy Integration.md|Numpy Integration]]
     """

@@ -266,24 +266,55 @@ def test_a_stored_row_past_the_bound_of_a_line_is_taken_in_windows():
     assert y.shape == (n,) and float(y[3]) == 6.0 and float(pc.sum(y)) == 2 * a.sum()
 
 
+def _mapped_files():
+    return nat._live_temp_files()
+
+
 @pytest.mark.parametrize("dtype", ["bool", "int8", "uint64", "float16", "float32", "complex128"])
-def test_an_export_held_in_memory_has_the_same_values(dtype):
-    """The export's second way (no caller yet: MEMORY_PLAN.md §3.9): the values in memory, one path for every class and dtype."""
+def test_an_export_is_a_copy_in_memory_for_every_class(dtype):
+    """Also where the plan puts every new storage on a file: no array lies on a temporary file (maintainer, 1 January 2027)."""
     for name, make in _matrices(dtype):
         for view in (lambda m: m, lambda m: m.T, lambda m: m[1:5, 2:], lambda m: m.conj()):
-            for A in (view(make()), view(_in_files(make))):
-                got, want = A._to_numpy_fast(in_memory=True), A._to_numpy_fast()
-                assert got.dtype == want.dtype, name
-                np.testing.assert_array_equal(got, want, err_msg=name)
+            A = view(make())
+            want = np.array([[A[i, j] for j in range(3)] for i in range(3)])
+            files = _mapped_files()
+            got = _in_files(lambda: np.asarray(A))
+            assert _mapped_files() == files, name
+            np.testing.assert_array_equal(got, np.asarray(A), err_msg=name)
+            np.testing.assert_array_equal(got[:3, :3], want, err_msg=name)
 
 
-def test_an_export_that_does_not_fit_is_refused_or_placed_on_a_file():
-    """Until the maintainer decides, a caller gets the file (today's way); the other way refuses before any work."""
-    n = 3000  # 72 MB of float64
-    A = _in_files(lambda: pc.matrix(np.ones((n, n))))
-    with pinned_room(8 << 20):
-        nat._io_ledger_breaches()
-        with pytest.raises(MemoryError, match="(?i)export to numpy"):
-            A.T._to_numpy_fast(True, in_memory=True)
-        got = A.T._to_numpy_fast(True)
-    assert got.shape == (n, n) and got[0, 0] == got[-1, -1] == 1.0
+@pytest.mark.parametrize("name", ["dense", "transposed", "window", "triangle", "symmetric", "diagonal", "vector", "blocks"])
+def test_an_export_that_does_not_fit_is_refused(name):
+    """Every class, by the same rule and before any work: the text points to a file NumPy can open itself."""
+    n = 1800  # 26 MB of float64
+    a = np.ones((n, n))
+    A = {
+        "dense": lambda: pc.matrix(a),
+        "transposed": lambda: pc.matrix(a).T,
+        "window": lambda: pc.matrix(a)[1:, 1:],
+        "triangle": lambda: pc.triu(pc.matrix(a)),
+        "symmetric": lambda: pc.symmetric(a),
+        "diagonal": lambda: pc.diag(pc.vector(a[0])),
+        "vector": lambda: pc.vector(np.ones(n * n)),
+        "blocks": lambda: pc.block([[pc.matrix(a[:900]), ], [pc.matrix(a[900:])]]),
+    }[name]()
+    want = np.asarray(A)
+    margin = nat._get_ram_safety_margin()
+    try:
+        nat._set_pressure_override(0)
+        nat._set_available_override(8 << 20)  # (the machine's: less than the array)
+        for export in (lambda: np.asarray(A), lambda: pc.to_numpy(A), lambda: pc.to_numpy(A, allow_huge=True)):
+            with pytest.raises(MemoryError, match="(?i)export to numpy.*convert_file"):
+                export()
+        nat._set_available_override((8 << 20) + nat._memory_budget()[1] + want.nbytes)  # (past the margin only)
+        if margin > 32 << 20:
+            with pytest.raises(MemoryError, match="allow_huge=True.*convert_file"):
+                np.asarray(A)
+        files = _mapped_files()
+        got = pc.to_numpy(A, allow_huge=True)
+        assert _mapped_files() == files
+    finally:
+        nat._set_available_override(0)
+        nat._set_pressure_override(-1)
+    np.testing.assert_array_equal(got, want)

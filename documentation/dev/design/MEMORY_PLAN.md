@@ -468,10 +468,10 @@ other follows the rows and has no bound. The second is asked for a piece at a ti
 holds rows or lanes as long already; the product of a dense matrix takes the columns in windows where a stored row is longer
 than 256 MiB (the bound of a `Line`), so neither vector has a length a product refuses.
 
-**An export to NumPy** of a matrix whose values are not plain dense storage writes them out first, into a storage its plan
-places: in memory (the array is then that storage), or on a file, whose mapping the array becomes. The other way, the values in
-memory or a refusal before any work, is built and nothing uses it yet (`_to_numpy_fast(in_memory=True)`, `export_values`
-in `bindings/bind_matrix.cpp`): which one a user gets is the maintainer's open decision, and the one not chosen is then deleted.
+**An export to NumPy** is an array in memory or a refusal that points to `pc.convert_file`, for every class (maintainer, 1
+January 2027). Values that are not plain dense storage are written out into a storage the plan makes in memory
+(`Plan::make_in_ram`), after the guard let its bytes through (`Plan::require_export`); the array owns it. `allow_huge=True`
+skips the ceiling and the safety margin, not the memory the machine has free (`budget::Margin::none`).
 
 ## 4. What stays, what goes
 

@@ -12,9 +12,8 @@ pycauset.set_export_max_bytes(limit)
 Set the largest NumPy export, in bytes.
 
 `np.asarray(x)`, `np.array(x)` and `pycauset.to_numpy(x)` raise `MemoryError` for an export
-above this ceiling (RAM- and file-backed objects alike). Without a ceiling (the default) an
-export raises only when the new array would not fit in free RAM. `to_numpy(x, allow_huge=True)`
-skips the check.
+above this ceiling (RAM- and file-backed objects alike), and with or without one for an export
+that would not fit in free RAM. `to_numpy(x, allow_huge=True)` skips the ceiling.
 
 ## Parameters
 

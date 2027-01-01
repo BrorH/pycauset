@@ -441,7 +441,7 @@ void bind_vector_classes(py::module_& m) {
             "_to_numpy_fast",
             [](const VectorBase& v, bool allow_huge) -> py::object {
                 // pycauset.to_numpy: the same exporter as __array__, with the allow_huge policy.
-                if (!allow_huge) pycauset_bindings::ensure_numpy_export_allowed(v);
+                pycauset_bindings::ensure_numpy_export_allowed(v, allow_huge);
                 return pycauset_bindings::export_matrix_numpy(*pycauset::as_row_matrix(v))
                     .attr("reshape")(static_cast<py::ssize_t>(v.size()));
             },

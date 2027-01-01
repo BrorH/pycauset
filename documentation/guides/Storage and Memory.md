@@ -150,8 +150,17 @@ A call that runs longer than 5 seconds prints a progress line on stderr, and Ctr
 ## NumPy exports need RAM
 
 NumPy needs the whole array in RAM, so `np.asarray(M)` of a matrix kept in a file builds a full
-copy in memory. An export that would not fit raises `MemoryError` instead
-([[guides/Numpy Integration|NumPy Integration]] has the details).
+copy in memory. An export that would not fit raises `MemoryError` instead; it never becomes an
+array on a temporary file. To use such a matrix in NumPy, write a `.npy` file, which NumPy opens
+without reading it whole:
+
+```python
+pc.save(M, "m.pycauset")
+pc.convert_file("m.pycauset", "m.npy")
+a = np.load("m.npy", mmap_mode="r")
+```
+
+[[guides/Numpy Integration|NumPy Integration]] has the details.
 
 ## Writing into a matrix that has views
 
