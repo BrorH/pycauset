@@ -13,6 +13,8 @@ import pycauset as pc
 import numpy as np
 import pytest
 
+from tests.conftest import pinned_room
+
 nat = pc._native
 N = 1024
 
@@ -146,6 +148,113 @@ def _past_memory_cases():
         "in place": (lambda: in_place(D, lambda m, x: m.__imul__(x), C + C.T), d * k),
         "sum of a product": (lambda: pc.sum(D @ D, axis=1), (d @ d).sum(axis=1)),
     }
+
+
+def _solver_cases():
+    """Every factorization, solve, eigen problem and matrix function, and NumPy's values from what it returns."""
+    rng = np.random.default_rng(7)
+    n = 512
+    a = rng.normal(size=(n, n)) / np.sqrt(n) + 2.0 * np.eye(n)
+    s = a + a.T
+    p = a @ a.T
+    b = rng.normal(size=(n, n))
+    A, S, P, B = pc.matrix(a), pc.matrix(s), pc.matrix(p), pc.matrix(b)
+    T = pc.triu(A)
+    npa = np.asarray
+
+    def lu():
+        q, l, u = pc.lu(A)
+        return (npa(l) @ npa(u))[npa(q)], a
+
+    def lu_wide():
+        q, l, u = pc.lu(pc.matrix(np.hstack([a, b])))
+        return (npa(l) @ npa(u))[npa(q)], np.hstack([a, b])
+
+    def qr():
+        q, r = pc.qr(A)
+        return npa(q) @ npa(r), a
+
+    def svd():
+        u, w, vt = pc.svd(A)
+        return (npa(u) * npa(w)) @ npa(vt), a
+
+    def eigh():
+        w, v = pc.eigh(S)
+        return npa(s @ npa(v)), npa(v) * npa(w)
+
+    def eig():
+        w, v = pc.eig(A)
+        return a @ npa(v), npa(v) * npa(w)
+
+    def topk():
+        w, v = pc.eigh(S, k=4)
+        return s @ npa(v), npa(v) * npa(w)
+
+    def cholesky():
+        l = npa(pc.cholesky(P))
+        return l @ l.T, p
+
+    def sqrtm():
+        r = npa(pc.sqrtm(A))
+        return r @ r, a
+
+    return {
+        "lu": lu, "lu wide": lu_wide, "qr": qr, "svd": svd, "eigh": eigh, "eig": eig, "eigh k": topk,
+        "cholesky": cholesky, "sqrtm": sqrtm,
+        "inv": lambda: (npa(pc.inv(A)) @ a, np.eye(n)),
+        "inv symmetric": lambda: (npa(pc.inv(S)) @ s, np.eye(n)),
+        "inv triangle": lambda: (npa(pc.inv(T)) @ np.triu(a), np.eye(n)),
+        "solve": lambda: (a @ npa(pc.solve(A, B)), b),
+        "solve triangle": lambda: (np.triu(a) @ npa(pc.solve(T, B)), b),
+        "lstsq": lambda: (a @ npa(pc.lstsq(A, B)), b),
+        "logm expm": lambda: (npa(pc.expm(pc.logm(A))), a),
+        "expm triangle": lambda: (npa(pc.expm(T)) @ npa(pc.expm(-1.0 * T)), np.eye(n)),
+        "pinv": lambda: (npa(pc.pinv(A)) @ a, np.eye(n)),
+    }
+
+
+@pytest.mark.parametrize("call", ["lu", "lu wide", "qr", "svd", "eigh", "eig", "eigh k", "cholesky", "sqrtm", "inv",
+                                  "inv symmetric", "inv triangle", "solve", "solve triangle", "lstsq", "logm expm",
+                                  "expm triangle", "pinv"])
+@pytest.mark.parametrize("slab_mib", [0, 1])
+def test_a_solver_makes_its_storage_through_its_plan(call, slab_mib):
+    # (The fill pattern shows a value left unwritten, conftest a storage of 1 MiB made beside the plan; 1 MiB
+    # slabs: the slab routes, several slabs of 2 MB.)
+    before = nat._set_slab_bytes(slab_mib << 20) if slab_mib else None
+    try:
+        got, want = _solver_cases()[call]()
+    finally:
+        if slab_mib:
+            nat._set_slab_bytes(before)
+    np.testing.assert_allclose(got, want, atol=1e-7)
+
+
+@pytest.mark.parametrize("call, slab_mib, mib", [
+    ("lu", 1, 20), ("lu wide", 1, 20), ("inv", 1, 20), ("solve", 1, 20), ("cholesky", 1, 20),
+    ("lu", 0, 12), ("inv", 0, 18), ("qr", 0, 16),
+])
+def test_a_solver_runs_near_its_least_memory(call, slab_mib, mib):
+    # The storages of 2 MB beside what the routine holds and the file writer's stripes: what does not fit goes to files.
+    f = _solver_cases()[call]
+    before = nat._set_slab_bytes(slab_mib << 20) if slab_mib else None
+    try:
+        with pinned_room(mib << 20):
+            got, want = f()
+    finally:
+        if slab_mib:
+            nat._set_slab_bytes(before)
+    np.testing.assert_allclose(got, want, atol=1e-7)
+
+
+def test_an_inverse_near_its_limit_keeps_its_result_rather_than_its_identity():
+    """The identity is swept more than the result, so it was kept first; the result's file writer then had no room and
+    the call was refused, 17 MB above what it needs."""
+    n = 1500
+    a = np.random.default_rng(3).standard_normal((n, n))
+    A = pc.matrix(a)
+    with pinned_room(58 << 20):
+        x = pc.inv(A)
+    np.testing.assert_allclose(np.asarray(x) @ a, np.eye(n), atol=1e-7)
 
 
 def _product_cases():

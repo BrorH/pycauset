@@ -22,7 +22,6 @@ src/compute/cpu/CpuMatmul.cpp	dense_kernel	op.structure	structure compared	1	uns
 src/compute/cpu/CpuMatmul.cpp	matmul	op.structure	structure compared	5	unsorted: picks a kernel or a read order for a class already decided; about 45 of these 66 wait for Part B (the audit of 28 December)
 src/compute/cpu/CpuMatmul.cpp	triangular_gemm	plan.sizes	a fixed 2 GiB limit on two dense copies	1	waits: Part B, the text looks for shifts of 20 to 30 bits and this is 31. A route picked by a fixed size instead of the plan's room; needs a second route in the product's cost
 src/compute/cpu/CpuMatrixFunctions.cpp	schur_function_typed	values	hand arithmetic	1	waits: Part B, a copy turned on its side
-src/compute/cpu/CpuMatrixFunctions.cpp	transpose_copy	values	hand arithmetic	1	waits: Part B, a copy turned on its side
 src/compute/cpu/CpuMatvecHalf.cpp	half_matvec_rows	read.route_direct	io::Walk::explicit_route	1	waits: Part B, the kernel asks which read route its operand has and hands it to the shared walk; the walk could ask itself
 src/compute/cpu/CpuMatvecHalf.cpp	half_matvec_rows	read.route_direct	io::explicit_route	1	waits: Part B, the kernel asks which read route its operand has and hands it to the shared walk; the walk could ask itself
 src/compute/cpu/CpuMatvecHalf.cpp	half_matvec_rows	read.route_direct	io::walk_of	1	waits: Part B, the kernel asks which read route its operand has and hands it to the shared walk; the walk could ask itself

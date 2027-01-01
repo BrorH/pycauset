@@ -11,6 +11,7 @@
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/Stored.hpp"
 #include "pycauset/math/Access.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/vector/VectorBase.hpp"
@@ -65,35 +66,31 @@ double cpu::dot(const VectorBase& a, const VectorBase& b) {
     throw std::logic_error("dot: plain dense float64 / float32 vectors only");
 }
 
-std::unique_ptr<TriangularMatrix<double>> cpu::compute_k_matrix(
-    const TriangularMatrix<bool>& C,
-    double a,
-    const std::string& output_path
-) {
+std::unique_ptr<MatrixBase> cpu::compute_k_matrix(const TriangularMatrix<bool>& C, double a) {
     debug_trace::set_last("cpu.compute_k.bit_triangular");
     if (C.has_diagonal()) {
         throw std::invalid_argument("compute_k_matrix expects a causal (strictly upper triangular) matrix");
     }
 
     const uint64_t n = C.rows();
-    auto K = std::make_unique<TriangularMatrix<double>>(n, output_path);
-
-    const access::Layout Lc = access::layout_of(C), Lk = access::layout_of(*K);
+    // Scratch as storage (placed by the plan, RAM or a file; Adding Operations §7), its part below the diagonal
+    // never read. The back substitution below where it would pass 2 GiB, for n < 64, and for a = 0 or
+    // non-finite (pc.compute_k raises for a = 0 before this).
+    const bool dense = n >= 64 && a != 0.0 && std::isfinite(a) && 8.0 * double(n) * double(n) <= double(uint64_t{1} << 31) &&
+                       n <= static_cast<uint64_t>(std::numeric_limits<int>::max());
+    const MatrixBase* in[] = {&C};
+    EntryCost cost(in);
+    const core::StoreId k_id = cost.returned("K", core::Shape::of<double>(n, n, Structure::TRIANGULAR), core::How::Placed);
+    const core::StoreId m_id = dense ? cost.temp("aI + C", core::Shape::of<double>(n, n), core::How::Once) : core::StoreId{};
+    core::Plan plan = entry_plan(cost);
+    auto K = plan.make(k_id);
+    const access::Layout Lc = access::layout_of(C);
 
     // K = C (aI + C)^-1 = I - a (aI + C)^-1 (C commutes with aI + C), so K's strict upper part is
     // -a times that of the inverse: one LAPACK ?trtri on the dense aI + C.
-    // The back substitution below where the dense scratch would pass 2 GiB, for
-    // n < 64, and for a = 0 or non-finite (pc.compute_k raises for a = 0 before this).
-    if (n >= 64 && a != 0.0 && std::isfinite(a) && 8.0 * double(n) * double(n) <= double(uint64_t{1} << 31) &&
-        n <= static_cast<uint64_t>(std::numeric_limits<int>::max())) {
-        // Scratch as storage (placed like any matrix, RAM or file; Adding Operations §7); the part
-        // below the diagonal is never read.
-        std::unique_ptr<DenseMatrix<double>> mm;
-        {
-            UninitializedStorage u;
-            mm = std::make_unique<DenseMatrix<double>>(n, n, std::string());
-        }
-        double* const m = mm->data(PYCAUSET_RAW);
+    if (dense) {
+        const auto mm = plan.make(m_id);
+        double* const m = cls::expect<DenseMatrix<double>>(*mm).data(PYCAUSET_RAW);
         ParallelFor(0, n, [&](size_t i) {
             double* r = m + i * n;
             r[i] = a;  // below the diagonal is not read
@@ -113,6 +110,7 @@ std::unique_ptr<TriangularMatrix<double>> cpu::compute_k_matrix(
         return K;
     }
 
+    const access::Layout Lk = access::layout_of(cls::expect<TriangularMatrix<double>>(*K));
     ParallelFor(0, n, [&](size_t j) {
         std::vector<double> col_j(j + 1, 0.0);
 

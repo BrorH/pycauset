@@ -287,10 +287,11 @@ def test_a_destination_no_operand_reads_is_written_explicitly_and_one_it_reads_t
 
 def test_a_calls_mapped_files_together_stay_within_its_plans_room():
     """Plan::writes draws each Mapped file from one remainder of the room the plan read (review
-    F6): lu's L and U (18 MB each, 30 MB of room) went Mapped both, 36 MB through the mapping; now
-    the first is Mapped and the second, past what is left, Explicit. (The room is 30 MB past the
-    factor's own claim: the slab LU's buffers, 36 MB, claimed since catalog 676.)"""
-    n = 1500
+    F6): lu's L and U (19 MB each, 30 MB of room) went Mapped both, 38 MB through the mapping; now
+    the first is and the second is past what is left (it goes through the mapping still, as
+    scattered pieces: U's rows, written by columns). (The room is 30 MB past the factor's own
+    claim: the slab LU's buffers, 55 MB, claimed since catalog 676.)"""
+    n = 2200
     a = np.random.default_rng(0).standard_normal((n, n))
     with _Explicit():
         native._set_explicit_writes(1)
@@ -299,14 +300,12 @@ def test_a_calls_mapped_files_together_stay_within_its_plans_room():
         # (pinned_room: whatever an earlier test still holds or claims comes on top. The ASan
         # batch once saw both Explicit, 2026-12-23, with nothing to say why: the ledger is in the
         # message.)
-        with pinned_room((36 + 30) << 20):
+        with pinned_room((54 + 30) << 20):
             native._debug_kernel_log_start()
             P, L, U = pc.lu(A)
             log = [k for k in native._debug_kernel_log_stop() if k.startswith("io.write.")]
             ledger = {k: v >> 20 for k, v in native._memory_pressure().items() if k.startswith("held_")}
-        # (The first two are the unpacked factors, dense: column blocks, so scattered pieces of rows.)
-        scattered = ["io.write.mapped: scattered pieces"] * 2
-        assert sorted(log) == ["io.write.explicit", "io.write.mapped: fits in memory", *scattered], (log, ledger)
+        assert sorted(log) == ["io.write.mapped: fits in memory", "io.write.mapped: scattered pieces"], (log, ledger)
         for x, e in zip((P, L, U), ref, strict=True):
             np.testing.assert_array_equal(np.asarray(x), e)
 

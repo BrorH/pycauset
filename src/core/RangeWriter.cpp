@@ -75,14 +75,18 @@ void release_buffer(char* p, size_t bytes) {
 
 }  // namespace
 
+// (A file below the explicit writes' size, or with them off, is written through its mapping: no stripes.)
+static bool by_mapping(uint64_t bytes) { return bytes < explicit_read_min_bytes() || explicit_writes_mode() == ExplicitWrites::Off; }
+
 uint64_t RangeWriter::least_held(uint64_t bytes) {
     const uint64_t stripes = (bytes + kStripe - 1) / kStripe;
+    if (by_mapping(bytes)) return 0;
     return std::min<uint64_t>(stripes, std::max<size_t>(ThreadPool::get_num_threads(), 1) + 2) * kStripe;
 }
 
 uint64_t RangeWriter::most_held(uint64_t bytes) {
     const uint64_t stripes = (bytes + kStripe - 1) / kStripe;
-    if (bytes < explicit_read_min_bytes() || explicit_writes_mode() == ExplicitWrites::Off) return 0;  // (the mapping's)
+    if (by_mapping(bytes)) return 0;
     return std::min<uint64_t>(stripes, std::max<size_t>(ThreadPool::get_num_threads(), 1) + kQueue + kWriters) * kStripe;
 }
 

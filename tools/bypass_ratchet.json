@@ -144,8 +144,7 @@
   "own_costs": {
     "src/compute/cpu/CpuBlockKrylov.cpp": 2,
     "src/compute/cpu/CpuLinalg.cpp": 2,
-    "src/compute/ooc/SlabLu.cpp": 9,
-    "src/math/Decompositions.cpp": 1,
+    "src/compute/ooc/SlabLu.cpp": 7,
     "src/math/LinearAlgebra.cpp": 3,
     "src/order/families/Products.cpp": 2
   },
@@ -161,12 +160,8 @@
     "src/bindings/matrix_indexing.cpp": 5,
     "src/bindings/numpy_import.hpp": 2,
     "src/bindings/operand.hpp": 1,
-    "src/compute/cpu/CpuBlockKrylov.cpp": 2,
-    "src/compute/cpu/CpuIterative.cpp": 2,
-    "src/compute/cpu/CpuMatrixFunctions.cpp": 6,
-    "src/compute/cpu/CpuSolver.cpp": 2,
     "src/math/CausalMatrix.cpp": 1,
-    "src/math/Decompositions.cpp": 40,
+    "src/math/Decompositions.cpp": 1,
     "src/math/Elementwise.cpp": 7,
     "src/math/Gather.cpp": 19,
     "src/math/ValueBounds.cpp": 2,

@@ -96,11 +96,12 @@ struct Plan::State {
     };
     std::mutex slots_m;
     std::vector<Slot> slots;
-    // A composed plan's parts: for each, the part's storages as the decision's (Part::map).
-    std::vector<std::vector<int>> part_maps;
+    // A composed plan's parts: for each, the part's operands as the decision's storages (Part::map).
+    std::vector<std::vector<int>> part_maps, part_makes;  // (and as the composed cost's own: Model::P::makes)
     bool is_part = false;      // a nested plan that took its part's decision
     uint64_t part_work = 0;    // (its work)
-    const State* parent = nullptr;  // (the governing plan whose decision it took)
+    size_t part = 0;
+    Plan* whole = nullptr;     // (the governing plan whose decision it took)
 };
 
 // The memory account's check (Plan::last_account): one sampler thread reads the process's private
@@ -367,29 +368,35 @@ struct Store_ {
     bool keepable = true;   // may be in memory (the thread's request for files says no)
     bool anon = false;      // the route's undeclared temporaries (its temp_bytes: a bound)
     bool into = false;      // a result in the destination's storage: written, no new storage
+    bool in_ram = false;    // Stores::temp_in_ram: kept, or no candidate
     int made = -1;          // its index in the cost's Stores
-    Sweeps past{1, 1};      // (a temporary's: Stores::Declared::past)
 };
 
 struct Model {
     std::vector<Store_> stores;
     struct P {
         const Cost* cost;
-        std::vector<int> map;  // the part's storage index -> stores (-1: not one of them)
+        std::vector<int> map;    // the part's storage index -> stores (-1: not one of them)
+        std::vector<int> makes;  // a composed cost's part: its declared storage -> the composed cost's (-1: its own)
     };
     std::vector<P> parts;
+    std::vector<int> own;  // a composed cost's storages that no part names
     int anon = -1, result = -1;
 };
 
 double passes_of(const Route& r, uint64_t w) { return r.passes_at ? r.passes_at(w) : r.passes; }
 
-// A part's route's traffic past the memory of its storage `i` of `n` (its result the last), which is `st` of
-// the whole cost (Route::sweeps, or the defaults).
-Sweeps sweeps_of(const Cost& k, const Route& r, int i, int n, const Store_& st, uint64_t w) {
+// A part's route's traffic past the memory of its storage `i` (Cost::index), Route::sweeps' or the defaults.
+Sweeps sweeps_of(const Cost& k, const Route& r, int i, uint64_t w) {
+    const int d = i - k.n_operands, main = k.main_result();  // (what it declares, the first result last)
+    const bool last = i + 1 == k.n_storages();
+    const Store kind = i < k.n_operands ? Store::Operand
+                       : last           ? Store::Result
+                                        : k.store(d + (main >= 0 && d >= main ? 1 : 0)).kind;
+    if (kind == Store::Result && !last) return {0, 1};
     if (r.sweeps) return r.sweeps(i, w);
-    if (i < k.n_operands) return {passes_of(r, w), 0};
-    if (i + 1 < n && (i < k.n_operands + k.n_temps || st.kind == Store::Temp)) return st.past;
-    return {0, 1};
+    if (kind == Store::Operand) return {passes_of(r, w), 0};
+    return kind == Store::Temp ? Sweeps{1, 1} : Sweeps{0, 1};
 }
 
 Model model_of(const Cost& c, const Figures& f) {
@@ -416,16 +423,7 @@ Model model_of(const Cost& c, const Figures& f) {
         op_index[static_cast<size_t>(i)] = at;
     }
     uint64_t declared = 0;
-    for (int i = 0; i < c.n_temps; ++i) {
-        Store_ st;
-        st.name = c.temps[i].name;
-        st.kind = Store::Temp;
-        st.bytes = c.temps[i].bytes;
-        st.keepable = keepable(st.bytes);
-        declared = sat_add(declared, st.bytes);
-        m.stores.push_back(st);
-    }
-    const int first_temp = static_cast<int>(m.stores.size()) - c.n_temps;
+    const int first_made = static_cast<int>(m.stores.size());
     const auto made = [&](int i) {
         const Stores::Declared& d = c.store(i);
         Store_ st;
@@ -435,20 +433,17 @@ Model model_of(const Cost& c, const Figures& f) {
         st.free = d.into && d.into_ram;
         st.keepable = !d.into && keepable(d.bytes);
         st.into = d.into;
+        st.in_ram = d.in_ram;
         st.made = i;
-        st.past = d.past;
         return st;
     };
-    int result = -1;  // (the first made one; a later one is a storage of its own, written once)
+    const int result = c.main_result();  // (a later one is a storage of its own, written once)
     for (int i = 0; i < c.stores(); ++i) {
-        if (c.store(i).kind == Store::Result && result < 0) {
-            result = i;
-            continue;
-        }
+        if (i == result) continue;
         if (c.store(i).kind == Store::Temp) declared = sat_add(declared, c.store(i).bytes);
         m.stores.push_back(made(i));
     }
-    const int n_made = static_cast<int>(m.stores.size()) - first_temp - c.n_temps;
+    const int n_made = static_cast<int>(m.stores.size()) - first_made;
     if (!c.n_parts && c.routes[0].temp_bytes > declared) {  // (route 0's only)
         Store_ st;
         st.name = "temporaries";
@@ -469,29 +464,37 @@ Model model_of(const Cost& c, const Figures& f) {
         m.result = static_cast<int>(m.stores.size());
         m.stores.push_back(st);
     }
-    if (c.n_parts) {
-        for (int p = 0; p < c.n_parts; ++p) {
-            const Cost& k = *c.parts[p].cost;
-            const int n = k.n_operands + k.n_temps + 1;
-            Model::P part{&k, std::vector<int>(static_cast<size_t>(n), -1)};
-            for (int i = 0; i < n; ++i) {
-                const int to = c.parts[p].map ? c.parts[p].map[i] : -1;
-                if (to < 0) continue;
-                // (the composed cost's index: operands, temporaries, result)
-                part.map[static_cast<size_t>(i)] = to < c.n_operands ? op_index[static_cast<size_t>(to)]
-                                                   : to < c.n_operands + c.n_temps ? first_temp + (to - c.n_operands)
-                                                                                   : m.result;
-            }
-            m.parts.push_back(std::move(part));
+    // (an index of c's own storages: Cost::index)
+    const auto store_at = [&](int i) {
+        return i < c.n_operands ? op_index[static_cast<size_t>(i)] : i < c.n_operands + n_made ? first_made + (i - c.n_operands) : m.result;
+    };
+    if (!c.n_parts) {
+        Model::P part{&c, std::vector<int>(static_cast<size_t>(c.n_storages()), -1), {}};
+        for (size_t i = 0; i < part.map.size(); ++i) part.map[i] = store_at(static_cast<int>(i));
+        m.parts.push_back(std::move(part));
+        return m;
+    }
+    std::vector<char> named(m.stores.size(), 0);
+    for (int p = 0; p < c.n_parts; ++p) {
+        const Cost& k = *c.parts[p].cost;
+        Model::P part{&k, std::vector<int>(static_cast<size_t>(k.n_storages()), -1), std::vector<int>(static_cast<size_t>(k.stores()), -1)};
+        for (size_t i = 0; i < part.map.size(); ++i) {
+            const int to = c.parts[p].map ? c.parts[p].map[i] : -1;
+            if (to < 0) continue;
+            part.map[i] = store_at(to);
+            named[static_cast<size_t>(part.map[i])] = 1;
         }
-    } else {
-        const int n_temps = c.n_temps + n_made;
-        Model::P part{&c, std::vector<int>(static_cast<size_t>(c.n_operands + n_temps + 1), -1)};
-        for (int i = 0; i < c.n_operands; ++i) part.map[static_cast<size_t>(i)] = op_index[static_cast<size_t>(i)];
-        for (int i = 0; i < n_temps; ++i) part.map[static_cast<size_t>(c.n_operands + i)] = first_temp + i;
-        part.map.back() = m.result;
+        for (int j = 0; j < k.stores(); ++j) {
+            const int to = part.map[static_cast<size_t>(k.index({j}))];
+            if (to < 0) continue;
+            if (m.stores[static_cast<size_t>(to)].made < 0 || m.stores[static_cast<size_t>(to)].bytes != k.store(j).bytes)
+                throw std::logic_error("Plan: a part makes a storage its composed cost declares otherwise");
+            part.makes[static_cast<size_t>(j)] = m.stores[static_cast<size_t>(to)].made;
+        }
         m.parts.push_back(std::move(part));
     }
+    for (size_t i = 0; i < named.size(); ++i)
+        if (!named[i] && m.stores[i].kind != Store::Operand) m.own.push_back(static_cast<int>(i));
     return m;
 }
 
@@ -512,8 +515,20 @@ struct Candidate {
 uint64_t with_writer(const Cost& k, int r) {
     const Route& route = k.routes[r];
     if (r != 0 || !k.result_file) return route.work_min;
-    return std::max(route.work_min,
-                    sat_add(std::min(route.work_writing, route.work_min), RangeWriter::least_held(k.result_bytes)));
+    uint64_t most = k.main_result() < 0 ? k.result_bytes : 0;  // (each result by its own writer, one after the other)
+    for (int i = 0; i < k.stores(); ++i)
+        if (k.store(i).kind == Store::Result) most = std::max(most, k.store(i).bytes);
+    return std::max(route.work_min, sat_add(std::min(route.work_writing, route.work_min), RangeWriter::least_held(most)));
+}
+
+// Whether f(i) for a result of the part, the call's storage i.
+template <typename F>
+bool any_result(const Model& m, const Model::P& part, const F& f) {
+    const int last = part.map.back();
+    if (last >= 0 && f(static_cast<size_t>(last))) return true;
+    for (size_t i = static_cast<size_t>(part.cost->n_operands); i + 1 < part.map.size(); ++i)
+        if (const int to = part.map[i]; to >= 0 && m.stores[static_cast<size_t>(to)].kind == Store::Result && f(static_cast<size_t>(to))) return true;
+    return false;
 }
 
 // The candidate of routes `rs` at work `w`: keeps, in this order, what its routes need in memory
@@ -538,7 +553,7 @@ Candidate evaluate(const Model& m, const Figures& f, const std::vector<int>& rs,
             const int to = m.parts[p].map[i];
             if (to < 0) continue;
             const Store_& st = m.stores[static_cast<size_t>(to)];
-            const Sweeps sw_i = st.anon ? Sweeps{} : sweeps_of(k, r, static_cast<int>(i), static_cast<int>(m.parts[p].map.size()), st, wp);
+            const Sweeps sw_i = st.anon ? Sweeps{} : sweeps_of(k, r, static_cast<int>(i), wp);
             sr[static_cast<size_t>(to)] += sw_i.reads;
             sw[static_cast<size_t>(to)] += sw_i.writes;
         }
@@ -548,6 +563,12 @@ Candidate evaluate(const Model& m, const Figures& f, const std::vector<int>& rs,
             forced[static_cast<size_t>(res)] = 1;
         }
     }
+    for (const int i : m.own) {
+        sr[static_cast<size_t>(i)] = m.stores[static_cast<size_t>(i)].kind == Store::Temp ? 1 : 0;
+        sw[static_cast<size_t>(i)] = 1;
+    }
+    for (size_t i = 0; i < n; ++i)
+        if (m.stores[i].in_ram && m.stores[i].keepable && m.stores[i].bytes >= budget::kSmallBytes) forced[i] = 1;
     if (f.known && w > f.avail && !small) return c;
     auto kept_cost = [&](size_t i) {
         const Store_& st = m.stores[i];
@@ -581,26 +602,37 @@ Candidate evaluate(const Model& m, const Figures& f, const std::vector<int>& rs,
         const double db = saving(b) / double(std::max<uint64_t>(m.stores[b].bytes, 1));
         return da > db;
     });
-    for (size_t i : order) {
-        const Store_& st = m.stores[i];
-        if (st.free) {
-            c.kept[i] = 1;
-            continue;
-        }
-        if (!st.keepable || (st.anon && !route0)) continue;
-        if (f.known && st.bytes > left) continue;
-        c.kept[i] = 1;
-        left -= std::min(left, st.bytes);
-    }
     // The RAM route with its result in a file holds the writer's stripes beside what it still
     // holds while writing: in the room left (they are the writer's, not the route's work).
-    for (size_t p = 0; p < m.parts.size() && f.known; ++p) {
-        const Cost& k = *m.parts[p].cost;
-        const int res = m.parts[p].map.back();
-        if (res >= 0 && !c.kept[static_cast<size_t>(res)] && rs[p] == 0) {
-            const uint64_t need = with_writer(k, 0), wp = std::min(w, std::max(k.routes[0].work_want, k.routes[0].work_min));
-            if (k.routes[0].work_min >= budget::kSmallBytes && need > wp && need - wp > left) return c;
+    const auto writer_fits = [&] {
+        for (size_t p = 0; p < m.parts.size() && f.known; ++p) {
+            const Cost& k = *m.parts[p].cost;
+            if (rs[p] != 0 || k.routes[0].work_min < budget::kSmallBytes) continue;
+            const uint64_t need = with_writer(k, 0);  // (of the claim, the largest part's)
+            if (need > w && need - w > left && any_result(m, m.parts[p], [&](size_t i) { return !c.kept[i]; })) return false;
         }
+        return true;
+    };
+    for (size_t from = 0;; ++from) {
+        for (size_t at = from; at < order.size(); ++at) {
+            const size_t i = order[at];
+            const Store_& st = m.stores[i];
+            if (st.free) {
+                c.kept[i] = 1;
+                continue;
+            }
+            if (c.kept[i] || !st.keepable || (st.anon && !route0)) continue;
+            if (f.known && st.bytes > left) continue;
+            c.kept[i] = 1;
+            left -= std::min(left, st.bytes);
+        }
+        if (writer_fits()) break;
+        // Not in what is left: without the storage worth the most, in whose room the result may stay (an
+        // inverse's identity), or its writer; none left to give up: no candidate.
+        while (from < order.size() && (!c.kept[order[from]] || m.stores[order[from]].free)) ++from;
+        if (from == order.size()) return c;
+        c.kept[order[from]] = 0;
+        left += m.stores[order[from]].bytes;
     }
     c.read.assign(n, 0);
     c.write.assign(n, 0);
@@ -634,24 +666,40 @@ Candidate decide(const Model& m, const Figures& f) {
     auto spills = [&](const Candidate& c) {
         for (const int r : c.routes)
             if (r != 0) return false;
-        return m.result >= 0 && !c.kept[static_cast<size_t>(m.result)] && m.stores[static_cast<size_t>(m.result)].bytes >= budget::kSmallBytes;
+        for (size_t i = 0; i < m.stores.size(); ++i)
+            if (m.stores[i].kind == Store::Result && !c.kept[i] && m.stores[i].bytes >= budget::kSmallBytes) return true;
+        return false;
+    };
+    // The candidate at work `w`, taken where it is better. True: no other can be (it keeps the results, and moves
+    // fewer bytes than a tie is wide), as for every call with room for all it wants.
+    const auto consider = [&](uint64_t w) {
+        Candidate c = evaluate(m, f, rs, w);
+        if (!c.ok) return false;
+        const double tol = std::max(double(uint64_t{1} << 20), 1e-6 * best.bytes);
+        if (!best.ok || c.bytes < best.bytes - tol || (c.bytes <= best.bytes + tol && spills(best) && !spills(c)))
+            best = std::move(c);
+        return best.bytes <= double(uint64_t{1} << 20) && !spills(best);
     };
     for (;;) {
-        // The works worth trying: each part's least and wanted, the RAM route's with its writer,
+        // The works worth trying: each part's least and wanted (the most first), the RAM route's with its writer,
         // and the room less each prefix of the storages in the order they would be kept.
         uint64_t lo = 0, hi = 0;
+        for (size_t p = 0; p < np; ++p) {
+            const Route& r = m.parts[p].cost->routes[rs[p]];
+            lo = std::max(lo, r.work_min);
+            hi = std::max(hi, std::max(r.work_want, r.work_min));
+        }
+        if (consider(hi)) return best;
         std::vector<uint64_t> ws;
         for (size_t p = 0; p < np; ++p) {
             const Cost& k = *m.parts[p].cost;
             const Route& r = k.routes[rs[p]];
-            lo = std::max(lo, r.work_min);
-            hi = std::max(hi, std::max(r.work_want, r.work_min));
             ws.push_back(r.work_min);
             ws.push_back(r.work_want);
             if (rs[p] == 0) ws.push_back(with_writer(k, 0));
         }
         if (!f.known) {
-            ws = {hi};
+            ws.clear();
         } else {
             // (the storages that could be kept, largest first: the room past each prefix of them,
             // and past each one alone)
@@ -667,16 +715,11 @@ Candidate decide(const Model& m, const Figures& f) {
                 if (b < f.avail) ws.push_back(f.avail - b);
             }
         }
-        for (uint64_t& w : ws) w = std::clamp(w, lo, std::max(lo, hi));
+        for (uint64_t& w : ws) w = std::clamp(w, lo, hi);
         std::sort(ws.begin(), ws.end(), std::greater<uint64_t>());
         ws.erase(std::unique(ws.begin(), ws.end()), ws.end());
-        for (const uint64_t w : ws) {
-            Candidate c = evaluate(m, f, rs, w);
-            if (!c.ok) continue;
-            const double tol = std::max(double(uint64_t{1} << 20), 1e-6 * best.bytes);
-            if (!best.ok || c.bytes < best.bytes - tol || (c.bytes <= best.bytes + tol && spills(best) && !spills(c)))
-                best = std::move(c);
-        }
+        for (const uint64_t w : ws)
+            if (w != hi && consider(w)) return best;
         size_t p = 0;  // (the next combination of routes)
         for (; p < np; ++p) {
             if (++rs[p] < m.parts[p].cost->n_routes) break;
@@ -735,7 +778,7 @@ uint64_t least_need(const Cost& cost) {
         if (part == std::numeric_limits<uint64_t>::max()) part = sat_add(k.routes[0].work_want, k.result_bytes);
         need = std::max(need, part);
     }
-    return need;
+    return sat_add(need, cost.in_ram_bytes());
 }
 
 thread_local Plan::Previewing* t_preview = nullptr;
@@ -788,7 +831,7 @@ Plan::Previewing::~Previewing() { t_preview = saved_; }
 const Decision& Plan::decision() const {
     static const Decision none{};
     if (!s_) return none;
-    return s_->is_part && s_->parent ? s_->parent->decision : s_->decision;
+    return s_->is_part ? s_->whole->s_->decision : s_->decision;
 }
 
 // The running call's name: this thread's, or on a pool worker, which has none, the governing plan's.
@@ -807,8 +850,8 @@ void refuse_claim(uint64_t bytes) {
     budget::refuse(name ? name : "the call", bytes, "its working memory");
 }
 
-Plan::Handed Plan::part(size_t i) const {
-    return s_ && s_->governs && i < s_->part_maps.size() ? Handed(s_.get(), i) : Handed();
+Plan::Handed Plan::part(size_t i) {
+    return s_ && s_->governs && i < s_->part_maps.size() ? Handed(this, i) : Handed();
 }
 
 // A part handed over by the governing plan (an inverse's factor, then its solve): takes the part's
@@ -816,12 +859,13 @@ Plan::Handed Plan::part(size_t i) const {
 // in the constructor it cost every plan the inlining of two small helpers, 90 instructions an inverse.)
 PYCAUSET_NOINLINE void Plan::take_part(const Cost& cost, Handed handed) {
     State& s = *s_;
-    State* const whole = handed.of_;
+    State* const whole = handed.of_->s_.get();
     const size_t p = handed.part_;
     const Decision::PartPick& pick = whole->decision.parts[p];
     if (pick.route >= cost.n_routes) throw std::logic_error("Plan: a part planned with another cost than its own");
     s.is_part = true;
-    s.parent = whole;
+    s.whole = handed.of_;
+    s.part = p;
     s.route = cost.routes[pick.route];
     s.route_index = pick.route;
     s.route.passes = pick.passes;
@@ -909,7 +953,7 @@ Plan::Plan(const Cost& cost, Handed handed) : s_(std::make_unique<State>()), sto
         uint64_t work_min = 0;
         for (size_t p = 0; p < model.parts.size(); ++p)
             work_min = std::max(work_min, model.parts[p].cost->routes[pick.routes[p]].work_min);
-        const uint64_t min = std::min(work_min, room);  // (a nested plan's rest is its caller's)
+        const uint64_t min = std::min(sat_add(work_min, cost.in_ram_bytes()), room);  // (a nested plan's rest is its caller's)
         s.claim = std::make_unique<budget::Claim>(min, wanted());
         // Granted less than the decision needs (the machine's free memory fell since it was read):
         // decided again within the grant, which is the call's now. The work is grown to fill the
@@ -943,36 +987,35 @@ Plan::Plan(const Cost& cost, Handed handed) : s_(std::make_unique<State>()), sto
     }
     read_gate::declare(s.route.passes);
     if (cost.n_parts)
-        for (const Model::P& part : model.parts) s.part_maps.push_back(part.map);
+        for (const Model::P& part : model.parts) {
+            s.part_maps.emplace_back(part.map.begin(), part.map.begin() + part.cost->n_operands);
+            s.part_makes.push_back(part.makes);
+        }
 
     // What the claim does not keep goes to files (spill: placed one by one on the room, each new
     // storage's pages untouched until written, every one saw the same room: an int64 split product's nine buffers, all in RAM, OOM-killed in a 300 MB
     // container: catalog 696; an svd's U and V^H, placed in RAM beside gesdd's workspace on the
     // room read before it: catalog 810).
-    uint64_t declared = 0, temps_files = 0;
+    uint64_t declared = 0, files = 0;  // (files: what it declares and does not keep)
     bool all_in = true;
     for (size_t i = 0; i < model.stores.size(); ++i) {
         const Store_& st = model.stores[i];
         if (st.kind == Store::Operand || st.into) continue;  // (a destination's storage is there already)
         if (!st.anon) declared = sat_add(declared, st.bytes);
-        if (!pick.kept[i]) all_in = false, temps_files = sat_add(temps_files, st.kind == Store::Temp && !st.anon ? st.bytes : 0);
+        if (!pick.kept[i]) all_in = false, files = sat_add(files, st.anon ? 0 : st.bytes);
         if (!st.anon) s.slots.push_back({st.bytes, pick.kept[i] != 0, false, pick.streamed[i], st.made});
         if (st.made >= 0) stores_.at_[st.made].kept = pick.kept[i] ? 1 : 0;
     }
-    const bool result_in = pick.kept[static_cast<size_t>(model.result)] != 0;
     const uint64_t want = wanted();
-    // The result's file past the memory (where it is not kept) checked against the backing
-    // directory's disk before it is made (E6d): every call's governing plan whose result is a new
+    // What it declares and does not keep, its results' and temporaries' files, checked against the backing
+    // directory's disk before any is made (E6d): every call's governing plan whose result is a new
     // file there (Cost::result_file; the entry points' too: an element-wise result, a gather, a
     // scan), with no destination (A += x, out=). Not the routes' bounds on temporaries: they bound
     // what the route may write (a matvec allows twice its operands), not what it writes, and a bound
     // checked against the disk refused calls that write nothing (a lazy 33,000-wide closure's
-    // matvec, on a 26 GB disk); only those the call declares it writes for sure (temps_written) and
-    // the declared temporaries the decision puts in files.
-    if (!outer && cost.result_file && (cost.stores() > 0 || !Destination::open())) {
-        const uint64_t files = sat_add(result_in ? 0 : sat_add(cost.result_bytes, cost.temps_written), temps_files);
-        if (files >= budget::kSmallBytes) pycauset::require_storage_room(files, s.op);
-    }
+    // matvec, on a 26 GB disk).
+    if (!outer && cost.result_file && (cost.stores() > 0 || !Destination::open()) && files >= budget::kSmallBytes)
+        pycauset::require_storage_room(files, s.op);
     s.unspent = claimed() > pick.work ? claimed() - pick.work : 0;
     // The storage the call may create: what it declares, and its routes' bound on what they write beside it.
     uint64_t storage = std::numeric_limits<uint64_t>::max();
@@ -1209,13 +1252,23 @@ auto Plan::making(StoreId id, const Build& build) {
     return build();
 }
 
+// The composed cost's storage that `id` of this part is (-1: the part's own).
+int Plan::of_whole(StoreId id) const {
+    if (id.at < 0 || id.at >= stores_.n_) return -1;
+    return s_->whole->s_->part_makes[s_->part][static_cast<size_t>(id.at)];
+}
+
 std::unique_ptr<MatrixBase> Plan::make(StoreId id) {
     if (!s_) return stores_.build(id);  // (the trivial plan: a small storage, in RAM)
+    if (s_->is_part)
+        if (const int at = of_whole(id); at >= 0) return s_->whole->make({at});
     return making(id, [&] { return stores_.build(id); });
 }
 
 std::unique_ptr<VectorBase> Plan::make_vector(StoreId id, DataType as) {
     if (!s_) return stores_.build_vector(id, as);
+    if (s_->is_part)
+        if (const int at = of_whole(id); at >= 0) return s_->whole->make_vector({at}, as);
     return making(id, [&] { return stores_.build_vector(id, as); });
 }
 
@@ -1387,6 +1440,17 @@ Plan::Outside::Outside() {
 
 Plan::Outside::~Outside() {
     if (--t_outside_depth == 0) t_governing = t_outside_saved;
+}
+
+void Composed::add(const Cost& part, std::initializer_list<int> reads, std::initializer_list<Makes> makes) {
+    if (n_parts >= kMostParts || static_cast<int>(reads.size()) != part.n_operands || part.n_operands > 4)
+        throw std::logic_error("Plan: a composed cost's part with other operands than it was given");
+    int* const map = maps_[n_parts];
+    std::fill_n(map, part.n_storages(), -1);
+    std::copy(reads.begin(), reads.end(), map);
+    for (const Makes& m : makes) map[part.index(m.part)] = index(m.here);
+    parts_[n_parts++] = {&part, map};
+    why = part.why;
 }
 
 }  // namespace pycauset::core

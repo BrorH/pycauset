@@ -136,14 +136,14 @@ Destination::Aside::~Aside() {
     g_fresh = held_fresh_;
 }
 
-StoreId Stores::add(const Shape& shape, How how, Store kind, const char* name, Sweeps past) {
+StoreId Stores::add(const Shape& shape, How how, Store kind, const char* name) {
     if (n_ == kMost) throw std::logic_error("core::Stores: more storages declared than a cost holds");
-    at_[n_] = {shape, ObjectFactory::storage_bytes(shape), name, kind, how, false, false, false, -1, past};
+    at_[n_] = {shape, ObjectFactory::storage_bytes(shape), name, kind, how, false, false, false, false, -1};
     return {n_++};
 }
 
 StoreId Stores::result(const Shape& shape, How how, std::span<const MatrixBase* const> reads, Reads as) {
-    const StoreId id = add(shape, how, Store::Result, "result", {});
+    const StoreId id = add(shape, how, Store::Result, "result");
     if (Destination::open())
         if (const MemoryMapper* into = Destination::claim(shape, how, reads, as)) {
             at_[id.at].into = true, at_[id.at].into_ram = into->is_heap();
@@ -153,8 +153,18 @@ StoreId Stores::result(const Shape& shape, How how, std::span<const MatrixBase* 
     return id;
 }
 
-StoreId Stores::temp(const char* name, const Shape& shape, How how, Sweeps past) {
-    return add(shape, how, Store::Temp, name, past);
+StoreId Stores::returned(const char* name, const Shape& shape, How how) {
+    const StoreId id = add(shape, how, Store::Result, name);
+    result_bytes += at_[id.at].bytes;
+    return id;
+}
+
+StoreId Stores::temp(const char* name, const Shape& shape, How how) { return add(shape, how, Store::Temp, name); }
+
+StoreId Stores::temp_in_ram(const char* name, const Shape& shape, How how) {
+    const StoreId id = temp(name, shape, how);
+    at_[id.at].in_ram = true;
+    return id;
 }
 
 [[noreturn]] static PYCAUSET_NOINLINE void refuse_making(const char* made) {

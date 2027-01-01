@@ -73,7 +73,7 @@ while its pages are not in memory: an inverse of a loaded 23 GB file on a 32 GB 
 5.3 GB of 21.3 before. Every family entry plans (`entry_plan`), and so do the products, the matrix-vector entries
 (math/MatVec.cpp), the slab routes and the LAPACK entries (`cpu::lapack_cost`: for the dense factorizations, the kernel's own buffers plus the workspace LAPACK's own query asks for, `blas::*_workspace`, and OpenBLAS's working buffers; measured copies only for solve, lstsq and the matrix functions); the routines without a
 plan are listed in [[internals/Architecture|the engine map]], "Known gaps". A RAM route whose result goes to a
-file also holds the file writer's least stripes (`RangeWriter::least_held`, one per worker and the
+file of 64 MB or more (a smaller one is written through its mapping) also holds the file writer's least stripes (`RangeWriter::least_held`, one per worker and the
 queue's two) beside what it still holds while it writes (`Route::work_writing`; unset: its whole
 work): the plan checks both before it picks the route. The peak a plan reports has the stripes
 the writer takes with room for them (`RangeWriter::most_held`: one per worker, a queue of 32 and 4 being

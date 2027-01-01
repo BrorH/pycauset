@@ -164,113 +164,128 @@ bool cpu::lapack_reads_in_place(const MatrixBase& m, DataType dt) {
     return m.get_structure() == Structure::DENSE && m.get_data_type() == dt && is_plain(m);
 }
 
-core::Cost cpu::lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs, DataType dt,
-                            std::initializer_list<const MatrixBase*> written) {
-    const double mn = static_cast<double>(m) * static_cast<double>(n);
-    const double k = static_cast<double>(std::min(m, n));
-    // The routines not sized by a query: copies of the m x n operand they hold in RAM, measured.
-    // Solve: A and the right-hand sides; lstsq: both copied, column-major, B padded to max(m, n).
-    // expm: A, its powers, U, V, the solution, |A| and a scratch matrix. sqrtm / logm: the input,
-    // Z, their complex forms, the product's scratch and the result, in complex (a real operand's
-    // Schur form is taken in complex: twice its width).
-    double copies = 1.1;
-    if (w == LapackWork::Expm) copies = 10.0;
-    if (w == LapackWork::Sqrtm || w == LapackWork::Logm) copies = is_complex_dtype(dt) ? 6.0 : 12.0;
-    double bytes = copies * mn;
-    if (w == LapackWork::Solve) bytes = 1.1 * static_cast<double>(n) * static_cast<double>(n + nrhs);
-    if (w == LapackWork::Lstsq) bytes = 2.0 * (mn + static_cast<double>(std::max(m, n)) * static_cast<double>(nrhs));
-    // The factors' shapes: svd's U m x uc and V^H vr x n, qr's Q m x uc and R vr x n
-    // (full_matrices: U m x m, V^H n x n, ?gesdd job 'A'; mode='complete': Q m x m, R m x n).
-    const bool svd = w == LapackWork::Svd || w == LapackWork::SvdFull || w == LapackWork::Pinv || w == LapackWork::Svdvals;
-    const bool qr = w == LapackWork::Qr || w == LapackWork::QrComplete;
-    const bool full = (w == LapackWork::SvdFull || w == LapackWork::QrComplete) && m != n;
-    const double uc = full ? static_cast<double>(m) : k;
-    const double vr = !full ? k : w == LapackWork::SvdFull ? static_cast<double>(n) : static_cast<double>(m);
-    const bool eigen = w == LapackWork::Eigvalsh || w == LapackWork::Eigh || w == LapackWork::Eigvals ||
-                       w == LapackWork::Eig;
-    // The dense factorizations: what the kernel holds while the routine runs, its own buffers (in
-    // elements of T) and the workspace LAPACK's query asks for (blas::*_workspace, which LAPACKE
-    // allocates around the call). ?heevd: the column-major copy. ?geev: the copy, the right
-    // vectors and a real routine's wr, wi. ?geqrf + ?orgqr: the m x max(n, uc) column-major buffer
-    // and tau. ?gesdd: the copy and the factors' buffers. (They were copies of the operand,
-    // measured at 3,000: eig 2.2 for 4.0 used, as LAPACKE transposed the row-major operand and
-    // vectors; svd 5.4.)
-    double width = 0.0, kept = 0.0;  // kept: what the kernel still holds while it writes its outputs
-    if (!visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto t) {
-            using T = typename decltype(t)::type;
-            width = sizeof(T);
-            if (!(eigen || qr || svd) || m == 0 || n == 0) return;
-            const auto lm = static_cast<lapack_int>(m), ln = static_cast<lapack_int>(n);
-            const bool vectors = w == LapackWork::Eigh || w == LapackWork::Eig;
-            double held = mn;
-            blas::Workspace ws;
-            // (While the outputs are written: ?heevd's and ?geev's copy, which then holds the
-            // vectors; qr's buffer, Q's columns; svd's factors, the copy freed.)
-            if (w == LapackWork::Eigvalsh || w == LapackWork::Eigh) {
-                kept = mn;
-                ws = blas::heevd_workspace(vectors ? 'V' : 'N', ln, static_cast<T*>(nullptr));
-            } else if (eigen) {
-                kept = mn;
-                held += (vectors ? mn : 0.0) + (is_complex_dtype(dt) ? 0.0 : 2.0 * n);
-                ws = blas::geev_workspace(vectors ? 'V' : 'N', ln, static_cast<T*>(nullptr));
-            } else if (qr) {
-                held = kept = static_cast<double>(m) * std::max(static_cast<double>(n), uc) + k;
-                ws = blas::qr_workspace(lm, ln, static_cast<lapack_int>(uc), static_cast<T*>(nullptr));
-            } else {
-                const char job = w == LapackWork::Svdvals ? 'N' : full ? 'A' : 'S';
-                kept = job == 'N' ? 0.0 : static_cast<double>(m) * uc + vr * static_cast<double>(n);
-                held += kept;
-                ws = blas::gesdd_workspace(job, lm, ln, static_cast<lapack_int>(std::max(1.0, vr)), static_cast<T*>(nullptr));
-            }
-            kept *= width;
-            const double real = width / (is_complex_dtype(dt) ? 2 : 1);
-            bytes = (held + ws.work) * width + ws.rwork * real + ws.iwork * sizeof(lapack_int);
-            // And OpenBLAS's working buffers: 28-30 MB touched by the first blocked call in a
-            // process (from n of about 1,000, on any thread count; measured with eigvalsh, qr in a
-            // 200 MB container was OOM-killed without it) and kept after. Counted as 32 MiB for a
-            // copy at least that large; a smaller call's share stays within the reserve.
-            constexpr double kBlasBuffers = double(uint64_t{32} << 20);
-            if (held * width >= kBlasBuffers) bytes += kBlasBuffers, kept += kBlasBuffers;
-        }))
-        throw std::logic_error("lapack_cost: not a LAPACK dtype");
-    if (!(eigen || qr || svd)) bytes *= width;
-    static constexpr const char* kName[] = {"eigvalsh", "eigh", "eigvals", "eig", "qr", "svdvals",
-                                            "svd", "solve", "lstsq", "expm", "sqrtm", "logm", "pinv", "svd", "qr"};
+core::Cost cpu::lapack_cost(const char* label, DataType dt, double held, std::initializer_list<const MatrixBase*> written,
+                            double writing) {
+    const double width = rules::element_bits(dt) / 8;
     // An operand it reads in another dtype or layout is converted first, and the copy is in RAM
     // while the routine runs (it is the routine's input): part of what the call needs, not of what
     // placement may put in a file (a bool svd of 3,000 claimed 288 MB and used 413: catalog 810).
+    double copies = 0.0;
     for (const MatrixBase* x : written)
-        if (x && !lapack_reads_in_place(*x, dt)) {
-            bytes += static_cast<double>(x->rows()) * static_cast<double>(x->cols()) * width;
-            kept += static_cast<double>(x->rows()) * static_cast<double>(x->cols()) * width;
-        }
-    const uint64_t need = bytes >= 1.8e19 ? UINT64_MAX : static_cast<uint64_t>(bytes);
+        if (x && !lapack_reads_in_place(*x, dt)) copies += static_cast<double>(x->rows()) * static_cast<double>(x->cols()) * width;
+    const auto bytes = [&](double b) { return b + copies >= 1.8e19 ? UINT64_MAX : static_cast<uint64_t>(b + copies); };
+    const uint64_t need = bytes(held);
     core::Cost c;
-    c.label = kName[static_cast<int>(w)];
-    // The storage the call creates (placed in RAM from the claim while it fits): the operands it
-    // writes out in dt, and the outputs: values only, a vector; a solve, n x nrhs; svd U and V^H
-    // (k = min(m, n) each way); qr Q and R; a real matrix's eigenvectors, complex (twice its
-    // width); otherwise one copy of the operand. (U, V^H, R and complex vectors were counted as one
-    // copy: 65 MB short at n = 3,000.)
-    double out = mn;
-    if (w == LapackWork::Eigvals || w == LapackWork::Eigvalsh || w == LapackWork::Svdvals) out = 2.0 * k;
-    if (w == LapackWork::Solve || w == LapackWork::Lstsq) out = static_cast<double>(n) * static_cast<double>(nrhs);
-    // pinv: the SVD's (its peak): then V S^+ and U^H replace U and V^H, and the m x n product
-    // takes what the SVD's workspace gave back (measured: pinv's peak is svd's, 402 MB at 3,000;
-    // counting both stages at once claimed 618).
-    if (w == LapackWork::Svd || w == LapackWork::SvdFull || qr || w == LapackWork::Pinv)
-        out = static_cast<double>(m) * uc + vr * static_cast<double>(n) + k;
-    if (w == LapackWork::Eig && !is_complex_dtype(dt)) out = 2.0 * mn + 2.0 * k;
-    c.result_bytes = static_cast<uint64_t>(std::min(out * width, 1.8e19));
+    c.label = label;
     // One route, in RAM: the copy, its workspace and the converted operands claimed for the call;
     // the outputs are placed (in RAM from the claim while they fit, else in files).
     c.routes[0] = core::Route{"ram.lapack", need, need, 0, 1.0};
-    if (eigen || qr || svd) c.routes[0].work_writing = static_cast<uint64_t>(std::min(kept, bytes));
-    c.bound_storage = false;
+    if (writing >= 0) c.routes[0].work_writing = std::min(bytes(writing), need);
+    c.makes_all = true;
     c.why = "LAPACK works on the whole matrix in memory, with its workspace";
-    if (eigen)
-        c.hint = "With k (pc.eigh(a, k=...), pc.eigvalsh, pc.eig, pc.eigvals) the k eigenpairs of largest magnitude "
-                 "are computed out of core";
+    return c;
+}
+
+namespace {
+// The bytes a dense factorization holds while the routine runs: its own buffers (`held` elements of `dt`) and the
+// workspace LAPACK's query asks for (blas::*_workspace, which LAPACKE allocates around the call); `kept` elements of
+// them while its outputs are written. (They were copies of the operand, measured at 3,000: eig 2.2 for 4.0 used, as
+// LAPACKE transposed the row-major operand and vectors; svd 5.4.)
+struct Held {
+    double bytes, writing;
+    Held(DataType dt, double held, double kept, const blas::Workspace& ws) {
+        const double width = rules::element_bits(dt) / 8, real = width / (is_complex_dtype(dt) ? 2 : 1);
+        bytes = (held + ws.work) * width + ws.rwork * real + ws.iwork * sizeof(lapack_int);
+        writing = kept * width;
+        // And OpenBLAS's working buffers: 28-30 MB touched by the first blocked call in a
+        // process (from n of about 1,000, on any thread count; measured with eigvalsh, qr in a
+        // 200 MB container was OOM-killed without it) and kept after. Counted as 32 MiB for a
+        // copy at least that large; a smaller call's share stays within the reserve.
+        constexpr double kBlasBuffers = double(uint64_t{32} << 20);
+        if (held * width >= kBlasBuffers) bytes += kBlasBuffers, writing += kBlasBuffers;
+    }
+};
+
+// query(T{}) for the LAPACK dtype `dt`: a routine's workspace (none for an empty operand).
+template <typename F>
+blas::Workspace workspace(DataType dt, bool empty, const F& query) {
+    blas::Workspace ws;
+    if (!visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto t) {
+            if (!empty) ws = query(static_cast<typename decltype(t)::type*>(nullptr));
+        }))
+        throw std::logic_error("lapack_cost: not a LAPACK dtype");
+    return ws;
+}
+
+void declare_eigen(cpu::EigenCost& c, uint64_t n, DataType values, DataType vectors, bool wanted) {
+    if (wanted) c.vectors = c.returned("vectors", {n, n, vectors}, core::How::Once);
+    c.values = c.returned("values", core::Shape::vector(n, values), core::How::Once);
+    c.hint = "With k (pc.eigh(a, k=...), pc.eigvalsh, pc.eig, pc.eigvals) the k eigenpairs of largest magnitude "
+             "are computed out of core";
+}
+}  // namespace
+
+// The column-major copy, which then holds the vectors.
+cpu::EigenCost cpu::eigh_cost(uint64_t n, DataType dt, bool vectors, std::initializer_list<const MatrixBase*> written) {
+    const double nn = static_cast<double>(n) * static_cast<double>(n);
+    const Held h(dt, nn, nn, workspace(dt, n == 0, [&](auto* t) { return blas::heevd_workspace(vectors ? 'V' : 'N', static_cast<lapack_int>(n), t); }));
+    EigenCost c{lapack_cost(vectors ? "eigh" : "eigvalsh", dt, h.bytes, written, h.writing), {}};
+    declare_eigen(c, n, promotion::resolve_real(dt), dt, vectors);
+    return c;
+}
+
+// The copy (the vectors are written from it), the right vectors and a real routine's wr, wi.
+cpu::EigenCost cpu::eig_cost(uint64_t n, DataType dt, bool vectors, std::initializer_list<const MatrixBase*> written) {
+    const double nn = static_cast<double>(n) * static_cast<double>(n);
+    const double held = nn + (vectors ? nn : 0.0) + (is_complex_dtype(dt) ? 0.0 : 2.0 * static_cast<double>(n));
+    const Held h(dt, held, nn, workspace(dt, n == 0, [&](auto* t) { return blas::geev_workspace(vectors ? 'V' : 'N', static_cast<lapack_int>(n), t); }));
+    EigenCost c{lapack_cost(vectors ? "eig" : "eigvals", dt, h.bytes, written, h.writing), {}};
+    declare_eigen(c, n, promotion::resolve_complex(dt), promotion::resolve_complex(dt), vectors);
+    return c;
+}
+
+// ?geqrf + ?orgqr: the m x max(n, k) column-major buffer, Q's columns at the end, and tau.
+cpu::QrCost cpu::qr_cost(uint64_t m, uint64_t n, uint64_t k, DataType dt, std::initializer_list<const MatrixBase*> written) {
+    const bool empty = m == 0 || n == 0;
+    const double held = empty ? 0.0 : static_cast<double>(m) * static_cast<double>(std::max(n, k)) + static_cast<double>(std::min(m, n));
+    const Held h(dt, held, held, workspace(dt, empty, [&](auto* t) {
+        return blas::qr_workspace(static_cast<lapack_int>(m), static_cast<lapack_int>(n), static_cast<lapack_int>(k), t);
+    }));
+    QrCost c{lapack_cost("qr", dt, h.bytes, written, h.writing), {}};
+    c.q = c.returned("Q", {m, k, dt}, core::How::Once);
+    c.r = c.returned("R", {k, n, dt, k == n ? Structure::TRIANGULAR : Structure::DENSE, k == n}, core::How::Once);
+    return c;
+}
+
+// ?gesdd: the copy, freed before the outputs are written, and the factors' buffers.
+cpu::SvdCost cpu::svd_cost(uint64_t m, uint64_t n, uint64_t uc, uint64_t vr, DataType dt, std::initializer_list<const MatrixBase*> written) {
+    const uint64_t k = std::min(m, n);
+    const char job = uc == 0 ? 'N' : uc == k && vr == k ? 'S' : 'A';
+    const bool empty = k == 0;
+    const double factors = empty ? 0.0 : static_cast<double>(m) * static_cast<double>(uc) + static_cast<double>(vr) * static_cast<double>(n);
+    const Held h(dt, static_cast<double>(m) * static_cast<double>(n) + factors, factors, workspace(dt, empty, [&](auto* t) {
+        return blas::gesdd_workspace(job, static_cast<lapack_int>(m), static_cast<lapack_int>(n), static_cast<lapack_int>(std::max<uint64_t>(1, vr)), t);
+    }));
+    SvdCost c{lapack_cost(uc || vr ? "svd" : "svdvals", dt, h.bytes, written, h.writing), {}};
+    c.u = c.returned("U", {m, uc, dt}, core::How::Once);
+    c.s = c.returned("s", core::Shape::vector(k, promotion::resolve_real(dt)), core::How::Once);
+    c.vt = c.returned("Vh", {vr, n, dt}, core::How::Once);
+    return c;
+}
+
+// The matrix (or its factor) and the right-hand sides.
+cpu::SolutionCost cpu::solve_cost(uint64_t n, uint64_t nrhs, DataType dt, std::initializer_list<const MatrixBase*> written) {
+    const double held = 1.1 * static_cast<double>(n) * static_cast<double>(n + nrhs);
+    SolutionCost c{lapack_cost("solve", dt, held * (rules::element_bits(dt) / 8), written), {}};
+    c.x = c.returned("result", {n, nrhs, dt}, core::How::Once);
+    return c;
+}
+
+// ?gelsd: both copied, column-major, B padded to max(m, n).
+cpu::SolutionCost cpu::lstsq_cost(uint64_t m, uint64_t n, uint64_t nrhs, DataType dt, std::initializer_list<const MatrixBase*> written) {
+    const double held = 2.0 * (static_cast<double>(m) * static_cast<double>(n) + static_cast<double>(std::max(m, n)) * static_cast<double>(nrhs));
+    SolutionCost c{lapack_cost("lstsq", dt, held * (rules::element_bits(dt) / 8), written), {}};
+    c.x = c.returned("result", {n, nrhs, dt}, core::How::Once);
     return c;
 }
 
@@ -398,11 +413,16 @@ void qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
         if (info != 0) throw std::runtime_error("qr: ?geqrf failed");
     }
     // R: the upper triangle of the factored columns' first k rows (c's columns are R's rows).
-    write_rows<T>(rm, [&](uint64_t i0, uint64_t i1, T* dst) {
-        transpose_rows<false, T>(c.data(), static_cast<size_t>(n), static_cast<size_t>(m), i0, i1, dst);
-        for (uint64_t i = i0; i < i1; ++i)
-            std::fill(dst + (i - i0) * n, dst + (i - i0) * n + (i < static_cast<uint64_t>(k) ? i : n), T(0));
-    });
+    if (rm.rows() == rm.cols())  // (packed: qr_cost)
+        io::write_each_row<T>(rm, static_cast<uint64_t>(n), [&](uint64_t i, T* dst) {
+            for (uint64_t j = i; j < static_cast<uint64_t>(n); ++j) dst[j - i] = c[j * static_cast<size_t>(m) + i];
+        });
+    else
+        write_rows<T>(rm, [&](uint64_t i0, uint64_t i1, T* dst) {
+            transpose_rows<false, T>(c.data(), static_cast<size_t>(n), static_cast<size_t>(m), i0, i1, dst);
+            for (uint64_t i = i0; i < i1; ++i)
+                std::fill(dst + (i - i0) * n, dst + (i - i0) * n + (i < static_cast<uint64_t>(k) ? i : n), T(0));
+        });
     if (qc > 0) {
         for (lapack_int j = n; j < qc; ++j) std::fill(c.begin() + static_cast<size_t>(j) * m, c.begin() + static_cast<size_t>(j + 1) * m, T(0));
         core::check_interrupt();  // between the two LAPACK steps
@@ -866,12 +886,9 @@ void cpu::lu_solve(const MatrixBase& f, const std::vector<int64_t>& piv, const M
 
 // A X = B by lu_factor and lu_solve (a zero pivot raises), for a kernel that solves with a
 // matrix of its own (expm's Pade step).
-void cpu::solve(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
+void cpu::solve(const MatrixBase& a, const MatrixBase& b, MatrixBase& x, MatrixBase& f, VectorBase& piv) {
     with_lapack_input("solve", {&a, &b}, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        const uint64_t n = a.rows();
-        DenseMatrix<T> f(n, n, std::string());
-        DenseVector<int32_t> piv(n, std::string());
         lu_factor_t<T>(a, f, piv);
         const auto p = vector_values<int64_t>(piv);
         lu_solve_t<T>(f, p, b, x, 0, true);

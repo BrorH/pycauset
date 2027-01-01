@@ -71,24 +71,32 @@ uint64_t slab_cholesky_work(uint64_t n, uint64_t elem, uint64_t group = 1);
 uint64_t slab_group(uint64_t m, uint64_t n, uint64_t elem, uint64_t work, bool cholesky);
 uint64_t set_slab_group(uint64_t group);
 
-// lu_factor's plan for a slabbed m x n matrix in the LAPACK dtype of `elem` bytes (`complex`):
+// lu_factor's plan for a slabbed m x n matrix in the LAPACK dtype `dt`:
 // "ram.slab_lu" (F in memory, factored in place) while F fits, "ooc.slab_lu" (F a file, a group of
 // slabs and two chunks in memory: at least one slab, at most all) past it; refused when not even
 // one slab fits. `ops`: the operands whose columns make up the m x n matrix, in order (A; solve's
 // [A | B]: A and B), each its storage (or null when it is made later) and `cols[i]` its columns
 // (none given: one operand of all n), declared with the storages' sweeps (each read once, its
 // stored rows whole in memory and a group's columns at a time past it; F, past the memory, its
-// earlier slabs read by each later group, and once more by the fix-up when `want_l`). Kept alive by the caller while the plan is made.
+// earlier slabs read by each later group, and once more by the fix-up when `want_l`).
 // `want_l` false: the factor's L left in its slabs' order (slab_lu_factor's): no fix-up pass.
-core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps = 0,
-                        std::span<const core::Operand> ops = {}, std::span<const uint64_t> cols = {}, bool want_l = true);
+// Declared: F (n x m stored rows, its columns) and the min(m, n) int32 interchanges.
+struct LuStores {
+    core::StoreId factor, pivots;
+};
+using LuCost = core::CostOf<LuStores>;
+LuCost slab_lu_cost(uint64_t m, uint64_t n, DataType dt, std::span<const core::Operand> ops = {},
+                    std::span<const uint64_t> cols = {}, bool want_l = true);
 // The solve's plan with such a factor `f` (its operand: the factor's storage, or null for one an
 // earlier part of the call makes): one block of X's (n x nrhs) columns in memory, or a group of
 // them, the factor read once a group and X written a group's columns at a time (the sweeps the
-// plan weighs). `temps`: what the call may write out beside X (a converted copy of the factor).
+// plan weighs). `temps`: the bytes its steps' own plans may write beside X (a converted copy of the factor).
 // `inverse`: slab_lu_solve's inverse (b null), its forward pass on a block from the block's first row.
-core::Cost slab_solve_cost(uint64_t n, uint64_t nrhs, uint64_t elem, uint64_t temps,
-                           const core::Operand& f, bool inverse = false);
+struct SolveStores {
+    core::StoreId x;
+};
+using SolveCost = core::CostOf<SolveStores>;
+SolveCost slab_solve_cost(uint64_t n, uint64_t nrhs, DataType dt, uint64_t temps, const core::Operand& f, bool inverse = false);
 // The solve's working memory with `group` blocks of X's columns in memory (and two chunks of the
 // factor, the reader's block of B), and the blocks of a group: the most whose working memory fits
 // in `work` (the plan's), at least 1 (set_slab_group's fixed group, when set, for tests).
@@ -137,8 +145,15 @@ void slab_lu_back(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, uin
 // (`fs`: the factor's storage, f its data: a file's read on its read route past the memory, by the
 // stored-rows source, only the rows each chunk uses.)
 // SciPy's lu (p_indices) from slab_lu_factor's m x n factor, by its slabs: L (m x k, unit lower)
-// and U (k x n), new dense results of dtype T, and p, the m row indices of
-// A = L[p] U.
+// and U (k x n), new results of dtype T, dense or, a square one, packed triangles (U, and L^T: a stored row a
+// column of L), and p, the m row indices of A = L[p] U.
+// Its cost, after the factor's in one plan: F (its operand, null: made by the call) read once, and the three results
+// (a square L declared as L^T).
+struct UnpackStores {
+    core::StoreId l, u, p;
+};
+using UnpackCost = core::CostOf<UnpackStores>;
+UnpackCost slab_unpack_cost(uint64_t m, uint64_t n, DataType dt);
 template <typename T>
 void slab_lu_unpack(const T* f, bool f_file, const MatrixBase& fs, uint64_t m, uint64_t n, const int32_t* piv, int64_t* p, MatrixBase& l,
                     MatrixBase& u);
@@ -154,6 +169,10 @@ void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uin
                    uint64_t work);
 // Its plan: the slab (past the memory a group of them) and two chunks of earlier ones in memory;
 // the result L^T placed by the room.
-core::Cost slab_cholesky_cost(uint64_t n, uint64_t elem);
+struct CholeskyStores {
+    core::StoreId lt;
+};
+using CholeskyCost = core::CostOf<CholeskyStores>;
+CholeskyCost slab_cholesky_cost(uint64_t n, DataType dt);
 
 }  // namespace pycauset::ooc

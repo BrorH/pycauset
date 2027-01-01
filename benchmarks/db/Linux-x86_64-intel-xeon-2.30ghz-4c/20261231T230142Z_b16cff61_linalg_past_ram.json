@@ -1,0 +1,177 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5796",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868573184,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "b16cff61c99b1512ae8339596c092ce87b9a26ad",
+  "time": "2026-12-31T22:59:31+00:00",
+  "author_time": "2026-12-31T22:59:31+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-uosumg",
+  "subject": "lu writes L^T through the unpack's one loop; speed gate run; docs"
+ },
+ "benchmarks": [
+  {
+   "group": "dense",
+   "name": "inv[n=8000]",
+   "fullname": "linalg_past_ram::dense::inv[n=8000]",
+   "params": {
+    "n": 8000
+   },
+   "param": "8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 355426304,
+    "files_bytes": 1024000000,
+    "read_bytes": 16384,
+    "written_bytes": 1024237568,
+    "passes": 0.0,
+    "result": "|inv(A) b - x0| / |x0| = 1.69e-15 (checked in 0.2 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.489128797999911,
+    "max": 6.489128797999911,
+    "mean": 6.489128797999911,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 6.489128797999911,
+    "iqr": 0.0,
+    "q1": 6.489128797999911,
+    "q3": 6.489128797999911,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 6.489128797999911,
+    "hd15iqr": 6.489128797999911,
+    "ops": 0.15410389146663594,
+    "total": 6.489128797999911,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "dense",
+   "name": "lu[n=8000]",
+   "fullname": "linalg_past_ram::dense::lu[n=8000]",
+   "params": {
+    "n": 8000
+   },
+   "param": "8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 262184960,
+    "files_bytes": 1024064000,
+    "read_bytes": 0,
+    "written_bytes": 1223782400,
+    "passes": 0.0,
+    "result": "|(L U v)[p] - A v| / |A v| = 8.41e-16 (checked in 0.4 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 3.087461643000097,
+    "max": 3.087461643000097,
+    "mean": 3.087461643000097,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 3.087461643000097,
+    "iqr": 0.0,
+    "q1": 3.087461643000097,
+    "q3": 3.087461643000097,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3.087461643000097,
+    "hd15iqr": 3.087461643000097,
+    "ops": 0.32389066347340806,
+    "total": 3.087461643000097,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-31T23:01:42.268934+00:00",
+ "version": "5.1.0",
+ "suite": "linalg_past_ram",
+ "argv": [
+  "--n",
+  "8000",
+  "--engine-limit",
+  "1200M",
+  "--ops",
+  "lu",
+  "inv",
+  "--dir",
+  "/tmp/lin",
+  "--profile",
+  "f2c-limit-1200M-head"
+ ],
+ "profile": {
+  "name": "f2c-limit-1200M-head",
+  "timer": "time.perf_counter",
+  "n": 8000,
+  "nrhs": 1,
+  "memory_limit_bytes": null,
+  "ram_bytes": 16868573184,
+  "slab_bytes": "default",
+  "engine_limit": "1200M",
+  "backing_dir_free_bytes": 62387150848,
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "24814"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v5796-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "cores": 4,
+   "ram": 14338285568,
+   "git": "review-archive-2323-gb16cff61c99b"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 11.0
+}

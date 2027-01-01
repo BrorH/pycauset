@@ -545,19 +545,17 @@ bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b
 
 }  // namespace
 
-// The digits of A, of B, one digit product and the 128-bit sums (16 bytes a result element). The digits are
-// written once and read once for every digit of the other operand; the last two are rewritten for every pair.
+// The digits of A, of B, one digit product and the 128-bit sums (16 bytes a result element).
 cpu::IntDigits cpu::declare_int_digits(core::Cost& cost, uint64_t m, uint64_t k, uint64_t n, int128 A, int128 B) {
     int bits = 0;
     for (int128 x = std::max(A, B); x > 0; x >>= 1) ++bits;
     IntDigits d = split_digits(k, bits);
     if (m == 0 || n == 0 || k == 0) d.p = 0;
     if (d.p == 0) return d;
-    const double p = d.p;
-    d.a = cost.temp("A's digits", core::Shape::of<double>(m, d.p * k), core::How::Once, {p, 1});
-    d.b = cost.temp("B's digits", core::Shape::of<double>(k, d.p * n), core::How::Once, {p, 1});
-    d.product = cost.block<double>("a digit product", m, n, core::How::Once, {p * p, p * p});
-    d.sums = cost.block<int128>("128-bit sums", m, n, core::How::Placed, {p * p, p * p});
+    d.a = cost.temp("A's digits", core::Shape::of<double>(m, d.p * k), core::How::Once);
+    d.b = cost.temp("B's digits", core::Shape::of<double>(k, d.p * n), core::How::Once);
+    d.product = cost.block<double>("a digit product", m, n, core::How::Once);
+    d.sums = cost.block<int128>("128-bit sums", m, n, core::How::Placed);
     return d;
 }
 

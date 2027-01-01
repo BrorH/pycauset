@@ -1263,7 +1263,12 @@ static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType
     const bool thin = m > 1 && n <= static_cast<uint64_t>(ooc::kThinColumns) && k >= 2;
     // (What a walk of A's file holds is its working memory, as A @ v's: matvec_plan.)
     if (thin) cost.routes[0].passes = 1.0, cost.routes[0].sweeps = sweeps(1), cost.routes[0].work_want = band_walk_bytes(a);
-    if (made.digits.p) cost.routes[0].passes = 1.0, cost.routes[0].sweeps = nullptr;  // (A and B read once, into digits)
+    if (made.digits.p) {  // (A and B read once, into digits)
+        cost.routes[0].passes = 1.0;
+        cost.routes[0].sweeps = [digits = made.digits, first = cost.index(made.digits.a), once = sweeps(1)](int i, uint64_t work) {
+            return i >= first && i < first + 4 ? digits.sweeps(i - first) : once(i, work);
+        };
+    }
     if (e && copies + files && step < m && k >= 2 && !thin) {
         made.tiled = 1;
         cost.routes[1] = core::Route{"ooc.tiled_gemm", ooc::tiled_gemm_min(k, e, grid), copies + files + 2 * ooc::kPanelBytes, temps, 1.0};

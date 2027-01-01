@@ -58,23 +58,23 @@ namespace pycauset::cpu_detail {
     // The column of a's first nonzero, row by row and stopping there (a.cols(): the zero matrix): a
     // start vector in a's null space gets its unit vector added.
     uint64_t nonzero_column(const MatrixBase& a);
+    // Under the caller's `plan`, of a block_krylov_cost (and the caller's own results declared after its two bases).
+    struct KrylovStores {
+        core::StoreId v, w;
+    };
+    using KrylovCost = core::CostOf<KrylovStores>;
+    KrylovCost block_krylov_cost(const MatrixBase& a, cpu::TopkKind kind, int k, int m, const char* op);
     std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, cpu::TopkKind kind, int k, int m, double tol,
-                                                         BlockVectors* vectors = nullptr,
-                                                         const char* op = "eigvals_arnoldi");
+                                                         core::Plan& plan, const KrylovCost& stores,
+                                                         BlockVectors* vectors, const char* op);
     // The basis size block_krylov_schur would keep for (a, k, m): at n, the whole space, the
     // dense solver is exact and needs less (eig_topk takes it there).
     uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m, cpu::TopkKind kind);
-    // The plan of a Krylov solver over A (core/MemoryPlan.hpp): `bases` n x mcap bases of doubles
-    // (the block solver's V and W, Spectra's Arnoldi basis), the projected problem and a restart's
-    // block; A's storage (`a`, null: none stored) declared, read `passes` times at least. The
-    // block solver's V and W are storages of their own (`bases`: krylov_bases, two DenseMatrix of
-    // n x mcap doubles, made in that order), declared as the call's temporaries: the plan keeps
-    // each of them and A in memory or puts it in a file by the device bytes it saves. Without
-    // them (Spectra's basis, in its own vectors) the bases are claimed in memory.
-    core::Cost krylov_cost(uint64_t n, uint64_t mcap, const core::Operand* a, double passes,
-                           int bases = 2, const core::Temp* temps = nullptr, uint64_t ritz_cols = 0);
-    // The block solver's V and W as those temporaries.
-    std::array<core::Temp, 2> krylov_bases(uint64_t n, uint64_t mcap);
+    // The cost of a Krylov solver over A (core/MemoryPlan.hpp) that works in memory on `basis` doubles
+    // (Spectra's Arnoldi basis, in its own vectors) and `held` more (the projected problem, a restart's block). A's
+    // storage declared, read `passes` times at least. The block solver's V and W are temporaries of its own cost:
+    // the plan keeps each of them and A in memory or puts it in a file by the device bytes it saves.
+    core::Cost krylov_cost(const MatrixBase& a, double basis, double held, double passes, const char* op);
 
     // C = op(A) op(B), row-major, as cpu::matmul runs a dense product (CpuMatmul.cpp): from 2 x
     // 10^10 flops in row panels of C, Ctrl-C and the progress line between them. T is float,

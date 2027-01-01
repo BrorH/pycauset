@@ -68,8 +68,7 @@ std::unique_ptr<MatrixBase> diagonal_fn(const MatrixBase& a, Fn f) {
     if (a.get_structure() == Structure::IDENTITY) {
         const std::complex<double> s = view_value(1.0, a.get_scalar(), a.is_conjugated());
         const bool cplx = needs_complex(f, real, {s});
-        auto out = make_matrix(Structure::IDENTITY, cplx ? promotion::resolve_complex(cd) : cd, n, n);
-        out->set_scalar(scalar_fn(f, s, cplx || !real));
+        auto out = identity_matrix(n, n, cplx ? promotion::resolve_complex(cd) : cd, scalar_fn(f, s, cplx || !real));
         debug_trace::set_last("matfn.identity");
         return out;
     }
@@ -114,15 +113,28 @@ std::unique_ptr<MatrixBase> symmetric_fn(const MatrixBase& a, Fn f) {
     return pack_as(*r, cplx || !hermitian_input ? Structure::SYMMETRIC : Structure::HERMITIAN);
 }
 
-// The operand as the kernels read it: plain dense in `dt`, after the plan of the dense kernel
-// that will run on it (its RAM claimed for the call, held by `plan`; before anything is written:
-// CpuSolver.hpp).
-std::unique_ptr<MatrixBase> kernel_input(const MatrixBase& a, DataType dt, Fn f, core::Plan& plan) {
-    plan = entry_plan({&a}, cpu::lapack_cost(
-        f == Fn::Exp ? cpu::LapackWork::Expm : f == Fn::Sqrt ? cpu::LapackWork::Sqrtm : cpu::LapackWork::Logm, a.rows(),
-        a.cols(), 0, dt));
-    order::build_planned(a);  // a causal matrix of points builds its bits here (RelationMatrix.hpp)
-    return convert(a, dt);
+// f of a plain matrix or an upper triangle (`upper`; its value one too) by its dense kernel: `a` written out dense
+// in `dt`, after the kernel's plan (its RAM claimed for the call; before anything is written: CpuSolver.hpp).
+MatrixFunctionResult by_kernel(const MatrixBase& a, DataType dt, Fn f, bool upper) {
+    const auto run = [&](auto cost, const auto& kernel) {
+        core::Plan plan = entry_plan({&a}, std::move(cost));
+        order::build_planned(a);  // a causal matrix of points builds its bits here (RelationMatrix.hpp)
+        return kernel(*convert(a, dt), plan, cost);
+    };
+    MatrixFunctionResult res;
+    if (f == Fn::Exp) {
+        res.value = run(cpu::expm_cost(a.rows(), dt, upper), [&](const MatrixBase& d, core::Plan& plan, const cpu::ExpmCost& c) {
+            return cpu::expm(d, upper, plan, c);
+        });
+        return res;
+    }
+    auto r = run(cpu::schur_cost(a.rows(), dt, f == Fn::Log, upper), [&](const MatrixBase& d, core::Plan& plan, const cpu::SchurCost& c) {
+        return cpu::schur_function(d, f == Fn::Log, upper, plan, c);
+    });
+    res.value = std::move(r.value);
+    res.singular = r.singular;
+    res.ill_conditioned = r.ill_conditioned;
+    return res;
 }
 
 MatrixFunctionResult apply(const MatrixBase& a, Fn f) {
@@ -131,7 +143,7 @@ MatrixFunctionResult apply(const MatrixBase& a, Fn f) {
     const DataType cd = compute_dtype(f, a.get_data_type());
     MatrixFunctionResult res;
     if (n == 0) {
-        res.value = make_matrix(Structure::DENSE, cd, 0, 0);
+        res.value = zeros({0, 0, cd});
         return res;
     }
     // scipy's sqrtm and logm refuse a matrix holding inf or nan (check_finite), of every class:
@@ -153,32 +165,9 @@ MatrixFunctionResult apply(const MatrixBase& a, Fn f) {
             res.value = res.value->transpose();
             return res;
         }
-        core::Plan plan;
-        auto d = kernel_input(a, cd, f, plan);
-        if (f == Fn::Exp) {
-            auto out = make_matrix(Structure::DENSE, cd, n, n);
-            cpu::expm(*d, *out, true);
-            res.value = pack_as(*out, Structure::TRIANGULAR, true);
-            return res;
-        }
-        auto r = cpu::schur_function(*d, f == Fn::Log, true);
-        res.value = pack_as(*r.value, Structure::TRIANGULAR, true);
-        res.singular = r.singular;
-        res.ill_conditioned = r.ill_conditioned;
-        return res;
+        return by_kernel(a, cd, f, true);
     }
-    core::Plan plan;
-    auto d = kernel_input(a, cd, f, plan);
-    if (f == Fn::Exp) {
-        res.value = make_matrix(Structure::DENSE, cd, n, n);
-        cpu::expm(*d, *res.value, false);
-        return res;
-    }
-    auto r = cpu::schur_function(*d, f == Fn::Log, false);
-    res.value = std::move(r.value);
-    res.singular = r.singular;
-    res.ill_conditioned = r.ill_conditioned;
-    return res;
+    return by_kernel(a, cd, f, false);
 }
 
 }  // namespace

@@ -127,7 +127,7 @@ public:
     static constexpr uint64_t kStripe = uint64_t{8} << 20;
     // The stripes a sink holds however little room it is granted, for a result of `bytes`: one
     // open per worker (the slack it claims) and the queue's least two. What a call whose result
-    // goes to a file holds beside its work (core::Plan).
+    // goes to a file holds beside its work (core::Plan). 0 for a file that is written through its mapping.
     static uint64_t least_held(uint64_t bytes);
     // The stripes a sink holds with room for them, for a result of `bytes` written in row bands: one
     // open per worker, the full queue and the writers' own. All of it claimed from the memory budget

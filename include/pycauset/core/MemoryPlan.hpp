@@ -61,12 +61,6 @@ struct Operand {
 // temporary: an inverse's factor), or returned (the result).
 enum class Store : uint8_t { Operand, Temp, Result };
 
-// A temporary the call makes and sweeps, declared in its Cost with its bytes (Cost::temps).
-struct Temp {
-    const char* name = "temporary";
-    uint64_t bytes = 0;
-};
-
 // The device traffic of one storage when it is NOT kept in memory, in multiples of its bytes:
 // reads from its file and writes to it (a temporary written once and read three times: {3, 1}).
 // A kept storage costs its load instead (an operand read in once; a temporary or result in
@@ -74,9 +68,6 @@ struct Temp {
 struct Sweeps {
     double reads = 0, writes = 0;
 };
-
-// A storage's index in a cost: its operands in order, then its temporaries, then its result.
-inline int store_index_of_result(int n_operands, int n_temps) { return n_operands + n_temps; }
 
 // How the call writes a storage the plan makes for it (Plan::make): the plan clears its memory or not.
 enum class How : uint8_t {
@@ -130,9 +121,9 @@ public:
         Store kind;
         How how;
         bool into, into_ram;  // the result goes into the open destination's storage (no new bytes), in RAM already
+        bool in_ram;          // temp_in_ram's
         bool made;
         int8_t kept;       // the plan's decision: in RAM, or a file (-1: none, the trivial plan's or a part's)
-        Sweeps past;       // a temporary's traffic past the memory, where the route states none (Route::sweeps)
     };
     Stores() {}
     Stores(const Stores& o) { *this = o; }
@@ -145,28 +136,46 @@ public:
     // where it takes the result, the call declares no new bytes. `reads`: the operands read while it is written, as
     // `as` says. A second result is new storage.
     StoreId result(const Shape& shape, How how, std::span<const MatrixBase* const> reads, Reads as = Reads::ByElement);
-    // A temporary the call makes, writes and reads: `past`, how many times each when it is not kept in memory.
-    StoreId temp(const char* name, const Shape& shape, How how, Sweeps past = {1, 1});
+    // A result that is never a destination's storage: one of several (svd's U, s and V^H), or one returned as
+    // another view of what is stored (lu_factor's F, its columns the stored rows).
+    StoreId returned(const char* name, const Shape& shape, How how);
+    // A temporary the call makes, writes and reads.
+    StoreId temp(const char* name, const Shape& shape, How how);
+    // A temporary the call works on in memory (a kernel's square buffers): kept there by the plan, or the call refused
+    // (but for a thread that asked for files).
+    StoreId temp_in_ram(const char* name, const Shape& shape, How how);
     // A temporary of rows x cols words of a type no matrix holds (int128 sums): Plan::make_block.
     template <typename T>
-    StoreId block(const char* name, uint64_t rows, uint64_t cols, How how, Sweeps past = {1, 1}) {
+    StoreId block(const char* name, uint64_t rows, uint64_t cols, How how) {
         static_assert(sizeof(T) % sizeof(int64_t) == 0);
-        return temp(name, Shape::of<int64_t>(rows, cols * (sizeof(T) / sizeof(int64_t))), how, past);
+        return temp(name, Shape::of<int64_t>(rows, cols * (sizeof(T) / sizeof(int64_t))), how);
     }
     int stores() const { return n_; }
     const Declared& store(int i) const { return at_[i]; }
+    // The first result declared, the one a route's `sweeps` and `result_in_ram` speak of; -1: none.
+    int main_result() const {
+        for (int i = 0; i < n_; ++i)
+            if (at_[i].kind == Store::Result) return i;
+        return -1;
+    }
+    // The bytes of its temporaries that must be in memory.
+    uint64_t in_ram_bytes() const {
+        uint64_t b = 0;
+        for (int i = 0; i < n_; ++i) b += at_[i].in_ram ? at_[i].bytes : 0;
+        return b;
+    }
     // The largest storage the call writes, new or not.
     uint64_t largest() const {
         uint64_t b = 0;
         for (int i = 0; i < n_; ++i) b = std::max(b, at_[i].bytes);
         return b;
     }
-    // The new bytes of its results (a cost of a routine that makes its own storage still sets it: F2b, F2c).
+    // The new bytes of its results (a cost of a routine that makes its own storage still sets it: F2b).
     uint64_t result_bytes = 0;
 
 private:
     friend class Plan;
-    StoreId add(const Shape& shape, How how, Store kind, const char* name, Sweeps past);
+    StoreId add(const Shape& shape, How how, Store kind, const char* name);
     Declared& take(StoreId id);  // to be made now, once
     std::unique_ptr<MatrixBase> build(StoreId id);
     std::unique_ptr<VectorBase> build_vector(StoreId id, DataType as);
@@ -198,10 +207,11 @@ struct Route {
     // tiled product's held strips): the plan asks it at the work it would claim, so the cost asks
     // the budget nothing. None: `passes` at any work.
     std::function<double(uint64_t work)> passes_at = nullptr;
-    // The route's traffic of each storage of its cost (its index: operands, temporaries, result)
-    // when that storage is not kept in memory, at the work the plan would grant. None: an operand
+    // The route's traffic of each storage of its cost (Cost::index: operands, temporaries, the first
+    // result) when that storage is not kept in memory, at the work the plan would grant. None: an operand
     // read `passes` (passes_at) times, a temporary written once and read once, the result written
-    // once. The plan sums these over every storage to compare routes (Plan::preview).
+    // once. A result after the first is written once, and `sweeps` is not asked about it.
+    // The plan sums these over every storage to compare routes (Plan::preview).
     std::function<Sweeps(int store, uint64_t work)> sweeps = nullptr;
     // The route's arithmetic at the work the plan would grant, in the operation's own units (m n k
     // multiply-adds for a product, about n^3 / 3 for a factorization): recorded in the decision
@@ -222,9 +232,11 @@ struct Cost;
 
 // A part of a composed cost (an inverse: the factor, then the solve): the part's own cost (an
 // entry's, whose plan is made inside the call as a nested plan, handed this part's decision
-// (Plan::part) instead of deciding again) and, for each of the part's storages (its index order), the composed
+// (Plan::part) instead of deciding again) and, for each of the part's storages (Cost::index), the index of the composed
 // cost's storage it is (-1: the part's own, kept in the part's working memory). Parts run one after
-// the other and share the claim; storages they share are placed once for the call.
+// the other and share the claim; a storage they share is placed once for the call, and made once: the
+// part's plan makes the composed cost's (Plan::make). A storage of the composed cost that no part names
+// is the call's own, between or after its parts: a temporary written and read once, a result written once.
 struct Part {
     const Cost* cost = nullptr;
     const int* map = nullptr;
@@ -240,10 +252,6 @@ struct Cost : Stores {
     // Every storage of the call is declared in its Stores and made by its plan: one of 1 MiB or more placed any
     // other way under it is a breach of the I/O check ("undeclared", core/IoLedger.hpp).
     bool makes_all = false;
-    // Temporaries the call writes whatever its route (lu's factor and its dense L and U), beside a
-    // route's own bound (temp_bytes, what it may write): checked against the disk with the result
-    // when the result is past the memory (Plan's E6d check), so the call refuses before its work.
-    uint64_t temps_written = 0;
     // The result, where it is not placed in RAM, is a new file in the backing directory: checked
     // against that directory's disk before it is made (E6d). False for a result written elsewhere
     // (save's payload: a section of the file being saved).
@@ -260,15 +268,48 @@ struct Cost : Stores {
         held[n_operands++] = {storage, bytes};
     }
     const Operand& operand(int i) const { return operands ? operands[i] : held[i]; }
-    // The temporaries it makes and sweeps (an inverse's factor): each placed by the plan, kept in
-    // memory or written to a file, as its sweeps say (the swept most stays). A routine that makes its
-    // own storage is matched by bytes: the call's first new storage of a declared temporary's or
-    // result's exact size is that storage (those not yet on Stores: MEMORY_PLAN.md §10).
-    const Temp* temps = nullptr;
-    int n_temps = 0;
+    // The index of a storage it declares: its operands come first, then what it declares in that order but
+    // the first result, which is the last. (A routine that makes its own storage still is matched by bytes: the
+    // call's first new storage of the result's exact size is the result: MEMORY_PLAN.md §10.)
+    int index(StoreId id) const {
+        const int main = main_result();
+        if (id.at == main) return n_storages() - 1;
+        return n_operands + id.at - (main >= 0 && id.at > main ? 1 : 0);
+    }
+    int n_storages() const { return n_operands + stores() + (main_result() < 0 ? 1 : 0); }
     // A composed cost (Part): its routes are its parts' (routes and n_routes unused).
     const Part* parts = nullptr;
     int n_parts = 0;
+};
+
+// A cost with the names of the storages it declares, `Ids` a struct of StoreIds (an LU's factor and interchanges): the
+// routine asks its plan for them by these.
+template <typename Ids>
+struct CostOf : Cost, Ids {};
+
+// A composed cost (Cost::parts), which holds what its parts' maps say. Declare its operands and storages first, then
+// add the parts in the order they run. Not copied: its plan points into it.
+class Composed : public Cost {
+public:
+    explicit Composed(const char* name) {
+        label = name;
+        makes_all = true;
+        parts = parts_;
+    }
+    Composed(const Composed&) = delete;
+    Composed& operator=(const Composed&) = delete;
+    // One the part makes, as this cost's storage.
+    struct Makes {
+        StoreId part, here;
+    };
+    // `reads`: the index here (Cost::index) of each of the part's operands, in their order. A storage of the part's
+    // that is not named is its own. A refusal says the last part's `why`.
+    void add(const Cost& part, std::initializer_list<int> reads, std::initializer_list<Makes> makes);
+
+private:
+    static constexpr int kMostParts = 4;
+    Part parts_[kMostParts];
+    int maps_[kMostParts][4 + kMost + 1];  // (Cost::held, its storages, a result not declared)
 };
 
 // The plan's decision (one record: the ledger compares against it, the trace prints it,
@@ -313,23 +354,24 @@ public:
 
     private:
         friend class Plan;
-        Handed(State* of, size_t part) : of_(of), part_(part) {}
-        State* of_;
+        Handed(Plan* of, size_t part) : of_(of), part_(part) {}
+        Plan* of_;
         size_t part_;
     };
     PYCAUSET_DOOR(plan) explicit Plan(const Cost& cost, Handed handed = {});
     // The trivial plan (no state) of a call whose storages are all small.
     PYCAUSET_DOOR(plan) explicit Plan(const Stores& stores);
     // Part `i` of this composed plan (empty when it is itself nested in another call's plan: the
-    // parts then decide in what that call leaves). It must not outlive this plan.
-    Handed part(size_t i) const;
+    // parts then decide in what that call leaves). It must not outlive this plan, nor the plan move meanwhile.
+    Handed part(size_t i);
     Plan(Plan&&) noexcept;
     Plan& operator=(Plan&&) noexcept;
     ~Plan();
 
     // The storage `id` of the plan's cost, made now where the decision put it (or the destination's, seen as the
     // result): new storage has no other way in for the call. Once an id, on the thread that made the plan;
-    // logic_error for an id made already or not declared.
+    // logic_error for an id made already or not declared. A part's plan makes a storage the composed cost
+    // declared as that cost's own.
     std::unique_ptr<MatrixBase> make(StoreId id);
     // The same for a declared vector. `as`: its dtype where it is known only now (an exact sum's int64 or uint64),
     // of the declared bytes.
@@ -524,6 +566,7 @@ private:
     // the cost's label outside every call.
     static const char* name_of(const Cost& cost);
     void take_part(const Cost& cost, Handed handed);
+    int of_whole(StoreId id) const;
     std::shared_ptr<MatrixBase> make_words(StoreId id, void*& data);
     template <typename Build>
     auto making(StoreId id, const Build& build);
