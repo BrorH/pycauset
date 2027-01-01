@@ -405,6 +405,7 @@ A buffer that fits nowhere in the grant (1 MiB of small tiles aside) is **late**
 refused, before it is allocated, and the I/O check records it ("late: ..."), so a test run under the check fails. A
 calling thread with no governing plan (small calls make none) has a grant of its own that allows nothing, and the pool's
 workers carry it as they carry a plan: a grant is never shared by two calls. `Plan::last_scratch` is the meter.
+A declaration under 1 MiB makes no claim, unless the call holds so much already that the two together pass it.
 
 A reader of stored rows draws its buffers (`Plan::draw_work`) from the governing plan's own `work` alone, never from what a
 loop or a kernel was granted for buffers it names. A bare `budget::Claim` grants nothing: only the plan and the makers of raw
