@@ -413,6 +413,15 @@ template <typename St>  // it takes a span standing for its conjugate mirror too
 inline constexpr bool conjugates_v = requires { requires St::kConjugates; };
 template <typename St>  // a value goes into its lane by one plain operation (add, or), about what reading it costs
 inline constexpr bool light_lanes_v = requires { requires St::kLightLanes; };
+// Its rows stay in the loop over rows at any length, where GCC adds two a pass (two rows read at once). For values of
+// two parts: sum, count and any of complex128 took 0.67-0.78 of the time down a 1,024 and a 4,000 square. float64
+// gained in the cache and lost past it (4,000 square: 1.08-1.2 times). MSVC drops the vector loop there.
+template <typename St>
+#if defined(_MSC_VER) && !defined(__clang__)
+inline constexpr bool rows_in_loop_v = false;
+#else
+inline constexpr bool rows_in_loop_v = requires { requires St::kRowsInLoop; };
+#endif
 // The order from which a packed kind's lines along the rows are read by its stored rows in memory, for a step
 // without light lanes (with them: always). Whole rows were 1.3-2.5x faster at n = 2,048 and the stored rows
 // 1.03-1.4x at 8,000 (max, argmax; float64, int32); 6,144 lies between their crossings.
@@ -445,7 +454,10 @@ inline constexpr uint64_t kLaneCall = 8;
 template <typename St, typename Lane, typename C>
 PYCAUSET_NOINLINE void lane_rows(Lane* __restrict z, const C* __restrict x, uint64_t stride, uint64_t h, uint64_t len, uint64_t row) {
     if (len >= kLaneCall) {
-        for (uint64_t r = 0; r < h; ++r) lane_row<St>(z, x + r * stride, len, row + r);
+        for (uint64_t r = 0; r < h; ++r) {
+            if constexpr (rows_in_loop_v<St>) St::lanes(z, x + r * stride, len);
+            else lane_row<St>(z, x + r * stride, len, row + r);
+        }
     } else if constexpr (positions_v<St>) {
         for (uint64_t r = 0; r < h; ++r) St::lanes(z, x + r * stride, len, row + r);
     } else if (len == 1) {
