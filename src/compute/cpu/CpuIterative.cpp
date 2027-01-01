@@ -69,7 +69,8 @@ public:
         // The block solver's product entry, one vector wide: a stored class writes into y_out
         // (no result vector a product: past the room each was a new file, 1,200 of them for
         // eigvals_arnoldi at n = 3,000), a closure its bits summed on one digit a value.
-        pycauset::matrix_block_multiply(a_, x_in, 1, y_out, BlockSums::OneDigit);
+        pycauset::matrix_block_multiply(a_, core::as_it_lies(core::Lies::KrylovVectors, x_in), 1,
+                                        core::as_it_lies(core::Lies::KrylovVectors, y_out), BlockSums::OneDigit);
         // An inf or nan in the matrix: Spectra's Schur step failed with an unrelated message, or
         // the values came back nan (as the block solver, which checks its products too).
         if (!std::all_of(y_out, y_out + n_, [](double v) { return std::isfinite(v); }))

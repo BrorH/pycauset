@@ -12,6 +12,7 @@
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/StoredRows.hpp"
 #include "pycauset/math/DtypeRules.hpp"
+#include "pycauset/math/Load.hpp"  // OperandPieces, ResultPieces, BitsInMemory
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/math/ViewValue.hpp"
@@ -40,6 +41,12 @@ namespace pycauset {
 using namespace cpu_detail;
 
 namespace {
+// y = op(B) v, exact.
+void int_sums(const order::Relation& b, bool tr, const VectorBase& v, int64_t* y) {
+    const uint64_t nx = tr ? b.rows() : b.cols();
+    if (BitsInMemory::lie_in(v)) order::count_product(b, tr, BitsInMemory(v).get(), nx, y);  // counts: at most nx, no overflow
+    else order::product_int<int64_t>(b, tr, vector_values<int64_t>(v).data(), y);
+}
 
 // Kernel contract: a bit matrix (DenseMatrix<bool> / TriangularMatrix<bool>, either
 // orientation, not a window, view scalar 1), a real vector, and a DenseVector<R> result with R
@@ -52,30 +59,39 @@ bool bit_matvec(const MatrixBase& m, const VectorBase& v, DenseVector<R>& out) {
     if (!b) return false;
     const bool tr = m.is_transposed();
     const uint64_t nx = tr ? b->rows() : b->cols(), ny = tr ? b->cols() : b->rows();
-    R* y = out.data(PYCAUSET_RAW);
-    if constexpr (!rules::Rules<R>::is_float) {
-        const uint64_t* xb = cls::data<bool>(v, PYCAUSET_READ);  // the packed words of a bool vector
-        if (xb && v.get_scalar() == std::complex<double>(1.0, 0.0) && v.size() == nx) {
-            std::vector<int64_t> acc(ny);
-            order::count_product(*b, tr, xb, nx, acc.data());  // counts: at most nx, no overflow
-            for (uint64_t i = 0; i < ny; ++i) {
+    ResultPieces<R> y(out);
+    if constexpr (rules::Rules<R>::is_float) {
+        const auto x = vector_values<double>(v);
+        order::product<R>(*b, tr, x.data(), 1, y.at(0, ny).get());
+        y.done(0, ny);
+    } else if (!BitsInMemory::lie_in(v)) {
+        order::product_int<R>(*b, tr, vector_values<int64_t>(v).data(), y.at(0, ny).get());
+        y.done(0, ny);
+    } else {
+        const core::Plan held = scratch_plan<int64_t>(ny);
+        const core::PoolScratch<int64_t> acc(ny);
+        int_sums(*b, tr, v, acc.get());
+        y.write(ny, [&](uint64_t i0, uint64_t i1, R* p) {
+            for (uint64_t i = i0; i < i1; ++i) {
                 if (acc[i] > static_cast<int64_t>((std::numeric_limits<R>::max)()))
                     throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
-                y[i] = static_cast<R>(acc[i]);
+                p[i - i0] = static_cast<R>(acc[i]);
             }
-        } else {
-            auto x = vector_values<int64_t>(v);
-            order::product_int<R>(*b, tr, x.data(), y);
-        }
-    } else {
-        auto x = vector_values<double>(v);
-        order::product<R>(*b, tr, x.data(), 1, y);
+        });
     }
+    y.finish();
     out.set_scalar(1.0);
     debug_trace::set_last("cpu.matvec.bit");
     return true;
 }
 }  // namespace
+
+void cpu::bit_sums(const MatrixBase& m, const VectorBase& v, int64_t* y) {
+    const auto b = order::relation_of(m);
+    if (!b) throw std::logic_error("bit_sums: not a bit matrix");
+    int_sums(*b, m.is_transposed(), v, y);
+    debug_trace::set_last("cpu.matvec.bit");
+}
 
 // Kernel contracts: (1) a lazy closure C +- C^T over causal bits, a real factor
 // below 2^30, a real vector, a DenseVector<double> result: a gather and a scatter over the
@@ -178,9 +194,13 @@ bool closure_matvec(const MatrixBase& m, const VectorBase& v, DenseVector<double
     auto x = vector_values<double>(v);
     // C x +- C^T x from one pass over the bits (two passes read a file-backed C twice),
     // summed exactly and rounded once; then the factor.
-    double* y = out.data(PYCAUSET_RAW);
+    const uint64_t n = m.rows();
+    ResultPieces<double> result(out);
+    double* const y = result.at(0, n).get();
     order::closure_product(*b, cl->sign(), x.data(), 1, y);
-    for (uint64_t i = 0, n = m.rows(); i < n; ++i) y[i] *= *unit;
+    for (uint64_t i = 0; i < n; ++i) y[i] *= *unit;
+    result.done(0, n);
+    result.finish();
     out.set_scalar(1.0);
     return true;
 }
@@ -249,15 +269,20 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
         if constexpr (kParts)
             if (is_complex_dtype(m.get_data_type()) || m.get_scalar().imag() != 0.0) return false;
         const uint64_t cols = m.cols();
-        const auto x = vector_values<W>(v);
-        W* y = out.data(PYCAUSET_RAW);
-        // (The two vectors as they are, y a file's mapping too: core::Lies.)
-        const core::Ram<const W> x_at = core::as_it_lies(core::Lies::ProductVectors, x.data());
-        const core::Ram<W> y_at = core::as_it_lies(core::Lies::ProductVectors, y);
-        if (!cols) std::fill_n(y, rows, W(0));  // (no columns: an empty sum; and x.data() is null)
+        OperandPieces<W> x(v, OperandPieces<W>::As::Values);
+        const core::Ram<const W> x_at = x.at(0, cols);  // (whole: a block of rows needs it all, and holds rows as long)
         if constexpr (kParts)
-            if (!all_finite(x.data(), cols))
+            if (!all_finite(x_at.get(), cols))
                 return false;
+        ResultPieces<W> y(out);
+        // y's values [i0, i1) are there. Parts: a non-finite sum is the complex read's (its terms, NumPy's nan from
+        // inf * 0j), which writes y again.
+        bool finite = true;
+        auto written = [&](uint64_t i0, uint64_t i1, core::Ram<W> at) {
+            if (!cols) std::fill_n(at.get(), i1 - i0, W(0));  // (no columns: an empty sum)
+            if constexpr (kParts) finite = finite && all_finite(at.get(), i1 - i0);
+            y.done(i0, i1);
+        };
         if (m.get_structure() == Structure::DENSE && m.is_transposed() && rows > 0) {
             // m = S^T of dense storage S: S's rows a panel at a time in W, y += panel^T x (one
             // pass over the storage). Row blocks of S^T are a few stored columns each, a walk over
@@ -268,6 +293,7 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
             const uint64_t pr = std::max<uint64_t>(1, (uint64_t{16} << 20) / (rows * sizeof(T)));
             const core::Plan held = scratch_plan<T>(std::min(pr, cols) * rows);
             const core::PoolScratch<T> buf(std::min(pr, cols) * rows);
+            const core::Ram<W> y_at = y.at(0, rows);  // (whole: every panel's stored rows are as long)
             // The panels by the stored-rows source: a whole file's next panel asked for ahead, a
             // used one let go past what stays resident, or on the explicit route (a file past the
             // memory) read into the walk's buffer and taken from there (a window's panels: read
@@ -288,9 +314,9 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
                 parts_gemv<T, W>(CblasTrans, static_cast<int>(p1 - p0), static_cast<int>(rows), panel, static_cast<int>(rows),
                                  x_at + p0, p0 != 0, y_at);
             });
-            if constexpr (kParts)  // (a non-finite sum: the complex read's terms, NumPy's nan from inf * 0j)
-                if (!all_finite(y, rows))
-                    return false;
+            written(0, rows, y_at);
+            y.finish();
+            if (!finite) return false;
             out.set_scalar(1.0);
             debug_trace::set_last("cpu.matvec.stored_panels");
             return true;
@@ -309,6 +335,8 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
         // Blocks [b0, b1) of rows; row starts[b0] the first of the walk's `piece`, or none
         // (read through the reader).
         auto blocks = [&](size_t b0, size_t b1, const io::RowPiece* piece) {
+            const uint64_t r0 = starts[b0], r1 = starts[b1];
+            const core::Ram<W> y_at = y.at(r0, r1);
             ParallelFor(b0, b1, [&](size_t blk) {
                 const uint64_t i0 = starts[blk], i1 = starts[blk + 1];
                 const core::PoolScratch<T> buf((i1 - i0) * cols);
@@ -317,8 +345,9 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
                 if (!piece) reader.read(i0, i1, buf.get());
                 else if (reader.from_stored(i0, i1, piece->data + skip, buf.get()) != buf.get()) rows_at = piece->block<T>() + skip / sizeof(T);
                 const int r = static_cast<int>(i1 - i0), c = static_cast<int>(cols), ld = std::max(c, 1);  // lda at least 1
-                parts_gemv<T, W>(CblasNoTrans, r, c, rows_at, ld, x_at, false, y_at + i0);
+                parts_gemv<T, W>(CblasNoTrans, r, c, rows_at, ld, x_at, false, y_at + (i0 - r0));
             });
+            written(r0, r1, y_at);
         };
         // A dense file past the memory (another dtype's: int8, float16, float64 times a float32
         // vector): its stored rows by the stored-rows source, pieces of whole blocks
@@ -327,16 +356,17 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
         // each block faulted them (float16 96,000 @ a float64 vector, 18.4 GB: 15.4 s). The
         // blocks, so the sums, are the same.
         const std::optional<io::Walk> walk = file ? io::walk_of(m, *file) : std::nullopt;
+        // (In pieces too where y is a file: a piece's values of y, as its rows, are a panel at most.)
+        const ooc::GemvPieces g = ooc::gemv_pieces(starts, std::max<uint64_t>(row_bytes, sizeof(W)),
+                                                   walk ? ooc::gemv_piece_cap(true, file->bytes) : y.buffered() ? ooc::kPanelBytes : UINT64_MAX);
         if (walk) {
-            const ooc::GemvPieces g = ooc::gemv_pieces(starts, row_bytes, ooc::gemv_piece_cap(true, file->bytes));
             io::StoredRows(*file, {g.rows}, io::Passes::again, {}, walk->explicit_route())
                 .for_each([&](const io::RowPiece& q) { blocks(g.first[q.index], g.first[q.index + 1], &q); });
         } else {
-            blocks(0, starts.size() - 1, nullptr);
+            for (size_t p = 0; p + 1 < g.rows.size(); ++p) blocks(g.first[p], g.first[p + 1], nullptr);
         }
-        if constexpr (kParts)  // (a non-finite sum: the complex read's terms, NumPy's nan from inf * 0j)
-            if (!all_finite(y, rows))
-                return false;
+        y.finish();
+        if (!finite) return false;
         out.set_scalar(1.0);
         debug_trace::set_last(std::is_same_v<W, double> ? "cpu.matvec.rows_f64"
                               : std::is_same_v<W, float> ? "cpu.matvec.rows_f32"

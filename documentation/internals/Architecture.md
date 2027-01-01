@@ -912,7 +912,7 @@ chapter); the chapters name each file again where it plugs in.
 | `VectorProducts.cpp` | dot, cross, norms |
 | `VectorOps.hpp` / `VectorOps.cpp` | vector arithmetic through the matrix machinery; `diagonal` |
 | `Kron.cpp` | `kron`; `outer_product`, the zip family's broadcast product of a column and a row |
-| `Load.hpp` / `Load.cpp` | an operand read whole into memory for a routine, in rows or in columns, in the routine's dtype: `load`, `load_copy`, `transpose_into` (its column reads: `read_columns` in the value reader) |
+| `Load.hpp` / `Load.cpp` | an operand read whole into memory for a routine, in rows or in columns, in the routine's dtype: `load`, `load_copy`, `transpose_into` (its column reads: `read_columns` in the value reader); the vectors beside a matrix read in pieces, asked for by parts: `ResultPieces`, `BitsInMemory` (the operand's: `OperandPieces` in the value reader) |
 | `Decompositions.cpp` | solve, inverse, factorizations, eigen problems, norms, rank, pinv |
 | `Determinant.hpp` / `Determinant.cpp` | det, slogdet |
 | `MatrixFunctions.hpp` / `MatrixFunctions.cpp` | expm, sqrtm, logm |
@@ -1223,11 +1223,10 @@ date.
 - `src/math/StructureChecks.cpp`
 - `src/matrix/BlockMatrix.cpp`
 
-**`read.values`**: the value reader and typed row readers (math/Values, math/ViewRead); 19 files outside its own.
+**`read.values`**: the value reader and typed row readers (math/Values, math/ViewRead); 18 files outside its own.
 
 - `src/compute/cpu/CpuIterative.cpp`
 - `src/compute/cpu/CpuMatvecHalf.cpp`
-- `src/compute/cpu/CpuMatvecPacked.cpp`
 - `src/compute/cpu/CpuProductPanels.cpp`
 - `src/compute/cpu/CpuSolverMatvec.cpp`
 - `src/compute/ooc/PanelProduct.cpp`
@@ -1305,11 +1304,12 @@ date.
 - `src/math/ReduceFamily.hpp`
 - `src/order/StoredBits.cpp`
 
-**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 29 files outside its own.
+**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 30 files outside its own.
 
 - `include/pycauset/core/PersistentObject.hpp`
 - `include/pycauset/math/ViewRead.hpp`
 - `include/pycauset/order/Families.hpp`
+- `src/bindings/bind_matrix.cpp`
 - `src/bindings/bind_persistence.cpp`
 - `src/causet/Sprinkler.cpp`
 - `src/compute/cpu/CpuIterative.cpp`
@@ -1367,9 +1367,10 @@ date.
 - `src/math/Values.hpp`
 - `src/order/RelationMatrix.cpp`
 
-**`write.sink`**: results written through the one sink (core/Stored, core/RangeWriter); 30 files outside its own.
+**`write.sink`**: results written through the one sink (core/Stored, core/RangeWriter); 31 files outside its own.
 
 - `include/pycauset/core/InMemory.hpp`
+- `include/pycauset/math/Load.hpp`
 - `src/bindings/bind_diagnostics.cpp`
 - `src/bindings/bind_matrix.cpp`
 - `src/bindings/bind_order.cpp`
@@ -1439,14 +1440,16 @@ date.
 - `src/math/Reductions.cpp`
 - `src/math/StreamWalks.hpp`
 
-**`run.scratch`**: per-tile scratch from the buffer pool (core/BufferPool); 45 files outside its own.
+**`run.scratch`**: per-tile scratch from the buffer pool (core/BufferPool); 48 files outside its own.
 
 - `include/pycauset/core/InMemory.hpp`
 - `include/pycauset/core/Ram.hpp`
 - `include/pycauset/core/StoredRows.hpp`
 - `include/pycauset/math/Load.hpp`
 - `include/pycauset/math/RawRows.hpp`
+- `include/pycauset/math/ViewRead.hpp`
 - `src/bindings/bind_diagnostics.cpp`
+- `src/bindings/bind_math.cpp`
 - `src/bindings/matrix_indexing.cpp`
 - `src/bindings/matrix_indexing.hpp`
 - `src/causet/Sprinkler.cpp`
@@ -1472,6 +1475,7 @@ date.
 - `src/math/Kron.cpp`
 - `src/math/LinearAlgebra.cpp`
 - `src/math/LinearAlgebraShared.hpp`
+- `src/math/Load.cpp`
 - `src/math/MatVec.cpp`
 - `src/math/StreamFamily.hpp`
 - `src/math/StreamWalks.hpp`

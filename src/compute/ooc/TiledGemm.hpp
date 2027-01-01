@@ -25,6 +25,7 @@
 #include "pycauset/core/Stored.hpp"         // a file result's pieces
 #include "pycauset/core/WriteBehind.hpp"   // write_behind_tracks, write_behind_account
 #include "pycauset/math/EntryPlan.hpp"
+#include "pycauset/math/Load.hpp"  // OperandPieces, ResultPieces
 
 namespace pycauset {
 struct StoredMagnitudes;  // (math/Reductions.hpp)
@@ -253,13 +254,17 @@ inline bool thin_product(blas_int N, blas_int K, bool b_rows, bool b_conj, blas_
 // Y = f op(S) X (PanelProduct.cpp): S dense storage of `sr` stored rows of `sc` elements (leading
 // dimension ld), op S^T when `tr`, conjugated when `conj`; X (sc x w untransposed, sr x w
 // transposed) and Y row-major, exactly w wide. One BLAS call a panel of S's stored rows (?gemv for
-// w = 1); transposed, the panels' sums add into Y in panel order. `seen` (ld == sc: whole
-// storage): the stored values' magnitudes measured too, each panel while it is read. `storage`:
+// w = 1); transposed, the panels' sums add into Y in panel order. X and Y are asked for by parts
+// (math/Load.hpp): a panel's own rows of the one that follows the stored rows. `seen`: the stored values' magnitudes measured too, each panel while it is read. `storage`:
 // the storage whose bytes S is (null: none); a file that does not stay in memory, S its first
 // value, is read on the explicit route (the same panels, so the same bits).
 template <typename T>
+void panel_gemm(bool tr, bool conj, uint64_t sr, uint64_t sc, const T* a, blas_int ld, T f, OperandPieces<T>& x, uint64_t w,
+                ResultPieces<T>& y, const MatrixBase* storage, StoredMagnitudes* seen = nullptr);
+// X and Y in memory.
+template <typename T>
 void panel_gemm(bool tr, bool conj, uint64_t sr, uint64_t sc, const T* a, blas_int ld, T f, core::Ram<const T> x, uint64_t w,
-                core::Ram<T> y, const MatrixBase* storage, StoredMagnitudes* seen = nullptr);
+                core::Ram<T> y, const MatrixBase* storage);
 
 // C = op(A) op(B) in strips (alpha 1, beta 0, or 1 with `add`: C += op(A) op(B); row-major, ld* the
 // stored strides): the grid's blocks, the strips sized from `work` bytes. `gram`: A A^T or A^T A of

@@ -173,7 +173,25 @@ void export_copy(void* dst, const void* src, size_t bytes, uint64_t elements) {
                 dst, src, bytes);
 }
 
-py::object export_numpy(const MatrixBase& given) {
+// An export's values in dtype dt, where they are not plain dense storage yet: written out into storage of the call's own.
+// Where the plan would place that storage on a file, either it does (today), or, `in_memory`, the export is refused
+// before any work: an array over a file's mapping costs its reader the faults of every page. (Which one is the user's is Bror's
+// open decision, MEMORY_PLAN.md 3.9; the other goes with it.)
+std::unique_ptr<MatrixBase> export_values(const MatrixBase& mat, DataType dt, bool in_memory) {
+    const auto values = [&] { return dt == DataType::BIT ? pycauset::write_out(mat) : pycauset::convert(mat, dt); };
+    if (!in_memory) return values();
+    const MatrixBase* const in[] = {&mat};
+    pycauset::EntryCost cost(in);
+    cost.result_file = false;
+    const pycauset::core::StoreId id = cost.returned("result", {mat.rows(), mat.cols(), dt}, pycauset::core::How::Placed);
+    pycauset::core::Plan plan = pycauset::entry_plan(cost);
+    plan.require_in_ram(id, "the new array");
+    auto own = plan.make(id);
+    if (pycauset::core::compute_into(*own, values)) throw std::logic_error("export to NumPy: the values went to another storage");
+    return own;
+}
+
+py::object export_numpy(const MatrixBase& given, bool in_memory = false) {
     pycauset::core::OperationName name("export to NumPy");
     (void)given.require_mapper();  // closed: ValueError
     const uint64_t rows = given.rows(), cols = given.cols();
@@ -202,7 +220,7 @@ py::object export_numpy(const MatrixBase& given) {
         return out;
     }
     if (!plain)
-        h = without_gil([](auto& mat, auto dt) { return dt == DataType::BIT ? pycauset::write_out(mat) : pycauset::convert(mat, dt); }, mat, dt);
+        h = without_gil([](auto& mat, auto dt, bool in_memory) { return export_values(mat, dt, in_memory); }, mat, dt, in_memory);
     const MatrixBase& src = h ? *h : mat;
     const std::vector<py::ssize_t> shape{static_cast<py::ssize_t>(rows), static_cast<py::ssize_t>(cols)};
     if (dt == DataType::BIT) {
@@ -467,12 +485,12 @@ void bind_matrix_classes(py::module_& m) {
         .def("__len__", [](const MatrixBase& m) { return m.rows(); })  // NumPy: len is shape[0]
         .def("rows", &MatrixBase::rows)
         .def("cols", &MatrixBase::cols)
-        .def("_to_numpy_fast", [](const MatrixBase& mat, bool allow_huge) -> py::object {
+        .def("_to_numpy_fast", [](const MatrixBase& mat, bool allow_huge, bool in_memory) -> py::object {
             if (!allow_huge) {
                 pycauset_bindings::ensure_numpy_export_allowed(mat);
             }
-            return export_numpy(mat);
-        }, py::arg("allow_huge") = false)
+            return export_numpy(mat, in_memory);
+        }, py::arg("allow_huge") = false, py::arg("in_memory") = false)
         .def("trace", [](const MatrixBase& mat) {
             return pycauset_bindings::reduction_to_py(without_gil([](auto& mat) { return pycauset::trace(mat); }, mat));
         })

@@ -387,10 +387,12 @@ void bind_math_ops(py::module_& m) {
                 throw std::invalid_argument("_matrix_block_multiply: x must be n x w");
             const uint64_t n = a->rows(), w = static_cast<uint64_t>(x.shape(1));
             py::array_t<double> y(std::vector<py::ssize_t>{static_cast<py::ssize_t>(n), static_cast<py::ssize_t>(w)});
-            const double* xp = x.data();
-            double* yp = y.mutable_data();
+            const pycauset::core::Plan held = pycauset::scratch_plan<double>(2 * n * w);
+            const pycauset::core::PoolScratch<double> xp(n * w), yp(n * w);
+            std::copy_n(x.data(), n * w, xp.get());
             const auto sums = exact ? pycauset::BlockSums::Exact : pycauset::BlockSums::OneDigit;
             without_gil([](auto& a, auto& xp, auto& w, auto& yp, auto& sums) { pycauset::matrix_block_multiply(a, xp, w, yp, sums); return 0; }, *a, xp, w, yp, sums);
+            std::copy_n(yp.get(), n * w, y.mutable_data());
             return y;
         },
         py::arg("a").none(false), py::arg("x"), py::arg("exact") = false);

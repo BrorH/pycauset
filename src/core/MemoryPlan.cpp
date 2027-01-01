@@ -1338,6 +1338,12 @@ bool Plan::in_ram(StoreId id) const {
     return d.kept < 0 ? budget::place_in_ram(d.bytes, false) : d.kept == 1 || budget::thread_request() == budget::kInRam;
 }
 
+void Plan::require_in_ram(StoreId id, const char* why) const {
+    if (in_ram(id)) return;
+    const char* name = call_name(NameKey());
+    budget::refuse(name ? name : "the call", stores_.at_[id.at].bytes, why);
+}
+
 // The composed cost's storage that `id` of this part is (-1: the part's own).
 int Plan::of_whole(StoreId id) const {
     if (id.at < 0 || id.at >= stores_.n_) return -1;

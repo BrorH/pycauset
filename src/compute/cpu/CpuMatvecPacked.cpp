@@ -1,5 +1,5 @@
-// The packed matrix-vector kernel (cpu::matrix_vector_multiply's square triangular,
-// diagonal and mirrored classes in their stored dtype): one pass over the stored rows, gathering
+// The packed matrix-vector kernel (cpu::matrix_vector_multiply's square triangular
+// and mirrored classes in their stored dtype): one pass over the stored rows, gathering
 // and scattering, four rows at a time.
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h> / <lapacke.h>
 #include "pycauset/core/BufferPool.hpp"
@@ -13,6 +13,7 @@
 #include "pycauset/core/StoredRows.hpp"
 #include "pycauset/math/Access.hpp"
 #include "pycauset/math/DtypeRules.hpp"
+#include "pycauset/math/Load.hpp"  // ResultPieces
 #include "pycauset/math/LinearAlgebra.hpp"  // (elementwise_rows)
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/Reductions.hpp"  // (MeasuredReads)
@@ -761,44 +762,22 @@ bool packed_window_t(const MatrixBase& m, const PackedWindow& w, const VectorBas
     return true;
 }
 
-// The matrix-vector product: a diagonal by its stored diagonal, every other packed class by
-// packed_t with one column.
+// The matrix-vector product: packed_t with one column (a diagonal: math/MatVec.cpp).
 template <typename W, typename T>
 bool packed_matvec_t(const MatrixBase& m, const VectorBase& v, DenseVector<W>& out, StoredMagnitudes* mags) {
     const uint64_t n = m.rows();
     const std::complex<double> sv = m.get_scalar();
-    const bool cj = m.is_conjugated() && rules::Rules<W>::is_complex;
     if (m.is_subview() || (!rules::Rules<W>::is_complex && sv.imag() != 0.0)) return false;
     const Structure st = m.get_structure();
     // Square packed classes only (x is read n long below; dense operands come here for the
     // blocked reader: a 4 x 6 one overran it).
-    if (st == Structure::DENSE || n != m.cols()) return false;
-    // Stored elements of W (diagonal, triangular or mirrored), not a view over bits.
+    if (st == Structure::DENSE || st == Structure::DIAGONAL || n != m.cols()) return false;
+    // Stored elements of W (triangular or mirrored), not a view over bits.
     if (m.get_data_type() != MatrixTraits<T>::data_type || cls::bit_view(m)) return false;
-    using Wide = std::conditional_t<rules::Rules<W>::is_complex, std::complex<double>, double>;  // (read_x's)
-    W* y = out.data(PYCAUSET_RAW);
-    if (st == Structure::DIAGONAL) {
-        if (kConverted<T> || mags) return false;  // (their rules' own)
-        // x read once into pooled scratch and the stored diagonal by pointer (two vector
-        // copies of x and an accessor per element: 12-15 ms at n = 10^6, NumPy's d * x 1.1).
-        const auto* d = &cls::expect<DiagonalMatrix<W>>(m);
-        const core::Plan held = scratch_plan<Wide>(n);
-        const core::PoolScratch<Wide> xs(n);
-        read_rows(*as_row_matrix(v), 0, 1, xs.get());
-        const Wide* xp = xs.get();
-        const W* dd = d->data(PYCAUSET_READ);
-        for (uint64_t i = 0; i < n; ++i) {
-            W xi = static_cast<W>(xp[i]);
-            if (cj) xi = rules::Rules<W>::conj(xi);
-            const W raw = dd[i] * xi;  // the view applied as packed_t's finish
-            if constexpr (rules::Rules<W>::is_complex) y[i] = cj ? std::conj(W(sv)) * std::conj(raw) : W(sv) * raw;
-            else y[i] = static_cast<W>(sv.real() * raw);
-        }
-        out.set_scalar(1.0);
-        debug_trace::set_last("cpu.matvec.diagonal");
-        return true;
-    }
-    if (!packed_t<W, T>(m, read_x<W>(v, n, 0).data(), 1, y, nullptr, mags)) return false;
+    ResultPieces<W> y(out);
+    if (!packed_t<W, T>(m, read_x<W>(v, n, 0).data(), 1, y.at(0, n).get(), nullptr, mags)) return false;
+    y.done(0, n);
+    y.finish();
     out.set_scalar(1.0);
     debug_trace::set_last(rules::Rules<T>::is_int ? "cpu.matvec.packed_int_f64"
                           : rules::Rules<T>::is_half ? "cpu.matvec.packed_half"

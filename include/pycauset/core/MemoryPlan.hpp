@@ -398,6 +398,8 @@ public:
 
     // Whether `id` goes in RAM, for a caller that opens another file for it otherwise (a save's section).
     bool in_ram(StoreId id) const;
+    // Refuses the call unless it does: `why`, what the storage is, for the message.
+    void require_in_ram(StoreId id, const char* why) const;
 
     const Route& route() const;
     int route_index() const;  // its index in the cost (Cost::routes); 0 with no plan

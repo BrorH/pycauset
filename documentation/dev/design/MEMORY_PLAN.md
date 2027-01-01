@@ -437,6 +437,7 @@ comes only from:
 | `core::PoolScratch<T>` | a buffer of the grant: a factor overwritten in place, a work matrix |
 | `core::InMemory<T>`: `load<T>(a)` an operand, `ResultInMemory<T>(out)` a result | a whole matrix the routine works on: its own memory when it is in memory, else a buffer of the grant, read in once or written out once |
 | `core::Line<T>` | one row, a diagonal, pivots, eigenvalues: as long as the shorter side of a matrix the call holds, and at most 256 MiB; past that the routine has to work in pieces (`std::logic_error`). A vector as long as the long side (the row order of a tall matrix) has no bound: `core::VectorInMemory<T>`, counted in the plan |
+| `OperandPieces<T>` (`math/ViewRead.hpp`), `ResultPieces<T>` (`math/Load.hpp`) | the two vectors beside a matrix read in pieces of rows, asked for by parts: where they are when they are in memory, else a buffer of the largest part asked for, which the plan grants whatever the room. A result's parts go to its file through the shared writer. `BitsInMemory`: a bool vector's words |
 | `io::RowPiece::block<T>()` | a piece of a walk over stored rows, which reads a file as its plan decided |
 | `core::as_it_lies(core::Lies::..., p)` | a storage used where it is, a file's mapping too |
 
@@ -455,9 +456,18 @@ the compiler's list (`tools/doors.json`) counts.
 | `DigitProduct` | an integer product's float64 digits | step 6, tiles |
 | `TriangularSolve` | `?trsm` on a triangle's dense form and the solution | step 5, slabs |
 | `CausalPropagator` | `compute_k`'s dense a I + C, inverted in place | step 5, slabs |
-| `ProductVectors` | the vectors beside a matrix read in panels | step 3, piece F5 part 2 (`core::Line`) |
 | `DotBlocks` | blocks of 8,192 values read once in order | step 6, tiles |
-| `KrylovProjection` | the small projected problem, in Eigen's own matrix | step 7, sweeps |
+| `KrylovVectors` | an eigensolver's small projected problem, in Eigen's own matrix, and the vectors Spectra hands a product | step 7, sweeps |
+
+**The vectors of a matrix-vector product.** One is as long as a stored row, and every piece of rows needs all of it; the
+other follows the rows and has no bound. The second is asked for a piece at a time. The first is held whole where the kernel
+holds rows or lanes as long already; the product of a dense matrix takes the columns in windows where a stored row is longer
+than 256 MiB (the bound of a `Line`), so neither vector has a length a product refuses.
+
+**An export to NumPy** of a matrix whose values are not plain dense storage writes them out first, into a storage its plan
+places: in memory (the array is then that storage), or on a file, whose mapping the array becomes. The other way, the values in
+memory or a refusal before any work, is built and nothing uses it yet (`_to_numpy_fast(in_memory=True)`, `export_values`
+in `bindings/bind_matrix.cpp`): which one a user gets is the maintainer's open decision, and the one not chosen is then deleted.
 
 ## 4. What stays, what goes
 

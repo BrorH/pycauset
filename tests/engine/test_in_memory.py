@@ -163,3 +163,127 @@ def test_a_matrix_function_reads_its_operand_into_one_copy(f, make, dtype):
     getattr(pc, f)(a)
     log = nat._debug_kernel_log_stop()
     assert any(k.startswith(f"cpu.{f}") for k in log) and "convert.map" not in log
+
+
+def _in_files(f):
+    """f() with every object it makes in a file."""
+    nat._set_thread_placement(0)
+    try:
+        return f()
+    finally:
+        nat._set_thread_placement(-1)
+
+
+def _values(dtype, *shape):
+    x = np.random.default_rng(5).integers(-4, 5, shape)
+    if dtype == "bool":
+        return x > 0
+    return (x / 8 + (1j * x[::-1] if dtype.startswith("complex") else 0) if np.dtype(dtype).kind in "fc" else x).astype(dtype)
+
+
+@pytest.mark.parametrize("name", ["sum", "mean", "nanmean"])
+@pytest.mark.parametrize("axis", [0, 1])
+def test_the_bit_kernels_sums_go_through_the_writer(checked, name, axis):
+    """The sums down the stored rows of a bool matrix are the bit kernel's, whose result was written through its file's
+    mapping (found by a reader, 1 January 2027). The result is 2.3 MB: below 1 MiB the check does not look."""
+    a = _values("bool", 65, 300_000)
+    if axis:
+        a = a.T
+    A = _in_files(lambda: pc.matrix(a.T).T if axis else pc.matrix(a))
+    got = _in_files(lambda: pc.materialize(getattr(pc, name)(A, axis=axis)))
+    assert got.backing_file != ":memory:"
+    np.testing.assert_array_equal(to_np(got), getattr(np, name)(a, axis=axis))
+
+
+def _matrices(dtype):
+    a = _values(dtype, 300, 300)
+    yield "dense", lambda: pc.matrix(a)
+    yield "transposed", lambda: pc.matrix(a).T
+    yield "window", lambda: pc.matrix(a)[7:-20, 3:]
+    yield "tall", lambda: pc.matrix(_values(dtype, 2000, 9))
+    yield "wide", lambda: pc.matrix(_values(dtype, 9, 2000))
+    yield "triangle", lambda: pc.triu(pc.matrix(a))
+    yield "symmetric", lambda: pc.symmetric(a | a.T if dtype == "bool" else a + a.T)
+    if dtype != "bool":
+        yield "diagonal", lambda: pc.diag(pc.vector(a[0]))
+    else:
+        yield "closure", lambda: pc.triu(pc.matrix(a), 1) - pc.triu(pc.matrix(a), 1).T
+
+
+@pytest.mark.parametrize("vector", ["bool", "int8", "float32", "float64", "complex128"])
+@pytest.mark.parametrize("dtype", ["bool", "int32", "int64", "float16", "float32", "float64", "complex128"])
+def test_a_matrix_times_a_vector_is_the_same_from_files(checked, dtype, vector):
+    """The vectors are read and written by parts (math/Load.hpp); the I/O check names a part that went around the writer."""
+    for name, make in _matrices(dtype):
+        want, got = (place(lambda: (lambda A: pc.materialize(A @ pc.vector(_values(vector, A.shape[1]))))(make()))
+                     for place in (lambda f: f(), _in_files))
+        assert got.backing_file != ":memory:", name
+        want, got = np.asarray(want), np.asarray(got)
+        assert want.dtype == got.dtype, name
+        np.testing.assert_array_equal(got, want, err_msg=name)
+
+
+@pytest.mark.parametrize("thread", ["float64", "float32"])
+def test_a_sum_that_is_not_finite_is_read_again_as_complex(checked, thread):
+    """A real matrix takes a complex vector as two real ones, and the result's file is written a second time when a sum is
+    not finite: NumPy's nan of inf * 0j."""
+    a = np.random.default_rng(6).standard_normal((400, 400)).astype(thread)
+    v = np.ones(400, dtype=complex)
+    a[399, 17] = np.inf
+    for view in (lambda m: m, lambda m: m.T):
+        with np.errstate(invalid="ignore"):
+            want = view(a) @ v
+        got = _in_files(lambda: pc.materialize(view(pc.matrix(a)) @ pc.vector(v)))
+        np.testing.assert_allclose(np.asarray(got), want, rtol=1e-5, atol=1e-4)
+
+
+@pytest.mark.parametrize("transposed", [False, True])
+def test_the_vector_along_the_long_side_is_held_by_parts(transposed):
+    """A matrix of 24 million rows and one column, 192 MB, and a vector as long: under 64 MB the vector, which nothing
+    bounds (catalog 875), is read or written a piece at a time."""
+    n = 24_000_000
+    a = (np.arange(n) % 7).astype(np.float64)
+    A, x = _in_files(lambda: (pc.matrix(a[:, None]), pc.vector(a) if transposed else pc.vector([3.0])))
+    with pinned_room(64 << 20):
+        nat._plan_scratch(True)
+        r = pc.materialize((A.T if transposed else A) @ x)
+        held = nat._plan_scratch(False)
+    assert held["peak"] < 96 << 20 and not held["over"] and not held["unplanned"], held
+    if transposed:
+        assert float(r[0]) == float((a * a).sum())
+    else:
+        assert r.backing_file != ":memory:"
+        assert float(pc.sum(r)) == 3 * a.sum()
+
+
+def test_a_stored_row_past_the_bound_of_a_line_is_taken_in_windows():
+    """One row of 272 MB (MEMORY_PLAN.md §3.9)."""
+    n = 34_000_000
+    a = (np.arange(n) % 5).astype(np.float64)
+    A = pc.matrix(a[None, :])
+    assert float((A @ pc.vector(a))[0]) == float((a * a).sum())
+    y = A.T @ pc.vector([2.0])
+    assert y.shape == (n,) and float(y[3]) == 6.0 and float(pc.sum(y)) == 2 * a.sum()
+
+
+@pytest.mark.parametrize("dtype", ["bool", "int8", "uint64", "float16", "float32", "complex128"])
+def test_an_export_held_in_memory_has_the_same_values(dtype):
+    """The export's second way (no caller yet: MEMORY_PLAN.md §3.9): the values in memory, one path for every class and dtype."""
+    for name, make in _matrices(dtype):
+        for view in (lambda m: m, lambda m: m.T, lambda m: m[1:5, 2:], lambda m: m.conj()):
+            for A in (view(make()), view(_in_files(make))):
+                got, want = A._to_numpy_fast(in_memory=True), A._to_numpy_fast()
+                assert got.dtype == want.dtype, name
+                np.testing.assert_array_equal(got, want, err_msg=name)
+
+
+def test_an_export_that_does_not_fit_is_refused_or_placed_on_a_file():
+    """Until the maintainer decides, a caller gets the file (today's way); the other way refuses before any work."""
+    n = 3000  # 72 MB of float64
+    A = _in_files(lambda: pc.matrix(np.ones((n, n))))
+    with pinned_room(8 << 20):
+        nat._io_ledger_breaches()
+        with pytest.raises(MemoryError, match="(?i)export to numpy"):
+            A.T._to_numpy_fast(True, in_memory=True)
+        got = A.T._to_numpy_fast(True)
+    assert got.shape == (n, n) and got[0, 0] == got[-1, -1] == 1.0

@@ -2,6 +2,7 @@
 
 #include "pycauset/core/Int128.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
+#include "pycauset/core/Ram.hpp"
 #include "pycauset/math/Gather.hpp"  // StepAxis
 #include "pycauset/matrix/MatrixBase.hpp"
 #include <complex>
@@ -84,9 +85,11 @@ bool selection_gemv(const MatrixBase& src, StepAxis rows, StepAxis cols, bool tr
 // The eigensolver's block product Y = M X (X, Y n x w row-major float64) from one read of M's
 // stored row panels: dense float64 or integer storage, a float64 triangle or symmetric /
 // antisymmetric class. Contract at the definition (PanelProduct.cpp); false outside it.
-bool block_product(const MatrixBase& m, const double* x, uint64_t w, double* y);
+bool block_product(const MatrixBase& m, core::Ram<const double> x, uint64_t w, core::Ram<double> y);
 // Whether block_product takes `m`.
 bool block_product_ok(const MatrixBase& m);
+// y = M v over the bits of a bool matrix (any orientation; not a window, no factor), v an integer or bool vector: exact sums.
+void bit_sums(const MatrixBase& m, const VectorBase& v, int64_t* y);
 // Y = M X for w vectors at once (X, Y n x w row-major float64) from one pass over a lazy
 // closure k (C +- C^T)'s bits, max_parts digits a value (exact::kMaxParts: each column bit for
 // bit the closure's matrix_vector_multiply; exact::kOneDigit: the eigensolver's products).

@@ -198,7 +198,7 @@ public:
         const core::PoolScratch<double> x(n_ * width, /*zeroed=*/true), y(n_ * width);
         for (uint64_t i = 0; i < n_; ++i)
             for (Eigen::Index j = 0; j < c; ++j) x[i * width + j] = Q(static_cast<Eigen::Index>(i), j);
-        matrix_block_multiply(a_, x.data(), width, y.data(), BlockSums::OneDigit);
+        matrix_block_multiply(a_, x, width, y, BlockSums::OneDigit);
         ++passes_;
         Mat Y(static_cast<Eigen::Index>(n_), c);
         for (uint64_t i = 0; i < n_; ++i)
@@ -345,8 +345,8 @@ public:
         const lapack_int c = static_cast<lapack_int>(m.rows());
         if (c == 0) return;
         if (!m.allFinite()) throw std::runtime_error(op_ + ": the projected eigenproblem failed");
-        const lapack_int info = blas::heevd(LAPACK_COL_MAJOR, 'V', 'L', c, core::as_it_lies(core::Lies::KrylovProjection, m.data()), c,
-                                            core::as_it_lies(core::Lies::KrylovProjection, ev.data()));
+        const lapack_int info = blas::heevd(LAPACK_COL_MAJOR, 'V', 'L', c, core::as_it_lies(core::Lies::KrylovVectors, m.data()), c,
+                                            core::as_it_lies(core::Lies::KrylovVectors, ev.data()));
         if (info != 0) throw std::runtime_error(op_ + ": the projected eigenproblem failed");
     }
 

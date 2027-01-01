@@ -56,6 +56,18 @@ core::InMemory<const T> load(const MatrixBase& a) {
     return core::InMemory<const T>(load_copy<T>(a, Order::Rows));
 }
 
+bool BitsInMemory::lie_in(const VectorBase& v) {
+    return v.get_data_type() == MatrixTraits<bool>::data_type && v.get_scalar() == std::complex<double>(1.0, 0.0);
+}
+BitsInMemory::BitsInMemory(const VectorBase& v) : p_(static_cast<const uint64_t*>(core::bytes_in_ram(v, MatrixTraits<bool>::data_type))) {
+    if (p_ || v.size() == 0) return;
+    const uint64_t words = words_of(v.size());
+    held_ = scratch_plan<uint64_t>(words);
+    buf_ = core::PoolScratch<uint64_t>(words);
+    io::dense_rows<uint64_t>(*as_row_matrix(v), [&](uint64_t, uint64_t, const uint64_t* w) { std::copy_n(w, words, buf_.get()); });
+    p_ = buf_.get();
+}
+
 #define PYCAUSET_LOAD(T)                                                                                           \
     template void load_into<T>(const MatrixBase&, Order, uint64_t, T*);                                            \
     template core::InMemory<const T> load<T>(const MatrixBase&);

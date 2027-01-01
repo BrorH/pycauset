@@ -92,8 +92,8 @@ namespace pycauset::cpu_detail {
     void solve(uint64_t n, core::Ram<const T> a, core::Ram<const T> b, core::Ram<T> x, core::Ram<T> f, bool upper);
 
     // cpu::matrix_vector_multiply's kernels in units of their own, each false where its
-    // contract does not hold (the caller goes on to the next route): a square triangular,
-    // diagonal or mirrored class in its stored float32 / float64 / complex64 / complex128 dtype,
+    // contract does not hold (the caller goes on to the next route): a square triangular
+    // or mirrored class in its stored float32 / float64 / complex64 / complex128 dtype,
     // not a window or a view over bits (CpuMatvecPacked.cpp); float16 storage times a
     // bool, 8-bit or half-precision vector (CpuMatvecHalf.cpp).
     // Integer storage under a MeasuredReads scope (math/Reductions.hpp): the logical values'
