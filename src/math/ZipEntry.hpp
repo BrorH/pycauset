@@ -179,16 +179,14 @@ std::unique_ptr<MatrixBase> run(const std::array<const MatrixBase*, N>& in, Data
     const auto [rows, cols] = *shape;
     uint64_t work = 0;  // what the walk holds of the operands' files
     for (const MatrixBase* m : in) work += band_walk_bytes(*m);
-    std::optional<core::Destination::Aside> aside;
-    if (may_fail) aside.emplace();
     const Structure st = rs.structure;
     const bool whole = result == DataType::BIT ? st == Structure::DENSE || st == Structure::TRIANGULAR : st != Structure::IDENTITY;
     EntryCost cost(in, work, Work::wanted);
-    const core::StoreId id = cost.result({rows, cols, result, st, rs.has_diagonal}, whole ? core::How::Once : core::How::Placed, in);
+    const core::Shape made{rows, cols, result, st, rs.has_diagonal};
+    const core::How how = whole ? core::How::Once : core::How::Placed;
+    const core::StoreId id = may_fail ? cost.returned("result", made, how) : cost.result(made, how, in);
     core::Plan plan = entry_plan(cost);
     std::unique_ptr<MatrixBase> out = plan.make(id);
-    // (A destination this result could not go into, `M ^= S` with S written out as bits first, is still read.)
-    if (!aside && core::Destination::open()) aside.emplace();
     // (A 1 x 1 constant is symmetric too: the family mirrors `~S`, `S ^ True` as it mirrors `S & S`,
     // ZipFamily.hpp's `symmetric`. Not counted, ~S wrote S out as bits first: catalog 599.)
     auto whole_symmetric = [](const MatrixBase* m) {
