@@ -280,29 +280,6 @@ void minmax_span_lanes(const typename L::T* p, uint64_t n, typename L::T& olo, t
     onan = onan || nan;
 }
 #endif
-// Whether p[0, n) holds a nan or an infinity: the sum of v - v is then nan. Two vectors of SSE2 lanes under MSVC,
-// which leaves the loop scalar, each addition waiting for the one before it.
-template <typename T>
-PYCAUSET_SCALAR_INLINE bool any_nonfinite(const T* __restrict p, uint64_t n) {
-    T bad = 0;
-    uint64_t k = 0;
-#ifdef PYCAUSET_HAS_LANE_MINMAX
-    using L = std::conditional_t<std::is_same_v<T, float>, minmax_lanes::Sse2F, minmax_lanes::Sse2D>;
-    if (n >= 2 * L::n) {
-        auto b0 = L::set(T(0)), b1 = b0;
-        for (; k + 2 * L::n <= n; k += 2 * L::n) {
-            const auto v0 = L::load(p + k), v1 = L::load(p + k + L::n);
-            b0 = L::add(b0, L::sub(v0, v0)), b1 = L::add(b1, L::sub(v1, v1));
-        }
-        T t[L::n];
-        L::store(t, L::add(b0, b1));
-        for (const T b : t) bad += b;
-    }
-#endif
-#pragma omp simd reduction(+ : bad)
-    for (uint64_t q = k; q < n; ++q) bad += p[q] - p[q];
-    return bad != bad;
-}
 template <typename T>
 auto pick_minmax_span() -> void (*)(const T*, uint64_t, T&, T&, bool&) {
 #ifdef PYCAUSET_HAS_AVX2_MINMAX
@@ -873,8 +850,12 @@ struct RealExt {
     template <typename L = Lane>
     PYCAUSET_SCALAR_INLINE static void lanes(L* __restrict z, const C* __restrict x, uint64_t len) {
         if constexpr (!kNan && R::is_real) {
-            // (As minmax_body: only then the per-element nan test, which does not vectorize.)
-            if (any_nonfinite(x, len)) {
+            // (As minmax_body: a sum of v - v is nan iff a nan or an infinity is there; only then
+            // the per-element nan test, which does not vectorize.)
+            C bad = 0;
+#pragma omp simd reduction(+ : bad)
+            for (uint64_t q = 0; q < len; ++q) bad += x[q] - x[q];
+            if (bad != bad) {
                 for (uint64_t q = 0; q < len; ++q) {
                     const C v = x[q];
                     z[q].lo = (v < z[q].lo || v != v) ? v : z[q].lo;
