@@ -86,7 +86,7 @@ def main() -> None:
 
             for name, value, theirs in (("M[...] = c", x[0, 0].item(), x[0, 0].item()), ("M[...] = V", V, x)):
                 run(name, "shared", lambda value=value: ours(value), lambda theirs=theirs: a.__setitem__(..., theirs))
-            if dt != "bool":
+            if dt.startswith("float"):  # (a small integer sum that would overflow takes a wider dtype, and `out` refuses it)
                 m, V, out = pc.matrix(x), pc.matrix(x), pc.matrix(x)
                 a, o = x.copy(), x.copy()
                 run("M += V", "matrix", lambda: m.__iadd__(V), lambda: a.__iadd__(x))
