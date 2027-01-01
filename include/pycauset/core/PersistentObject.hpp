@@ -10,6 +10,13 @@
 #include "pycauset/core/Types.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
 
+namespace pycauset {
+struct EntryCost;  // math/EntryPlan.hpp
+namespace core {
+class Plan;  // MemoryPlan.hpp
+}
+}  // namespace pycauset
+
 class PersistentObject {
 public:
     // The storage; throws std::invalid_argument (ValueError) after close(). Every reader goes
@@ -57,6 +64,10 @@ public:
     // (core/Stored.hpp's write_whole): as ensure_unique, but a fresh storage stays fresh, so a new
     // result past the memory filled whole (`full`, `ones`) takes the explicit route.
     void ensure_unique_whole();
+    // The write gate of a call that writes `bytes` of this object's storage itself (an assignment), under that call's
+    // plan: `cost` is what the write reads and holds. The storage is declared with it, no new bytes; one of its own
+    // that the object needs first is made by the plan. `whole`: every stored byte is written, so nothing is copied.
+    pycauset::core::Plan open_write(std::span<const WriteRun> runs, uint64_t bytes, bool whole, pycauset::EntryCost cost);
 
     // Who may write through this object (not inherited by clones: a view (C.T, 2 * C) or copy of
     // it writes to its own copy of the storage, copy on write, never to this one's).
@@ -164,8 +175,10 @@ protected:
     void open_storage(uint64_t bytes, const std::string& file, uint64_t min_bytes, pycauset::Structure structure,
                       pycauset::DataType data_type, uint64_t rows, uint64_t cols, size_t offset = 0);
 
-    void copy_storage_now(bool bytes);  // replace the storage by a private copy (RAM or a temp file); !bytes: a new one, not copied (a whole write follows)
     void gate(std::span<const WriteRun> runs, bool whole);  // ensure_unique and its whole form
+    bool shared_before(std::span<const WriteRun> runs);
+    pycauset::core::Plan separate(bool whole, pycauset::EntryCost cost);
+    void written(bool whole);
 
     
     // What it stores, seen plain.

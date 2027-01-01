@@ -5,15 +5,20 @@ make is a breach ("undeclared"), and tests/conftest.py fails any test that cause
 writes whole comes filled with a pattern in every test (conftest too), so a value or a padding byte left out shows.
 """
 
+import contextlib
+import inspect
 import os
 import re
+import warnings
 
 import pycauset as pc
+from pycauset._internal.api.inplace import into
 
 import numpy as np
 import pytest
 
-from tests.conftest import pinned_room
+from tests.conftest import eager, pinned_room
+from tests.engine import test_operation_routes as routes
 
 nat = pc._native
 N = 1024
@@ -481,3 +486,161 @@ def test_a_file_multiplied_again_and_again_is_not_read_again_while_it_fits(tmp_p
     finally:
         pc.set_memory_limit(limit)
         native._set_pressure_override(-1)
+
+
+
+
+def _takes_out(label):
+    """Whether the operation's function has an `out=`."""
+    fn = getattr(pc, label.replace(" ", "_"), None)
+    try:
+        return "out" in inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+
+
+class TestOperationsWithADestination:
+    """Each operation of the operation table once more with a destination (what `out=` and `A += x` open): the values it
+    gives without one, and its plans declare the destination's bytes less. In memory and, for the functions with an
+    `out=`, with the destination in a file: the I/O check holds what each call reads, writes
+    and makes to its plans (tests/conftest.py)."""
+
+    N = 400  # (1.3 MB of float64: past the size under which a plan is not stated)
+
+    @pytest.fixture(scope="class")
+    @classmethod
+    def operands(cls):
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(routes, "N", cls.N)
+            yield routes._operands()
+
+    # (build is drawn in a browser page; past the memory, those a caller can give a destination.)
+    @pytest.mark.parametrize("label, mib", [(label, mib) for label in sorted(set(routes.CASES) - {"build"})
+                                            for mib in (None, 1) if not mib or _takes_out(label)])
+    def test_the_values_and_the_plan(self, label, mib, operands, tmp_path, monkeypatch):
+        monkeypatch.setattr(routes, "N", self.N)
+
+        def call():
+            nat._set_derived_cache(False)
+            try:
+                with eager(), warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    return routes.CASES[label](operands, tmp_path)
+            finally:
+                nat._set_derived_cache(True)
+
+        with pinned_room(mib << 20) if mib else contextlib.nullcontext():
+            want, new = _plans(call)
+            if not isinstance(want, nat.MatrixBase) or isinstance(want, nat.IdentityMatrix):
+                pytest.skip(f"gives no matrix that can be written: {type(want).__name__}")
+            values = np.array(want)
+            # (A grid of blocks goes into a dense matrix.)
+            out = pc.zeros(want.shape, dtype=want.dtype) if isinstance(want, nat.BlockMatrix) else want.copy()
+            out[...] = out ^ out if out.dtype == np.bool_ else out - out
+            assert not np.array(out).any()
+            try:
+                got, with_out = _plans(lambda: into(out, call, label))
+            except RuntimeError as refused:
+                # A step before the last took the destination: refused, never another step's values.
+                assert "other than the call's was written into the destination" in str(refused)
+                assert not _takes_out(label), "an operation with an `out=` writes its result there"
+                return
+        assert got is out
+        np.testing.assert_array_equal(np.array(out), values)
+        if _takes_out(label) and not isinstance(want, nat.BlockMatrix) and new:
+            assert with_out == [*new[:-1], 0]
+
+
+class TestAnAssignmentsStorage:
+    """An assignment writes under a plan (PersistentObject::open_write): no new bytes, or the storage of its own it
+    makes first where another object shares the matrix's; copied only where some stored bytes are not written."""
+
+    X = np.arange(N * N, dtype="float64").reshape(N, N)
+    BYTES = N * N * 8
+
+    @staticmethod
+    def _operands(fn):
+        """The storages each plan of fn reads."""
+        nat._debug_kernel_log_start()
+        try:
+            fn()
+        finally:
+            log = nat._debug_kernel_log_stop()
+        return [line.count("operand ") for line in log if line.startswith("plan: ")]
+
+    @pytest.mark.parametrize("through", ["itself", "its transpose", "a transpose that shares it"])
+    def test_a_whole_write_copies_nothing(self, through):
+        a = pc.matrix(self.X)
+        held = a.T if through != "itself" else None  # (shares a's storage)
+        target = a if through != "its transpose" else held
+        if through == "its transpose":
+            a = a.T  # (the other holder)
+
+        def write():
+            target[...] = 1.5
+
+        _, new = _plans(write)
+        assert new == ([0] if through == "itself" else [self.BYTES])
+        assert (np.asarray(target) == 1.5).all()
+        if held is not None:
+            other = a if target is held else held
+            np.testing.assert_array_equal(np.asarray(other), self.X.T)
+            held = a if target is held else held
+            again = target.T  # (shared once more)
+            assert self._operands(write) == [0], "the storage being overwritten is no operand: it is not copied"
+            assert (np.asarray(again) == 1.5).all()
+
+    def test_a_write_in_part_declares_its_copy(self):
+        a = pc.matrix(self.X)
+        held = a.T
+
+        def write():
+            a[3:9] = -1.0
+
+        assert self._operands(write) == [1]  # (the storage it leaves, read once)
+        want = self.X.copy()
+        want[3:9] = -1.0
+        np.testing.assert_array_equal(np.asarray(a), want)
+        np.testing.assert_array_equal(np.asarray(held), self.X.T)
+
+    def test_a_window_written_into_a_file_reports_its_bytes(self, tmp_path):
+        with pinned_room(1 << 20):
+            a = pc.matrix(self.X)
+            assert a.backing_file != ":memory:"
+            slot = nat._io_ledger_start()
+            a[100:600, :] = 2.0
+            a[:, 5] = 3.0
+            entries = nat._io_ledger_stop(slot)
+        print(entries)
+        # The rows' bytes, and a page for each value of the column.
+        assert max(e["mapped_written"] for e in entries) == 500 * N * 8 + N * 4096
+
+    @pytest.mark.parametrize("dtype", ["float64", "int8", "bool"])
+    @pytest.mark.parametrize("key", [np.s_[100:400, :], np.s_[:, 5], np.s_[:, 0:10], np.s_[:, 100:1100],
+                                     np.s_[100:200, 100:200], np.s_[::7, 3000:], np.s_[::7, ::2000],
+                                     (np.arange(0, 500, 9), np.arange(0, 4000, 72))],
+                             ids=lambda k: str(k)[:30])
+    def test_a_windows_plan_and_report_are_the_pages_it_writes(self, key, dtype):
+        """One figure (WriteRun::disk_bytes): a narrow window was reported as a page a value (`A[:, :10]` as the whole
+        file) and planned as its values (a column as 1/512 of its pages)."""
+        shape = (512, 4096) if dtype == "float64" else (512, 32768)
+        bits = {"float64": 64, "int8": 8, "bool": 1}[dtype]
+        places = np.arange(shape[0] * shape[1]).reshape(shape)[key].ravel()
+        pages = np.unique(places * bits // (8 * 4096)).size * 4096
+        with pinned_room(1 << 20):
+            a = pc.matrix(np.zeros(shape, dtype))
+            if a.backing_file == ":memory:":
+                pytest.skip("in memory")
+
+            def write():
+                a[key] = 1
+
+            plan = nat._plan_preview(write, 1 << 20)
+            slot = nat._io_ledger_start()
+            write()
+            entries = nat._io_ledger_stop(slot)
+        reported = max(e["mapped_written"] for e in entries)
+        planned = sum(st["write"] for st in plan["storages"]) if plan else None
+        print(pages, reported, planned)
+        assert reported * 0.77 - 4096 <= pages <= reported * 1.01 + 4096  # (the first and the last page may be cut)
+        assert planned in (None, reported)

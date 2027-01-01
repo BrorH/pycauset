@@ -142,6 +142,8 @@ public:
     // A result that is never a destination's storage: one of several (svd's U, s and V^H), or one returned as
     // another view of what is stored (lu_factor's F, its columns the stored rows).
     StoreId returned(const char* name, const Shape& shape, How how);
+    // `bytes` of a storage there already, which the call writes over (an assignment's): no new bytes, nothing to make.
+    void over(uint64_t bytes, bool in_ram);
     // A temporary the call makes, writes and reads.
     StoreId temp(const char* name, const Shape& shape, How how);
     // (A matrix a kernel works on in memory is none of these: a PoolScratch of its route's `work`, or an operand or a result

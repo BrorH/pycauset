@@ -6,6 +6,7 @@
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/matrix/BlockMatrix.hpp"
 
 #include <algorithm>
@@ -155,6 +156,11 @@ StoreId Stores::returned(const char* name, const Shape& shape, How how) {
     return id;
 }
 
+void Stores::over(uint64_t bytes, bool in_ram) {
+    Declared& d = at_[add(Shape::vector<uint8_t>(bytes), How::Once, Store::Result, "the written matrix").at];
+    d.into = true, d.into_ram = in_ram, d.made = true;
+}
+
 StoreId Stores::temp(const char* name, const Shape& shape, How how) { return add(shape, how, Store::Temp, name); }
 
 [[noreturn]] static PYCAUSET_NOINLINE void refuse_making(const char* made) {
@@ -232,3 +238,7 @@ bool assign(VectorBase& dest, const VectorBase& result) {
 }
 
 }  // namespace pycauset::core
+
+namespace pycauset {
+bool may_defer() { return lazy_enabled().load() && !core::Destination::open(); }
+}  // namespace pycauset

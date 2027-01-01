@@ -106,10 +106,8 @@ std::unique_ptr<MatrixBase> leaf_product(const MatrixBase& a, const MatrixBase& 
 // acc + p, written over acc's storage where the sum has acc's class, dtype and shape (one tile
 // for a whole sum of products, not one a term: Destination.hpp), else the sum's own storage.
 std::unique_ptr<MatrixBase> added(std::unique_ptr<MatrixBase> acc, const MatrixBase& p) {
-    core::Destination into(*acc);
-    auto sum = add(*acc, p);
-    if (core::assign(*acc, *sum, into.taken())) return acc;
-    return sum;
+    auto other = core::compute_into(*acc, [&] { return add(*acc, p); });
+    return other ? std::move(other) : std::move(acc);
 }
 
 }  // namespace

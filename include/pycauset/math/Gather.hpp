@@ -74,7 +74,8 @@ public:
             if (list_[k] != list_[0] + k) return false;
         return n_ > 0;
     }
-    Positions from(uint64_t k) const { return list_ ? Positions(list_ + k, n_ - k) : StepAxis{(*this)[k], step_, n_ - k}; }
+    Positions from(uint64_t k) const { return part(k, n_ - k); }
+    Positions part(uint64_t k, uint64_t n) const { return list_ ? Positions(list_ + k, n) : StepAxis{(*this)[k], step_, n}; }
 
 private:
     const uint64_t* list_ = nullptr;

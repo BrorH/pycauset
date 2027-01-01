@@ -1093,11 +1093,11 @@ Plan::Plan(const Cost& cost, Handed handed) : s_(std::make_unique<State>()), sto
     // What it declares and does not keep, its results' and temporaries' files, checked against the backing
     // directory's disk before any is made (E6d): every call's governing plan whose result is a new
     // file there (Cost::result_file; the entry points' too: an element-wise result, a gather, a
-    // scan), with no destination (A += x, out=). Not the routes' bounds on temporaries: they bound
+    // scan; a destination's storage is there already). Not the routes' bounds on temporaries: they bound
     // what the route may write (a matvec allows twice its operands), not what it writes, and a bound
     // checked against the disk refused calls that write nothing (a lazy 33,000-wide closure's
     // matvec, on a 26 GB disk).
-    if (!outer && cost.result_file && (cost.stores() > 0 || !Destination::open()) && files >= budget::kSmallBytes)
+    if (!outer && cost.result_file && files >= budget::kSmallBytes)
         pycauset::require_storage_room(files, s.op);
     s.unspent = claimed() > pick.work ? claimed() - pick.work : 0;
     // The storage the call may create: what it declares, and its routes' bound on what they write beside it.

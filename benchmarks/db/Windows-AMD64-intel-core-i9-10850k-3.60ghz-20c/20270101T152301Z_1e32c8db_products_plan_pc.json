@@ -1,0 +1,1065 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "1e32c8db3109b0c342a4d3e8e04a96dd31142700",
+  "time": "2027-01-01T13:17:45Z",
+  "author_time": "2027-01-01T13:17:45Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-ap11rt",
+  "subject": "Benchmark database: batch run at a5b4ca0d [skip ci]"
+ },
+ "benchmarks": [
+  {
+   "group": "products_plan_pc",
+   "name": "A@B f64:32[op=A@B f64:32]",
+   "fullname": "products_plan_pc::products_plan_pc::A@B f64:32[op=A@B f64:32]",
+   "params": {
+    "op": "A@B f64:32"
+   },
+   "param": "A@B f64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 745566208,
+    "digest": "4a5dd6200addc9b9",
+    "numpy_seconds": 3.5899999966204634e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.1623999998846557e-05,
+    "max": 1.2974500004929722e-05,
+    "mean": 1.2048428570778925e-05,
+    "stddev": 4.7236827496993465e-07,
+    "rounds": 7,
+    "median": 1.1915499999304303e-05,
+    "iqr": 4.2499999381107093e-07,
+    "q1": 1.1743750001187436e-05,
+    "q3": 1.2168749994998507e-05,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 1.1623999998846557e-05,
+    "hd15iqr": 1.2330999998084736e-05,
+    "ops": 82998.37560769558,
+    "total": 8.433899999545247e-05,
+    "iterations": 1,
+    "data": [
+     1.2006499991912278e-05,
+     1.1915499999304303e-05,
+     1.1623999998846557e-05,
+     1.1653999999907682e-05,
+     1.183350000246719e-05,
+     1.2330999998084736e-05,
+     1.2974500004929722e-05
+    ]
+   }
+  },
+  {
+   "group": "products_plan_pc",
+   "name": "A.T@A f64:32[op=A.T@A f64:32]",
+   "fullname": "products_plan_pc::products_plan_pc::A.T@A f64:32[op=A.T@A f64:32]",
+   "params": {
+    "op": "A.T@A f64:32"
+   },
+   "param": "A.T@A f64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 746274816,
+    "digest": "f1e69e36b187d2f7",
+    "numpy_seconds": 4.092499993930687e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.991150000227208e-05,
+    "max": 7.417750000058731e-05,
+    "mean": 6.445914285905019e-05,
+    "stddev": 4.796630011114097e-06,
+    "rounds": 7,
+    "median": 6.423099999665283e-05,
+    "iqr": 3.8414999971792045e-06,
+    "q1": 6.130275000487017e-05,
+    "q3": 6.514425000204937e-05,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 5.991150000227208e-05,
+    "hd15iqr": 6.601099999897997e-05,
+    "ops": 15513.703031805022,
+    "total": 0.0004512140000133513,
+    "iterations": 1,
+    "data": [
+     6.427750000511878e-05,
+     5.991150000227208e-05,
+     7.417750000058731e-05,
+     6.601099999897997e-05,
+     6.423099999665283e-05,
+     6.080300000576244e-05,
+     6.180250000397791e-05
+    ]
+   }
+  },
+  {
+   "group": "products_plan_pc",
+   "name": "A@B f32:32[op=A@B f32:32]",
+   "fullname": "products_plan_pc::products_plan_pc::A@B f32:32[op=A@B f32:32]",
+   "params": {
+    "op": "A@B f32:32"
+   },
+   "param": "A@B f32:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 746274816,
+    "digest": "a5efca25cdddd751",
+    "numpy_seconds": 2.6795000030688244e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.067499999408028e-05,
+    "max": 1.113199999963399e-05,
+    "mean": 1.095085714171416e-05,
+    "stddev": 1.8990452210119068e-07,
+    "rounds": 7,
+    "median": 1.1031000003640656e-05,
+    "iqr": 2.2750000425730696e-07,
+    "q1": 1.0840749996532396e-05,
+    "q3": 1.1068250000789703e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 1.067499999408028e-05,
+    "hd15iqr": 1.113199999963399e-05,
+    "ops": 91317.05281687822,
+    "total": 7.665599999199912e-05,
+    "iterations": 1,
+    "data": [
+     1.1045500004911446e-05,
+     1.113199999963399e-05,
+     1.0685499992177938e-05,
+     1.1031000003640656e-05,
+     1.1090999996667961e-05,
+     1.067499999408028e-05,
+     1.0996000000886851e-05
+    ]
+   }
+  },
+  {
+   "group": "products_plan_pc",
+   "name": "A@v:32[op=A@v:32]",
+   "fullname": "products_plan_pc::products_plan_pc::A@v:32[op=A@v:32]",
+   "params": {
+    "op": "A@v:32"
+   },
+   "param": "A@v:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 746274816,
+    "digest": "055bffd551cb2c5f",
+    "numpy_seconds": 1.139999997879689e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.379333335644332e-06,
+    "max": 6.823999998838796e-06,
+    "mean": 6.605761905770383e-06,
+    "stddev": 1.4857130912207401e-07,
+    "rounds": 7,
+    "median": 6.597333334260232e-06,
+    "iqr": 1.6816667084640354e-07,
+    "q1": 6.525833332489128e-06,
+    "q3": 6.694000003335532e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 6.379333335644332e-06,
+    "hd15iqr": 6.823999998838796e-06,
+    "ops": 151382.9917373289,
+    "total": 4.624033334039268e-05,
+    "iterations": 1,
+    "data": [
+     6.682000002911082e-06,
+     6.575000000642224e-06,
+     6.379333335644332e-06,
+     6.476666664336032e-06,
+     6.597333334260232e-06,
+     6.7060000037599825e-06,
+     6.823999998838796e-06
+    ]
+   }
+  },
+  {
+   "group": "products_plan_pc",
+   "name": "bool@bool:32[op=bool@bool:32]",
+   "fullname": "products_plan_pc::products_plan_pc::bool@bool:32[op=bool@bool:32]",
+   "params": {
+    "op": "bool@bool:32"
+   },
+   "param": "bool@bool:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 746274816,
+    "digest": "01ba654454df87e3"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00012246650000633964,
+    "max": 0.0001314384999932372,
+    "mean": 0.00012751457142777715,
+    "stddev": 3.1617165723199456e-06,
+    "rounds": 7,
+    "median": 0.00012748749999445862,
+    "iqr": 3.343250000398257e-06,
+    "q1": 0.00012613074999990204,
+    "q3": 0.0001294740000003003,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.00012246650000633964,
+    "hd15iqr": 0.0001314384999932372,
+    "ops": 7842.240998836663,
+    "total": 0.0008926019999944401,
+    "iterations": 1,
+    "data": [
+     0.00012748749999445862,
+     0.00012246650000633964,
+     0.00013131650000104854,
+     0.0001314384999932372,
+     0.00012763149999955203,
+     0.00012549850000141306,
+     0.00012676299999839102
+    ]
+   }
+  },
+  {
+   "group": "products_plan_pc",
+   "name": "bool@f64:32[op=bool@f64:32]",
+   "fullname": "products_plan_pc::products_plan_pc::bool@f64:32[op=bool@f64:32]",
+   "params": {
+    "op": "bool@f64:32"
+   },
+   "param": "bool@f64:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 746274816,
+    "digest": "da54e981642dface"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 7.438349999574711e-05,
+    "max": 7.676199999878008e-05,
+    "mean": 7.508178571437644e-05,
+    "stddev": 8.349519363731121e-07,
+    "rounds": 7,
+    "median": 7.482550000531774e-05,
+    "iqr": 7.692499957556834e-07,
+    "q1": 7.451575000231969e-05,
+    "q3": 7.528499999807537e-05,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 7.438349999574711e-05,
+    "hd15iqr": 7.544499999312393e-05,
+    "ops": 13318.809488684325,
+    "total": 0.0005255725000006351,
+    "iterations": 1,
+    "data": [
+     7.46419999995851e-05,
+     7.438349999574711e-05,
+     7.544499999312393e-05,
+     7.438950000505428e-05,
+     7.482550000531774e-05,
+     7.676199999878008e-05,
+     7.51250000030268e-05
+    ]
+   }
+  },
+  {
+   "group": "products_plan_pc",
+   "name": "int64 large@:32[op=int64 large@:32]",
+   "fullname": "products_plan_pc::products_plan_pc::int64 large@:32[op=int64 large@:32]",
+   "params": {
+    "op": "int64 large@:32"
+   },
+   "param": "int64 large@:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 746274816,
+    "digest": "5163a1deaa5f651d",
+    "numpy_seconds": 1.9860000002154265e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00013139550000232703,
+    "max": 0.0001450470000054338,
+    "mean": 0.0001377317857142251,
+    "stddev": 5.705212034026892e-06,
+    "rounds": 7,
+    "median": 0.00013790349999908357,
+    "iqr": 1.0050750006485032e-05,
+    "q1": 0.00013241874999494032,
+    "q3": 0.00014246950000142535,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.00013139550000232703,
+    "hd15iqr": 0.0001450470000054338,
+    "ops": 7260.488164110972,
+    "total": 0.0009641224999995757,
+    "iterations": 1,
+    "data": [
+     0.0001326619999963441,
+     0.00013139550000232703,
+     0.0001450470000054338,
+     0.00014273350000621577,
+     0.0001422054999966349,
+     0.0001321754999935365,
+     0.00013790349999908357
+    ]
+   }
+  },
+  {
+   "group": "products_plan_pc",
+   "name": "int32@:32[op=int32@:32]",
+   "fullname": "products_plan_pc::products_plan_pc::int32@:32[op=int32@:32]",
+   "params": {
+    "op": "int32@:32"
+   },
+   "param": "int32@:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 746274816,
+    "digest": "0af289b1c8b362a7"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0001293679999980668,
+    "max": 0.00014160800000354357,
+    "mean": 0.00013573585714246811,
+    "stddev": 5.404002073335863e-06,
+    "rounds": 7,
+    "median": 0.00013713149999603047,
+    "iqr": 9.884750002129292e-06,
+    "q1": 0.00013056849999884434,
+    "q3": 0.00014045325000097364,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.0001293679999980668,
+    "hd15iqr": 0.00014160800000354357,
+    "ops": 7367.250047645124,
+    "total": 0.0009501509999972768,
+    "iterations": 1,
+    "data": [
+     0.00013097199999720032,
+     0.0001293679999980668,
+     0.0001404110000021319,
+     0.00014049549999981537,
+     0.00014160800000354357,
+     0.00013016500000048836,
+     0.00013713149999603047
+    ]
+   }
+  },
+  {
+   "group": "products_plan_pc",
+   "name": "diag@diag:32[op=diag@diag:32]",
+   "fullname": "products_plan_pc::products_plan_pc::diag@diag:32[op=diag@diag:32]",
+   "params": {
+    "op": "diag@diag:32"
+   },
+   "param": "diag@diag:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 746274816,
+    "digest": "ab610c69109038b7",
+    "numpy_seconds": 8.621666668962765e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.758000000544901e-06,
+    "max": 5.9703333378517225e-06,
+    "mean": 5.854809524386101e-06,
+    "stddev": 6.993882637603323e-08,
+    "rounds": 7,
+    "median": 5.831666664259198e-06,
+    "iqr": 7.050000325155832e-08,
+    "q1": 5.820666665385943e-06,
+    "q3": 5.891166668637501e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 5.758000000544901e-06,
+    "hd15iqr": 5.9703333378517225e-06,
+    "ops": 170799.7494768805,
+    "total": 4.098366667070271e-05,
+    "iterations": 1,
+    "data": [
+     5.913666670191257e-06,
+     5.868666667083744e-06,
+     5.813333330782674e-06,
+     5.831666664259198e-06,
+     5.827999999989212e-06,
+     5.758000000544901e-06,
+     5.9703333378517225e-06
+    ]
+   }
+  },
+  {
+   "group": "products_plan_pc",
+   "name": "diag@dense:32[op=diag@dense:32]",
+   "fullname": "products_plan_pc::products_plan_pc::diag@dense:32[op=diag@dense:32]",
+   "params": {
+    "op": "diag@dense:32"
+   },
+   "param": "diag@dense:32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 752066560,
+    "digest": "17f20d7ab974bf43",
+    "numpy_seconds": 2.0353333335757875e-06
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 7.750999999795265e-06,
+    "max": 8.298333329245603e-06,
+    "mean": 8.018428570288789e-06,
+    "stddev": 2.184649906547515e-07,
+    "rounds": 7,
+    "median": 8.00633333104391e-06,
+    "iqr": 3.3666666846935736e-07,
+    "q1": 7.849999998749506e-06,
+    "q3": 8.186666667218863e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 7.750999999795265e-06,
+    "hd15iqr": 8.298333329245603e-06,
+    "ops": 124712.7153698626,
+    "total": 5.6128999992021516e-05,
+    "iterations": 1,
+    "data": [
+     8.00633333104391e-06,
+     7.757333332847337e-06,
+     7.942666664651673e-06,
+     8.132666668340486e-06,
+     7.750999999795265e-06,
+     8.298333329245603e-06,
+     8.24066666609724e-06
+    ]
+   }
+  },
+  {
+   "group": "products_plan_pc",
+   "name": "trace(A@B):32[op=trace(A@B):32]",
+   "fullname": "products_plan_pc::products_plan_pc::trace(A@B):32[op=trace(A@B):32]",
+   "params": {
+    "op": "trace(A@B):32"
+   },
+   "param": "trace(A@B):32",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 752066560,
+    "digest": "c4f384b62aaacb27"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.218749999679858e-05,
+    "max": 1.3509999998859712e-05,
+    "mean": 1.2807357144473437e-05,
+    "stddev": 4.96291223279779e-07,
+    "rounds": 7,
+    "median": 1.2772500003848108e-05,
+    "iqr": 7.08750008016068e-07,
+    "q1": 1.244099999894388e-05,
+    "q3": 1.3149750006959948e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 1.218749999679858e-05,
+    "hd15iqr": 1.3509999998859712e-05,
+    "ops": 78080.12134896345,
+    "total": 8.965150001131406e-05,
+    "iterations": 1,
+    "data": [
+     1.3068000007478987e-05,
+     1.223799999934272e-05,
+     1.218749999679858e-05,
+     1.2643999998545041e-05,
+     1.2772500003848108e-05,
+     1.3509999998859712e-05,
+     1.323150000644091e-05
+    ]
+   }
+  },
+  {
+   "group": "products_plan_pc",
+   "name": "A@B f64:1024[op=A@B f64:1024]",
+   "fullname": "products_plan_pc::products_plan_pc::A@B f64:1024[op=A@B f64:1024]",
+   "params": {
+    "op": "A@B f64:1024"
+   },
+   "param": "A@B f64:1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 1477132288,
+    "digest": "6715504f6c7ce5cb",
+    "numpy_seconds": 0.006413160000010976
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.004749839999931282,
+    "max": 0.006876879999981611,
+    "mean": 0.005565883999952348,
+    "stddev": 0.0008221189941155687,
+    "rounds": 5,
+    "median": 0.005573139999978593,
+    "iqr": 0.0006208399998286034,
+    "q1": 0.005004360000020825,
+    "q3": 0.005625199999849428,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.004749839999931282,
+    "hd15iqr": 0.005625199999849428,
+    "ops": 179.66597938594506,
+    "total": 0.02782941999976174,
+    "iterations": 1,
+    "data": [
+     0.006876879999981611,
+     0.005004360000020825,
+     0.005573139999978593,
+     0.004749839999931282,
+     0.005625199999849428
+    ]
+   }
+  },
+  {
+   "group": "products_plan_pc",
+   "name": "A.T@A f64:1024[op=A.T@A f64:1024]",
+   "fullname": "products_plan_pc::products_plan_pc::A.T@A f64:1024[op=A.T@A f64:1024]",
+   "params": {
+    "op": "A.T@A f64:1024"
+   },
+   "param": "A.T@A f64:1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 1519403008,
+    "digest": "4f6932ce639a23cb",
+    "numpy_seconds": 0.007400460000280873
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0034563799999887124,
+    "max": 0.004327379999813275,
+    "mean": 0.0037341039999591887,
+    "stddev": 0.00035015607097944786,
+    "rounds": 5,
+    "median": 0.0036571399999957067,
+    "iqr": 0.00023214000029838635,
+    "q1": 0.0034987399998499314,
+    "q3": 0.0037308800001483178,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0034563799999887124,
+    "hd15iqr": 0.0037308800001483178,
+    "ops": 267.8018609044979,
+    "total": 0.018670519999795944,
+    "iterations": 1,
+    "data": [
+     0.004327379999813275,
+     0.0037308800001483178,
+     0.0036571399999957067,
+     0.0034987399998499314,
+     0.0034563799999887124
+    ]
+   }
+  },
+  {
+   "group": "products_plan_pc",
+   "name": "A@B f32:1024[op=A@B f32:1024]",
+   "fullname": "products_plan_pc::products_plan_pc::A@B f32:1024[op=A@B f32:1024]",
+   "params": {
+    "op": "A@B f32:1024"
+   },
+   "param": "A@B f32:1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 1524707328,
+    "digest": "dcef1c34279e4c35",
+    "numpy_seconds": 0.002836160000151722
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.002106860000276356,
+    "max": 0.0022676000000501515,
+    "mean": 0.0021981280000181866,
+    "stddev": 5.798132206881525e-05,
+    "rounds": 5,
+    "median": 0.002200839999932214,
+    "iqr": 1.4260000170907006e-05,
+    "q1": 0.002200539999830653,
+    "q3": 0.00221480000000156,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.002200539999830653,
+    "hd15iqr": 0.00221480000000156,
+    "ops": 454.9325607934235,
+    "total": 0.010990640000090934,
+    "iterations": 1,
+    "data": [
+     0.002106860000276356,
+     0.002200839999932214,
+     0.00221480000000156,
+     0.002200539999830653,
+     0.0022676000000501515
+    ]
+   }
+  },
+  {
+   "group": "products_plan_pc",
+   "name": "A@v:1024[op=A@v:1024]",
+   "fullname": "products_plan_pc::products_plan_pc::A@v:1024[op=A@v:1024]",
+   "params": {
+    "op": "A@v:1024"
+   },
+   "param": "A@v:1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 1524707328,
+    "digest": "03322b3618ab8f59",
+    "numpy_seconds": 0.00011803800000052433
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00011165199997776653,
+    "max": 0.000116569999991043,
+    "mean": 0.0001148992000016733,
+    "stddev": 1.921524720233043e-06,
+    "rounds": 5,
+    "median": 0.00011534000001120148,
+    "iqr": 1.0900000415858802e-06,
+    "q1": 0.00011492199999338482,
+    "q3": 0.0001160120000349707,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.00011492199999338482,
+    "hd15iqr": 0.000116569999991043,
+    "ops": 8703.28078859937,
+    "total": 0.0005744960000083665,
+    "iterations": 1,
+    "data": [
+     0.000116569999991043,
+     0.00011165199997776653,
+     0.00011492199999338482,
+     0.00011534000001120148,
+     0.0001160120000349707
+    ]
+   }
+  },
+  {
+   "group": "products_plan_pc",
+   "name": "bool@bool:1024[op=bool@bool:1024]",
+   "fullname": "products_plan_pc::products_plan_pc::bool@bool:1024[op=bool@bool:1024]",
+   "params": {
+    "op": "bool@bool:1024"
+   },
+   "param": "bool@bool:1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1524707328,
+    "digest": "b370cdc5fb69a1bd"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0016117000002850545,
+    "max": 0.0016929599998547929,
+    "mean": 0.0016504600001644575,
+    "stddev": 3.098256267245886e-05,
+    "rounds": 5,
+    "median": 0.0016584800003329292,
+    "iqr": 2.819999972416545e-05,
+    "q1": 0.001630480000312673,
+    "q3": 0.0016586800000368384,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0016117000002850545,
+    "hd15iqr": 0.0016929599998547929,
+    "ops": 605.8916907409792,
+    "total": 0.008252300000822287,
+    "iterations": 1,
+    "data": [
+     0.001630480000312673,
+     0.0016117000002850545,
+     0.0016929599998547929,
+     0.0016584800003329292,
+     0.0016586800000368384
+    ]
+   }
+  },
+  {
+   "group": "products_plan_pc",
+   "name": "bool@f64:1024[op=bool@f64:1024]",
+   "fullname": "products_plan_pc::products_plan_pc::bool@f64:1024[op=bool@f64:1024]",
+   "params": {
+    "op": "bool@f64:1024"
+   },
+   "param": "bool@f64:1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1524707328,
+    "digest": "23cc5218bd0d46f3"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.04841362000006484,
+    "max": 0.04868906000010611,
+    "mean": 0.048552616000088165,
+    "stddev": 0.00010001274560448796,
+    "rounds": 5,
+    "median": 0.04855367999989539,
+    "iqr": 6.436000003304937e-05,
+    "q1": 0.048521180000170715,
+    "q3": 0.048585540000203764,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.048521180000170715,
+    "hd15iqr": 0.048585540000203764,
+    "ops": 20.596212570671458,
+    "total": 0.24276308000044083,
+    "iterations": 1,
+    "data": [
+     0.04868906000010611,
+     0.048521180000170715,
+     0.04855367999989539,
+     0.048585540000203764,
+     0.04841362000006484
+    ]
+   }
+  },
+  {
+   "group": "products_plan_pc",
+   "name": "int64 large@:1024[op=int64 large@:1024]",
+   "fullname": "products_plan_pc::products_plan_pc::int64 large@:1024[op=int64 large@:1024]",
+   "params": {
+    "op": "int64 large@:1024"
+   },
+   "param": "int64 large@:1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1567842304,
+    "digest": "fff5c2e702f7ecaf"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03137342000009084,
+    "max": 0.03267403999998351,
+    "mean": 0.03207245199999306,
+    "stddev": 0.0005976664257465447,
+    "rounds": 5,
+    "median": 0.032154019999870796,
+    "iqr": 0.0010690999999496825,
+    "q1": 0.03154584000003524,
+    "q3": 0.032614939999984924,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.03137342000009084,
+    "hd15iqr": 0.03267403999998351,
+    "ops": 31.17940592756102,
+    "total": 0.1603622599999653,
+    "iterations": 1,
+    "data": [
+     0.03137342000009084,
+     0.032614939999984924,
+     0.032154019999870796,
+     0.03154584000003524,
+     0.03267403999998351
+    ]
+   }
+  },
+  {
+   "group": "products_plan_pc",
+   "name": "int32@:1024[op=int32@:1024]",
+   "fullname": "products_plan_pc::products_plan_pc::int32@:1024[op=int32@:1024]",
+   "params": {
+    "op": "int32@:1024"
+   },
+   "param": "int32@:1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1593110528,
+    "digest": "a9047c197ddeb3b9"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.003837460000067949,
+    "max": 0.004653719999987515,
+    "mean": 0.004215608000085922,
+    "stddev": 0.0003407141237513157,
+    "rounds": 5,
+    "median": 0.00411024000022735,
+    "iqr": 0.0004843000002438206,
+    "q1": 0.003996159999951487,
+    "q3": 0.004480460000195308,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.003837460000067949,
+    "hd15iqr": 0.004653719999987515,
+    "ops": 237.21370677245565,
+    "total": 0.021078040000429607,
+    "iterations": 1,
+    "data": [
+     0.00411024000022735,
+     0.004480460000195308,
+     0.003837460000067949,
+     0.004653719999987515,
+     0.003996159999951487
+    ]
+   }
+  },
+  {
+   "group": "products_plan_pc",
+   "name": "diag@diag:1024[op=diag@diag:1024]",
+   "fullname": "products_plan_pc::products_plan_pc::diag@diag:1024[op=diag@diag:1024]",
+   "params": {
+    "op": "diag@diag:1024"
+   },
+   "param": "diag@diag:1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 1594212352,
+    "digest": "71c674fdf2556caa",
+    "numpy_seconds": 0.0009715519999735989
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.0661999986041338e-05,
+    "max": 1.0923999980150256e-05,
+    "mean": 1.0771599991130644e-05,
+    "stddev": 9.667884696127534e-08,
+    "rounds": 5,
+    "median": 1.0750000001280569e-05,
+    "iqr": 5.400001100497205e-08,
+    "q1": 1.073399998858804e-05,
+    "q3": 1.0787999999593012e-05,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 1.0661999986041338e-05,
+    "hd15iqr": 1.0787999999593012e-05,
+    "ops": 92836.71885545341,
+    "total": 5.3857999955653216e-05,
+    "iterations": 1,
+    "data": [
+     1.0923999980150256e-05,
+     1.0750000001280569e-05,
+     1.0787999999593012e-05,
+     1.0661999986041338e-05,
+     1.073399998858804e-05
+    ]
+   }
+  },
+  {
+   "group": "products_plan_pc",
+   "name": "diag@dense:1024[op=diag@dense:1024]",
+   "fullname": "products_plan_pc::products_plan_pc::diag@dense:1024[op=diag@dense:1024]",
+   "params": {
+    "op": "diag@dense:1024"
+   },
+   "param": "diag@dense:1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 1616756736,
+    "digest": "183ba82b62715286",
+    "numpy_seconds": 0.0015662949999750708
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0010137500000382716,
+    "max": 0.0010799800000313553,
+    "mean": 0.0010396830000172486,
+    "stddev": 3.139819413463066e-05,
+    "rounds": 5,
+    "median": 0.0010206500000094821,
+    "iqr": 5.0474999989091754e-05,
+    "q1": 0.0010167800000090211,
+    "q3": 0.0010672549999981129,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.0010137500000382716,
+    "hd15iqr": 0.0010799800000313553,
+    "ops": 961.8316352036244,
+    "total": 0.005198415000086243,
+    "iterations": 1,
+    "data": [
+     0.0010672549999981129,
+     0.0010137500000382716,
+     0.0010167800000090211,
+     0.0010799800000313553,
+     0.0010206500000094821
+    ]
+   }
+  },
+  {
+   "group": "products_plan_pc",
+   "name": "trace(A@B):1024[op=trace(A@B):1024]",
+   "fullname": "products_plan_pc::products_plan_pc::trace(A@B):1024[op=trace(A@B):1024]",
+   "params": {
+    "op": "trace(A@B):1024"
+   },
+   "param": "trace(A@B):1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1625161728,
+    "digest": "654e361efdfe0d25"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0020058199999766655,
+    "max": 0.0021046199999545934,
+    "mean": 0.0020573879999574276,
+    "stddev": 4.216179462115452e-05,
+    "rounds": 5,
+    "median": 0.002066740000009304,
+    "iqr": 6.512000036309465e-05,
+    "q1": 0.0020223199997417398,
+    "q3": 0.0020874400001048344,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0020058199999766655,
+    "hd15iqr": 0.0021046199999545934,
+    "ops": 486.05318978272084,
+    "total": 0.010286939999787137,
+    "iterations": 1,
+    "data": [
+     0.0020874400001048344,
+     0.0020223199997417398,
+     0.002066740000009304,
+     0.0021046199999545934,
+     0.0020058199999766655
+    ]
+   }
+  }
+ ],
+ "datetime": "2027-01-01T15:22:59.657981+00:00",
+ "version": "5.1.0",
+ "suite": "products_plan_pc",
+ "argv": [],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "r2-9a694fc6, MSVC 19.51",
+  "pycauset": "C:\\scratch\\r2_9a694fc6",
+  "script": "t_op.py products",
+  "sample": "median of one process",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.158
+}
