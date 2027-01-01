@@ -178,6 +178,11 @@ public:
         materialize_in_place();
         materialized_->set(i, j, value);
     }
+    PYCAUSET_DOOR(element) void set_many(const Targets& targets, const T* values, size_t step) { written_matrix().set_many(targets, values, step); }
+    SymmetricMatrix<T>& written_matrix() override {
+        materialize_in_place();
+        return *materialized_;
+    }
 
     PYCAUSET_DOOR(element) double element_as_double(uint64_t i, uint64_t j) const override { return logical(i, j).real(); }
     PYCAUSET_DOOR(element) std::complex<double> element_as_complex(uint64_t i, uint64_t j) const override { return logical(i, j); }
@@ -351,6 +356,19 @@ public:
         materialize_in_place();
         if (is_transposed()) std::swap(i, j);  // the stored upper triangle (it checks the region)
         materialized_->set(i, j, value);
+    }
+    PYCAUSET_DOOR(element) void set_many(const Targets& targets, const T* values, size_t step) {
+        TriangularMatrix<T>& m = written_matrix();
+        struct Turned {  // (the packed copy is kept untransposed, whatever this view is)
+            TriangularMatrix<T>& m;
+            ~Turned() { m.set_transposed(false); }
+        } turned{m};
+        m.set_transposed(is_transposed());
+        m.set_many(targets, values, step);
+    }
+    TriangularMatrix<T>& written_matrix() override {
+        materialize_in_place();
+        return *materialized_;
     }
 
     PYCAUSET_DOOR(element) double element_as_double(uint64_t i, uint64_t j) const override { return element_as_complex(i, j).real(); }

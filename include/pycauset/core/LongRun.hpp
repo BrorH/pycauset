@@ -127,6 +127,16 @@ void check_interrupt(std::chrono::steady_clock::time_point now);
 // operation's work, or a parallel loop's. (False: a call of microseconds, whose small loops do not check.)
 bool interruptible();
 
+// While one lives on the calling thread no loop it starts stops at Ctrl-C: for a step that changes stored values in
+// their place and leaves wrong ones if it ends half way (fold_view). The operation stops once it has ended.
+class Unbroken {
+public:
+    Unbroken() noexcept;
+    ~Unbroken();
+    Unbroken(const Unbroken&) = delete;
+    Unbroken& operator=(const Unbroken&) = delete;
+};
+
 // The pool's worker runs a loop's chunks while one lives: `stopped` is the loop's flag, raised when it
 // failed or was interrupted.
 class LoopOnWorker {

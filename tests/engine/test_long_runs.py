@@ -71,6 +71,67 @@ def test_ctrl_c_stops_a_long_product_and_the_engine_goes_on(threads):
 
 
 @pytest.mark.timed
+@pytest.mark.parametrize("window", [False, True])
+@pytest.mark.parametrize("ms", [1, 10, 30])
+def test_ctrl_c_in_a_write_into_a_scaled_view_leaves_the_other_values(ms, window):
+    """The view's factor is multiplied into its storage before one element is written; stopped half way, the view
+    kept its factor and 9% to 88% of the values nobody wrote read 6.25, not 2.5."""
+    n = 12000
+    a = pc.zeros((n, n), dtype="float32")
+    a[:, :] = 1.0
+    b = a * 2.5
+    if window:
+        b = b[1:, 1:]
+    del a
+    timer = threading.Timer(ms / 1e3, _thread.interrupt_main)
+    try:
+        timer.start()
+        b[0, 0] = 2.5
+        timer.join()
+        time.sleep(0.01)
+    except KeyboardInterrupt:
+        pass
+    timer.cancel()
+    values = np.asarray(b)
+    assert values.min() == 2.5 and values.max() == 2.5
+
+
+@pytest.mark.timed
+@pytest.mark.parametrize("key", [np.s_[:, :], np.s_[1:, :]], ids=["whole", "in part"])
+@pytest.mark.parametrize("share", [0.3, 0.6, 0.9, 1.05])
+def test_ctrl_c_while_an_assigned_product_is_computed_leaves_the_target(key, share):
+    """The value was computed once the target had been given its new, empty storage: garbage in every value.
+    Stopped while that storage is written, the rest of it was garbage too."""
+    n = 2500
+    x = pc.matrix(np.random.default_rng(0).random((n, n)))
+    a = pc.matrix(np.full((n, n), 7.0))
+    held = a.T  # (a write goes to a storage of its own)
+    t0 = time.perf_counter()
+    pc.materialize(x @ x)
+    full = time.perf_counter() - t0
+    product = (x @ x)[1:, :] if key != np.s_[:, :] else x @ x
+    timer = threading.Timer(share * full, _thread.interrupt_main)
+    stopped = False
+    try:
+        timer.start()
+        a[key] = product
+        timer.join()
+        time.sleep(0.01)
+    except KeyboardInterrupt:
+        stopped = True
+    timer.cancel()
+    values = np.asarray(a)
+    assert (np.asarray(held) == 7.0).all()
+    old = values == 7.0
+    new = np.zeros_like(old)
+    new[key] = np.isclose(values[key], (np.asarray(x) @ np.asarray(x))[key])
+    if key == np.s_[:, :]:
+        assert new.all() or (stopped and old.all())
+    else:  # (written in place once the copy is its own: a stop may leave the part it wrote)
+        assert old[0].all() and (new | old).all() and (stopped or new[1:].all())
+
+
+@pytest.mark.timed
 def test_ctrl_c_stops_a_long_packed_read(tmp_path):
     """A packed file read explicitly, an answer a row: two threads took all its parts from a counter of their own, and
     the pool, which asks for Ctrl-C between its items, saw two items (5.2 GB, sum(axis=1): not stopped at all)."""

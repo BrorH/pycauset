@@ -60,6 +60,10 @@ bool is_plain(const MatrixBase& a);
 // convert(a, a's dtype, Keep::Dense): same dtype (bit stays bit), view folded into storage. For
 // kernels that read storage directly.
 std::unique_ptr<MatrixBase> write_out(const MatrixBase& a);
+// a's logical values become its stored ones, its factor and conjugation folded in (before an assignment into the view):
+// convert with a as its destination, in a's own storage where it holds it alone. All or nothing; a class that
+// cannot hold a value is the caller's to ask first (the class's check()).
+void fold_view(MatrixBase& a);
 // write_out(a) as pending storage (the plain dense class, computed on its first read): what save
 // computes straight into the file's payload section (`_save_pending`), so a window is written once
 // (bug catalog 553: through a temporary storage it was written twice).

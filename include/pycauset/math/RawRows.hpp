@@ -48,12 +48,6 @@ template <typename T, typename Src>
     requires(cls::kind_v<Src> != cls::Kind::Other)
 inline constexpr bool has_raw_rows_v<T, Src> = std::is_same_v<T, element_t<Src>>;
 
-// f(k) for each set bit k of words' first nbits bits, in order (the padding past them is not read).
-template <typename F>
-PYCAUSET_SCALAR_INLINE void for_each_bit(const uint64_t* words, uint64_t nbits, F&& f) {
-    for (uint64_t q = 0; q * 64 < nbits; ++q)
-        for (uint64_t v = words[q] & low_bits(nbits - q * 64); v; v &= v - 1) f(q * 64 + static_cast<uint64_t>(std::countr_zero(v)));
-}
 // src's first nbits bits or-ed into dst from bit `at` on (padding bits of src's last word are not read;
 // no word of dst past the last bit is touched).
 inline void or_bits(uint64_t* __restrict dst, uint64_t at, const uint64_t* __restrict src, uint64_t nbits) {

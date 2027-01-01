@@ -603,6 +603,61 @@ class TestAnAssignmentsStorage:
         np.testing.assert_array_equal(np.asarray(a), want)
         np.testing.assert_array_equal(np.asarray(held), self.X.T)
 
+    @pytest.mark.parametrize("value", ["a scalar", "a matrix", "the target itself", "a block of the target"])
+    def test_a_preview_of_a_write_in_part_shows_its_copy(self, value):
+        """A matrix was copied before it was assigned, and the preview stopped at that copy's plan: it showed no copy
+        of the shared file. Read where it lies, the write's own plan is the first."""
+        with pinned_room(1 << 20):
+            a = pc.matrix(self.X)
+            want, size = self.X.copy(), self.X.nbytes
+            held = a[:, :]
+            key = np.s_[:, :] if value == "the target itself" else np.s_[3:9]
+            x = {"a scalar": -1.0, "a matrix": pc.matrix(self.X[20:26]), "the target itself": a,
+                 "a block of the target": a[4:10]}[value]
+            want[key] = np.asarray(x).copy()
+
+            def write():
+                a[key] = x
+
+            if value in ("a scalar", "a matrix"):
+                plan = nat._plan_preview(write, 1 << 20)
+                assert plan["read"] >= size and plan["write"] >= size, plan["text"]
+            write()
+            np.testing.assert_array_equal(np.asarray(a), want)
+            np.testing.assert_array_equal(np.asarray(held), self.X)
+
+    def test_a_write_in_part_past_the_memory_reads_and_writes_the_file_once(self):
+        """Plan against ledger: the copy is read by the stored-rows source and written by the shared writer, not through
+        the new file's mapping (a 23 GB copy read 37 GB and wrote 40 on Windows); only the window is."""
+        nat._set_explicit_reads(1, 1 << 20)
+        try:
+            with pinned_room(4 << 20):
+                a = pc.matrix(self.X)
+                held, old, size = a.T, nat._storage_key(a)[0], self.X.nbytes
+
+                def write():
+                    a[3:9] = -1.0
+
+                plan = nat._plan_preview(write, 4 << 20)
+                slot = nat._io_ledger_start()
+                write()
+                entries = {e["key"]: e for e in nat._io_ledger_stop(slot)}
+                source, own = entries[old], entries[nat._storage_key(a)[0]]
+                print(plan["text"], source, own, sep="\n")
+                assert plan["read"] == plan["write"] == size
+                # (A part of it that is in memory already, on Windows, is read there. A page at the edge of each piece.)
+                assert source["route"] == "explicit" and source["put"] == 0
+                assert size <= source["read"] + source["mapped_read"] <= size + 17 * 4096
+                window = own["mapped_written"]
+                assert own["written"] + 4096 >= size  # (the page beside the file's header: the mapping)
+                assert 6 * self.X[0].nbytes <= window <= 6 * self.X[0].nbytes + 2 * 4096
+                want = self.X.copy()
+                want[3:9] = -1.0
+                np.testing.assert_array_equal(np.asarray(a), want)
+                np.testing.assert_array_equal(np.asarray(held), self.X.T)
+        finally:
+            nat._set_explicit_reads(1, 64 << 20)  # (the default)
+
     def test_a_window_written_into_a_file_reports_its_bytes(self, tmp_path):
         with pinned_room(1 << 20):
             a = pc.matrix(self.X)
@@ -615,15 +670,17 @@ class TestAnAssignmentsStorage:
         # The rows' bytes, and a page for each value of the column.
         assert max(e["mapped_written"] for e in entries) == 500 * N * 8 + N * 4096
 
+    @pytest.mark.parametrize("rows", [481, 512])
     @pytest.mark.parametrize("dtype", ["float64", "int8", "bool"])
     @pytest.mark.parametrize("key", [np.s_[100:400, :], np.s_[:, 5], np.s_[:, 0:10], np.s_[:, 100:1100],
                                      np.s_[100:200, 100:200], np.s_[::7, 3000:], np.s_[::7, ::2000],
-                                     (np.arange(0, 500, 9), np.arange(0, 4000, 72))],
+                                     (np.arange(0, 480, 9), np.arange(0, 3840, 72))],
                              ids=lambda k: str(k)[:30])
-    def test_a_windows_plan_and_report_are_the_pages_it_writes(self, key, dtype):
+    def test_a_windows_plan_and_report_are_the_pages_it_writes(self, key, dtype, rows):
         """One figure (WriteRun::disk_bytes): a narrow window was reported as a page a value (`A[:, :10]` as the whole
-        file) and planned as its values (a column as 1/512 of its pages)."""
-        shape = (512, 4096) if dtype == "float64" else (512, 32768)
+        file) and planned as its values (a column as 1/512 of its pages).
+        481 rows: 30 pieces of 16 and a last one of one row, whose pages were counted as its bytes."""
+        shape = (rows, 4096) if dtype == "float64" else (rows, 32768)
         bits = {"float64": 64, "int8": 8, "bool": 1}[dtype]
         places = np.arange(shape[0] * shape[1]).reshape(shape)[key].ravel()
         pages = np.unique(places * bits // (8 * 4096)).size * 4096

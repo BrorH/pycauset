@@ -124,7 +124,7 @@ sequenceDiagram
 | Element slots | `fast_subscript.hpp`, `bind_matrix.cpp:302-362`, `bind_vector.cpp:415-485` | the integer-key fast path | `install`, `matrix_subscript`, `vector_item` | CPython | `element_get`, `element_set_checked`, `vector_element_*` | Bindings & Dispatch.md |
 | Subscript parser | `matrix_indexing.cpp:68-308` | NumPy keys: ints, slices, ellipsis, index arrays in place, lists, masks, `np.ix_` | `slice_from_object`, `parse_matrix_subscript`, `array_slice`, `int_list_slice` | get / set dispatch, vector keys | `index_positions` (bool vectors), `numpy.asarray` for other lists | Bindings & Dispatch.md |
 | Get dispatch | `matrix_indexing.cpp:1262-1349`, `bind_vector.cpp:156-163` | which read route a key takes | `matrixbase_getitem_dispatch`, `dense_getitem`, `principal_window`, `gather`, `vector_getitem` | `__getitem__`, slots | `math/Gather.hpp`, `lazy_selection`, `pending_product_window`, `window_copy`, `pack_as` | `documentation/dev/design/` (Gather), Bindings & Dispatch.md |
-| Set dispatch | `matrix_indexing.cpp:582-970`, `:1351-1389`, `bind_vector.cpp:169-182` | value conversion and broadcast, view fold, scatter or element writes, all or nothing | `matrixbase_setitem_dispatch`, `dense_assign`, `setitem_elementwise`, `fold_value_view_for_write`, `element_set_checked`, `vector_setitem` | `__setitem__`, slots, `fill`, `inplace.into` | `scatter_dense`, `set_many`, `order::edit_violation`, NumPy for casts | Bindings & Dispatch.md |
+| Set dispatch | `matrix_indexing.cpp:582-970`, `:1351-1389`, `bind_vector.cpp:169-182` | value conversion and broadcast, view fold, scatter or element writes, all or nothing | `matrixbase_setitem_dispatch`, `dense_assign`, `setitem_elementwise`, `assign`, `assign_masked`, `fold_value_view_for_write`, `element_set_checked`, `vector_setitem` | `__setitem__`, slots, `fill`, `inplace.into` | `scatter_dense`, `set_many`, `order::edit_violation`, NumPy for casts | Bindings & Dispatch.md |
 | Destination binding | `bind_matrix.cpp:533-555` | in-place / `out=` scope from Python | `_Destination`, `_assign` | `api/inplace.py` | `core::Destination`, `core::assign` | `documentation/dev/design/MEMORY_PLAN.md` §3.6 |
 | bind_core | `src/bindings/bind_core.cpp` | settings, reductions, scans, casts, shape helpers, governor | `set_num_threads`, `sum`, `_reduce_axis`, `_scan`, `_cast`, `_ravel`, `MemoryGovernor` | `api/reductions.py`, `shapes.py`, `settings.py` | reductions, scans, Gather, budget setters | |
 | bind_matrix | `src/bindings/bind_matrix.cpp` | the ten matrix classes, operators, export, storage open, pickling, materialize | class constructors, operators, `_open_storage`, `_storage_buffer`, `_storage_from`, `materialize`, `_pack_as` | everything in Python | entry functions, `ObjectFactory`, `open_matrix`, `copy_into` | |
@@ -348,8 +348,7 @@ Columns: **file:line** of the binding; **engine call** (its file); **GIL**: `E` 
   `g_gil_releases` (`bindings.cpp:36`), read by `_gil_releases`.
 - **`GilKept` is used in two places only**: `fill` of a matrix (`bind_matrix.cpp:599`) and of a
   vector (`bind_vector.cpp:538`). The other writes that keep the GIL by rule (every `__setitem__`
-  scatter, `dense_assign` -> `scatter_dense`, `matrix_indexing.cpp:615-616`; the view folds
-  `matrix_indexing.cpp:710-788`, `bind_vector.cpp:89-115`; `setitem_elementwise`) carry no
+  scatter, `dense_assign` -> `scatter_dense`, the view folds (`fold_view`), `setitem_elementwise`) carry no
   `GilKept`, so the GIL audit records them as violations whenever they reach a fan-out point.
 - **Bypasses of the one adapter**:
   - raw `py::gil_scoped_release` (no watch, released at any size), over an `order::Relation`, which owns
@@ -514,23 +513,17 @@ Columns: **file:line** of the binding; **engine call** (its file); **GIL**: `E` 
   (`kChunk`, `:1163`) read element by element through `typed.get` / `viewed_element` /
   `get_element_as_complex` into `std::vector` scratch (`ValueChunk`, `:1063-1066`), then written
   into a factory-made result: values through `io::Stored`, bits raw (`write_bits`: a chunk ends inside a word).
-- **Set path** (`matrixbase_setitem_dispatch`, `:1351-1389`): `refuse_time_values`; a block matrix
-  takes one element only (`:1353-1359`); a mask: positions first (so `A[A] = False` needs no copy),
-  then `fold_value_view_for_write`, then `dense_assign` (dense) or `setitem_elementwise`; one
-  element: `element_set_checked` (`:810-819`: the causal-set source's order check,
-  `order::edit_violation`, under `PersistentObject::CheckedWrite`); otherwise fold, then
-  `dense_setitem` (its axes as `Positions`: a slice is its start and step, no list) ->
-  `dense_assign` -> **`scatter_dense` with the GIL held**
-  (`:615-616`), or `setitem_elementwise` (`:905-970`) for structured classes: `set_many` (checks
-  all, then writes) or a typed loop with rollback (`:835-889`), else per-element `element_set` with
-  the old values kept in a `std::vector<py::object>` for rollback (`:960-969`).
-- **Writes of structured classes do not go through the sink.** Every write path ends in a class's `set` / `set_many` /
-  `fill`, or (dense) Gather's scatter, which opens the target with its plan and writes through `io::Stored`.
-- **The view rule is applied through `ViewValue.hpp`** (`view_value`, `hermitian_diagonal`,
-  `scalar::wrap_scale`), but **`fold_value_view_for_write` (`:710-788`) is a structure rule and a
-  kernel in the binding**: its own `stored(i, j)` predicate per structure (`:728-739`), a full
-  r x c loop of typed `get` / `set` (n^2 visits for a diagonal that stores n), with the GIL held,
-  unwatched, unplanned. `vector_fold_value_view` (`bind_vector.cpp:89-115`) is its second copy.
+- **Set path** (`matrixbase_setitem_dispatch`): `refuse_time_values`; a block matrix takes one element only; one
+  element: `element_set_checked` (the causal-set source's order check, `order::edit_violation`, under
+  `PersistentObject::CheckedWrite`). Every other key is a `Targets` (an axis a slice, an integer or a list; two
+  paired lists; or a `MaskSelection`, whose own bits are walked: no positions are made, catalog 882) given to `assign`:
+  `fold_value_view_for_write`, then `dense_assign` -> **`scatter_dense` with the GIL held**, or `setitem_elementwise` -> the
+  class's `set_many` (checks all, then writes). A vector's mask takes the same way (`assign_row_masked`).
+- **Writes of structured classes do not go through the sink.** They end in a class's `set` / `set_many`, under the plan
+  of the write (`PersistentObject::write_block`, which reports the bytes); dense ones in Gather's scatter.
+- **The view rule is applied through `ViewValue.hpp`** (`view_value`, `hermitian_diagonal`, `scalar::wrap_scale`). Before a
+  write, `fold_value_view_for_write` asks the class whether it can hold every viewed value and `fold_view`
+  (`Conversions.cpp`) writes them out, for a vector through its 1 x n row.
 - **The value of an assignment is converted through NumPy** when it is not a same-dtype PyCauset
   matrix: `normalize_assignment_value` exports a PyCauset matrix or vector of another dtype through
   `numpy.asarray` (`matrix_indexing.cpp:488-489`), and casts arrays with NumPy's `forcecast`
@@ -609,13 +602,13 @@ progress, lazy.
 | NumPy export (`export_numpy`, `bind_matrix.cpp:164`) | yes (table) | n/a | own copy / `convert` / `write_out` | a causal matrix and values: the **mapping** (`stored_row().ptr`, `get_data()`); dense bits: `io::dense_rows` | part: guard only (`Plan::require_export`) | own (`kGilFreeElements`) | ndarray | n/a | part: S form, watched from 2^18 | reads pending: through the runner |
 | element read (`element_get`, `matrix_indexing.cpp:665`) | yes (view rule) | n/a | own | value reader by element (`get`) | n/a | n/a | n/a | n/a | n/a | yes: `pending_product_value` first |
 | element write (`element_set_checked`, `:810`) | part: `py_to_element` own NumPy rules | yes (class `set`) | own | n/a | n/a | n/a | class `set` (mapping) | n/a | no (O(1); but folds a view first: O(n^2)) | n/a |
-| view fold (`fold_value_view_for_write`, `:710`) | yes (`view_value`) | **no**: own stored-position table `:728-739` | own loop | `get` per element | **no** | n/a | class `set` per element | none | **no** (GIL held) | n/a |
+| view fold (`fold_value_view_for_write` -> `fold_view`) | yes | yes: `convert`, `Keep::Structure` | `convert`'s | `convert`'s | yes: `convert`'s, the matrix its destination | `convert`'s | `convert`'s | `convert`'s | **no** (GIL held) | n/a |
 | dense gathers (`dense_getitem`, `:558`) | a's dtype | no: dense | Gather.hpp | Gather (row reader, Layout) | yes in Gather (`entry_plan`) | Gather's | Gather (sink) | Gather's | part: `release_gil_if_large` own 2^18 | `lazy_selection` for steps |
 | structured gather (`gather`, `:1148`) | a's dtype | no: dense | own | `gather_rows` or `get` per element | **no** | own (16, 2^16) | `io::Stored`; bits **raw** (`write_bits`) | `std::vector` (`ValueChunk`) | part: W by selection size | no |
 | principal window (`:1183`) | a's dtype | **local** (`:1193-1219`) | `window_copy`, `pack_as`, `packed_principal_window` | engine | via engine | engine | engine | engine | W | yes: `pending_product_window` |
 | mask get (`:1265-1283`) | a's dtype | no: dense vector | `gather_dense_masked`, `index_positions`, `gather_rows_points` | engine | engine | part: own route rule `:1277` | engine | engine | W | no |
-| dense scatter (`dense_assign`, `:590`) | part: value cast by NumPy (`:497`) or `convert` | n/a | `scatter_dense` (Gather.hpp) | n/a | yes: `open_write` | n/a | `io::Stored` | `PoolScratch` for long strided columns | **no**: GIL held, no `GilKept` | n/a |
-| structured scatter (`setitem_elementwise`, `:905`) | part: NumPy `astype` and `tolist` | yes (`set_many`, class rules) | own | `get` for rollback | no | n/a | class `set` / `set_many` | `std::vector<py::object>`, `unique_ptr<E[]>` | **no** | n/a |
+| dense scatter (`dense_assign`, `:590`) | part: value cast by NumPy (`:497`) or `convert` | n/a | `scatter_dense` (Gather.hpp) | n/a | yes: `open_write` | n/a | `io::Stored` | `PoolScratch` of runs, the mask's band | **no**: GIL held, no `GilKept` | n/a |
+| structured scatter (`setitem_elementwise`) | part: NumPy `astype` and `tolist` | yes (`set_many`, class rules) | the class's rows | n/a | yes: `write_block` | n/a | class `set_many`, bytes reported | `unique_ptr<E[]>` (Python values) | **no** | n/a |
 | vector write (`vector_setitem`, `bind_vector.cpp:169`) | the row's | n/a | through the row (dense scatter above) | n/a | no | n/a | the row's; one element: class `set` | n/a | no | n/a |
 | `fill` (`bind_matrix.cpp:595`) | part: `element_from_py` | yes | class `fill` | n/a | no | n/a | class `fill` | n/a | K (GIL kept by rule) | n/a |
 | `_norm_axis` (`bind_core.cpp:120`) | yes (float64) | n/a | engine `vector_norms` | engine | engine | engine | **raw** memcpy | `std::vector` | E | n/a |

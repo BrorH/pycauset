@@ -1,5 +1,6 @@
 #pragma once
 
+#include <type_traits>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -67,7 +68,31 @@ public:
     // The write gate of a call that writes `bytes` of this object's storage itself (an assignment), under that call's
     // plan: `cost` is what the write reads and holds. The storage is declared with it, no new bytes; one of its own
     // that the object needs first is made by the plan. `whole`: every stored byte is written, so nothing is copied.
-    pycauset::core::Plan open_write(std::span<const WriteRun> runs, uint64_t bytes, bool whole, pycauset::EntryCost cost);
+    // The storage such a write left for a new one is put in `left`.
+    class Left;
+    pycauset::core::Plan open_write(std::span<const WriteRun> runs, uint64_t bytes, bool whole, pycauset::EntryCost cost, Left* left = nullptr);
+    // Gives the object back the storage it left, unless the write ended (done()): stopped half way, by Ctrl-C or an
+    // error, the rest of the new one holds no values.
+    class Left {
+    public:
+        Left() = default;
+        ~Left() { if (storage_) of_->adopt_storage(std::move(storage_)); }
+        Left(const Left&) = delete;
+        Left& operator=(const Left&) = delete;
+        void done() { storage_.reset(); }
+
+    private:
+        friend class PersistentObject;
+        PersistentObject* of_ = nullptr;
+        std::shared_ptr<MemoryMapper> storage_;
+    };
+    // f() writes `count` elements of `bits` bits somewhere in the storage (a block write into a structured class), under
+    // that write's plan, its bytes reported as they go to a file. One element is a write outside every plan (ensure_unique).
+    template <typename F>
+    void write_block(uint64_t count, uint64_t bits, F&& f) {
+        if (count == 1) return ensure_unique(), f();
+        block_write(count, bits, [](void* g) { (*static_cast<std::remove_reference_t<F>*>(g))(); }, &f);
+    }
 
     // Who may write through this object (not inherited by clones: a view (C.T, 2 * C) or copy of
     // it writes to its own copy of the storage, copy on write, never to this one's).
@@ -176,6 +201,7 @@ protected:
                       pycauset::DataType data_type, uint64_t rows, uint64_t cols, size_t offset = 0);
 
     void gate(std::span<const WriteRun> runs, bool whole);  // ensure_unique and its whole form
+    void block_write(uint64_t count, uint64_t bits, void (*f)(void*), void* g);
     bool shared_before(std::span<const WriteRun> runs);
     pycauset::core::Plan separate(bool whole, pycauset::EntryCost cost);
     void written(bool whole);
