@@ -1,0 +1,374 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "814ed10e64470b78a02736bc819b8c234c883f91",
+  "time": "2027-01-01T15:41:00Z",
+  "author_time": "2027-01-01T15:41:00Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-ap11rt",
+  "subject": "Bug catalog: rebuild BUG_CATALOG.md from documentation/dev/catalog/ [skip ci]"
+ },
+ "benchmarks": [
+  {
+   "group": "turned_add_pc",
+   "name": "A.T + 1:8000:all[op=A.T + 1:8000:all]",
+   "fullname": "turned_add_pc::turned_add_pc::A.T + 1:8000:all[op=A.T + 1:8000:all]",
+   "params": {
+    "op": "A.T + 1:8000:all"
+   },
+   "param": "A.T + 1:8000:all",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.13243099999999686,
+    "max": 0.1338086999985535,
+    "mean": 0.13311773333286206,
+    "stddev": 0.0006888597552011963,
+    "rounds": 3,
+    "median": 0.13311350000003586,
+    "iqr": 0.0006888499992783181,
+    "q1": 0.13277225000001636,
+    "q3": 0.13346109999929467,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.13243099999999686,
+    "hd15iqr": 0.1338086999985535,
+    "ops": 7.512147141955094,
+    "total": 0.3993531999985862,
+    "iterations": 1,
+    "data": [
+     0.13243099999999686,
+     0.13311350000003586,
+     0.1338086999985535
+    ]
+   }
+  },
+  {
+   "group": "turned_add_pc",
+   "name": "A + 1:8000:all[op=A + 1:8000:all]",
+   "fullname": "turned_add_pc::turned_add_pc::A + 1:8000:all[op=A + 1:8000:all]",
+   "params": {
+    "op": "A + 1:8000:all"
+   },
+   "param": "A + 1:8000:all",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.04242300000078103,
+    "max": 0.04324889999952575,
+    "mean": 0.042814200000066194,
+    "stddev": 0.0004146647917209873,
+    "rounds": 3,
+    "median": 0.042770699999891804,
+    "iqr": 0.00041294999937235843,
+    "q1": 0.04259685000033642,
+    "q3": 0.043009799999708775,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.04242300000078103,
+    "hd15iqr": 0.04324889999952575,
+    "ops": 23.35673678355438,
+    "total": 0.12844260000019858,
+    "iterations": 1,
+    "data": [
+     0.04242300000078103,
+     0.04324889999952575,
+     0.042770699999891804
+    ]
+   }
+  },
+  {
+   "group": "turned_add_pc",
+   "name": "numpy A.T + 1:8000:all[op=numpy A.T + 1:8000:all]",
+   "fullname": "turned_add_pc::turned_add_pc::numpy A.T + 1:8000:all[op=numpy A.T + 1:8000:all]",
+   "params": {
+    "op": "numpy A.T + 1:8000:all"
+   },
+   "param": "numpy A.T + 1:8000:all",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.08830809999926714,
+    "max": 0.09101950000149372,
+    "mean": 0.0898354666672579,
+    "stddev": 0.0013879232062938658,
+    "rounds": 3,
+    "median": 0.09017880000101286,
+    "iqr": 0.0013557000011132914,
+    "q1": 0.08924345000014,
+    "q3": 0.09059915000125329,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.08830809999926714,
+    "hd15iqr": 0.09101950000149372,
+    "ops": 11.131461070981082,
+    "total": 0.2695064000017737,
+    "iterations": 1,
+    "data": [
+     0.09017880000101286,
+     0.09101950000149372,
+     0.08830809999926714
+    ]
+   }
+  },
+  {
+   "group": "turned_add_pc",
+   "name": "numpy A + 1:8000:all[op=numpy A + 1:8000:all]",
+   "fullname": "turned_add_pc::turned_add_pc::numpy A + 1:8000:all[op=numpy A + 1:8000:all]",
+   "params": {
+    "op": "numpy A + 1:8000:all"
+   },
+   "param": "numpy A + 1:8000:all",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.08324280000124418,
+    "max": 0.08554779999940365,
+    "mean": 0.0844144333332224,
+    "stddev": 0.0011529763662635098,
+    "rounds": 3,
+    "median": 0.08445269999901939,
+    "iqr": 0.0011524999990797369,
+    "q1": 0.08384775000013178,
+    "q3": 0.08500024999921152,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.08324280000124418,
+    "hd15iqr": 0.08554779999940365,
+    "ops": 11.846315381310946,
+    "total": 0.2532432999996672,
+    "iterations": 1,
+    "data": [
+     0.08324280000124418,
+     0.08554779999940365,
+     0.08445269999901939
+    ]
+   }
+  },
+  {
+   "group": "turned_add_pc",
+   "name": "A.T + 1:8000:1[op=A.T + 1:8000:1]",
+   "fullname": "turned_add_pc::turned_add_pc::A.T + 1:8000:1[op=A.T + 1:8000:1]",
+   "params": {
+    "op": "A.T + 1:8000:1"
+   },
+   "param": "A.T + 1:8000:1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.27589199999965786,
+    "max": 0.2862307999985205,
+    "mean": 0.2817749999994703,
+    "stddev": 0.005315107829174539,
+    "rounds": 3,
+    "median": 0.28320220000023255,
+    "iqr": 0.0051693999994313344,
+    "q1": 0.2795470999999452,
+    "q3": 0.28471649999937654,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.27589199999965786,
+    "hd15iqr": 0.2862307999985205,
+    "ops": 3.5489308845776946,
+    "total": 0.8453249999984109,
+    "iterations": 1,
+    "data": [
+     0.2862307999985205,
+     0.28320220000023255,
+     0.27589199999965786
+    ]
+   }
+  },
+  {
+   "group": "turned_add_pc",
+   "name": "A + 1:8000:1[op=A + 1:8000:1]",
+   "fullname": "turned_add_pc::turned_add_pc::A + 1:8000:1[op=A + 1:8000:1]",
+   "params": {
+    "op": "A + 1:8000:1"
+   },
+   "param": "A + 1:8000:1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.08370520000062243,
+    "max": 0.08584689999952388,
+    "mean": 0.08500843333301115,
+    "stddev": 0.0011439955251685819,
+    "rounds": 3,
+    "median": 0.08547319999888714,
+    "iqr": 0.0010708499994507292,
+    "q1": 0.08458919999975478,
+    "q3": 0.08566004999920551,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.08370520000062243,
+    "hd15iqr": 0.08584689999952388,
+    "ops": 11.763538754826952,
+    "total": 0.25502529999903345,
+    "iterations": 1,
+    "data": [
+     0.08547319999888714,
+     0.08584689999952388,
+     0.08370520000062243
+    ]
+   }
+  },
+  {
+   "group": "turned_add_pc",
+   "name": "numpy A.T + 1:8000:1[op=numpy A.T + 1:8000:1]",
+   "fullname": "turned_add_pc::turned_add_pc::numpy A.T + 1:8000:1[op=numpy A.T + 1:8000:1]",
+   "params": {
+    "op": "numpy A.T + 1:8000:1"
+   },
+   "param": "numpy A.T + 1:8000:1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.08146020000094722,
+    "max": 0.08595319999949425,
+    "mean": 0.08379830000012589,
+    "stddev": 0.002252095452391784,
+    "rounds": 3,
+    "median": 0.0839814999999362,
+    "iqr": 0.00224649999927351,
+    "q1": 0.08272085000044171,
+    "q3": 0.08496734999971522,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.08146020000094722,
+    "hd15iqr": 0.08595319999949425,
+    "ops": 11.933416310336817,
+    "total": 0.2513949000003777,
+    "iterations": 1,
+    "data": [
+     0.08595319999949425,
+     0.0839814999999362,
+     0.08146020000094722
+    ]
+   }
+  },
+  {
+   "group": "turned_add_pc",
+   "name": "numpy A + 1:8000:1[op=numpy A + 1:8000:1]",
+   "fullname": "turned_add_pc::turned_add_pc::numpy A + 1:8000:1[op=numpy A + 1:8000:1]",
+   "params": {
+    "op": "numpy A + 1:8000:1"
+   },
+   "param": "numpy A + 1:8000:1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0814886000007391,
+    "max": 0.08611430000019027,
+    "mean": 0.08423836666709879,
+    "stddev": 0.0024335085046037186,
+    "rounds": 3,
+    "median": 0.08511220000036701,
+    "iqr": 0.002312849999725586,
+    "q1": 0.08330040000055305,
+    "q3": 0.08561325000027864,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.0814886000007391,
+    "hd15iqr": 0.08611430000019027,
+    "ops": 11.87107537295797,
+    "total": 0.2527151000012964,
+    "iterations": 1,
+    "data": [
+     0.08611430000019027,
+     0.08511220000036701,
+     0.0814886000007391
+    ]
+   }
+  }
+ ],
+ "datetime": "2027-01-01T16:30:40.157490+00:00",
+ "version": "5.1.0",
+ "suite": "turned_add_pc",
+ "argv": [
+  "past_memory_files_pc",
+  "causal_sets_plan_pc",
+  "turned_add_pc",
+  "past_memory_writes_pc"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "r2-0ad6fbb7, MSVC 19.51",
+  "pycauset": "C:\\scratch\\r2_0ad6fbb7",
+  "script": "turn_op.py",
+  "sample": "median of one process",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.158
+}

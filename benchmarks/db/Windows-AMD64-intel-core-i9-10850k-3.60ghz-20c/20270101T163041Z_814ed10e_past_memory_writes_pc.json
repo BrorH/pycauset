@@ -1,0 +1,610 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "814ed10e64470b78a02736bc819b8c234c883f91",
+  "time": "2027-01-01T15:41:00Z",
+  "author_time": "2027-01-01T15:41:00Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-ap11rt",
+  "subject": "Bug catalog: rebuild BUG_CATALOG.md from documentation/dev/catalog/ [skip ci]"
+ },
+ "benchmarks": [
+  {
+   "group": "past_memory_writes_pc",
+   "name": "turnfill@8[op=turnfill@8]",
+   "fullname": "past_memory_writes_pc::past_memory_writes_pc::turnfill@8[op=turnfill@8]",
+   "params": {
+    "op": "turnfill@8"
+   },
+   "param": "turnfill@8",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 9197232128,
+    "pagefile_written": 0,
+    "ledger_mapped_read": 0,
+    "numpy": true,
+    "scratch": {
+     "op": "the call",
+     "claimed": 0,
+     "peak": 0,
+     "over": 0,
+     "unplanned": 0
+    },
+    "device_read": 963214848,
+    "wset_before": 8096575488,
+    "private_before": 8817049600,
+    "account": {
+     "op": "the call",
+     "claimed": 0,
+     "grown": 388562944,
+     "unaccounted": 388562944,
+     "unaccounted_resident": 328658944,
+     "tolerance": 67108864,
+     "samples": 2084,
+     "within": false,
+     "within_resident": false
+    },
+    "ledger_mapped_written": 23337344,
+    "pagefile_used_after": 558604288,
+    "peak_wset_before": 8096575488,
+    "peak_wset": 8387178496,
+    "mapped_written": 0,
+    "available_before": 17701097472,
+    "fault_read": 1855488,
+    "ledger_written": 23327993856,
+    "device_written": 24346890240,
+    "ledger_read": 0,
+    "outside_peak_wset": 8387178496,
+    "outside_peak_private": 9162358784,
+    "kernel_peak_before": 8817111040,
+    "lowest_available": 17347805184,
+    "pagefile_used_before": 558604288,
+    "plan": {
+     "refused": false,
+     "work": 0,
+     "peak": 469762048,
+     "read": 0.0,
+     "write": 23328000000.0
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 32.49403650000022,
+    "max": 32.49403650000022,
+    "mean": 32.49403650000022,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 32.49403650000022,
+    "iqr": 0.0,
+    "q1": 32.49403650000022,
+    "q3": 32.49403650000022,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 32.49403650000022,
+    "hd15iqr": 32.49403650000022,
+    "ops": 0.03077487772256282,
+    "total": 32.49403650000022,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_memory_writes_pc",
+   "name": "partial@8[op=partial@8]",
+   "fullname": "past_memory_writes_pc::past_memory_writes_pc::partial@8[op=partial@8]",
+   "params": {
+    "op": "partial@8"
+   },
+   "param": "partial@8",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 8951037952,
+    "pagefile_written": 0,
+    "ledger_mapped_read": 0,
+    "numpy": true,
+    "scratch": {
+     "op": "the call",
+     "claimed": 0,
+     "peak": 0,
+     "over": 0,
+     "unplanned": 0
+    },
+    "device_read": 37540046336,
+    "wset_before": 8140480512,
+    "private_before": 8861859840,
+    "account": {
+     "op": "the call",
+     "claimed": 0,
+     "grown": 46231552,
+     "unaccounted": 46231552,
+     "unaccounted_resident": 122880,
+     "tolerance": 67108864,
+     "samples": 6367,
+     "within": true,
+     "within_resident": true
+    },
+    "ledger_mapped_written": 23371200000,
+    "pagefile_used_after": 1018843136,
+    "peak_wset_before": 8140480512,
+    "peak_wset": 22264946688,
+    "mapped_written": 0,
+    "available_before": 19211907072,
+    "fault_read": 44889993216,
+    "ledger_written": 0,
+    "device_written": 40323919872,
+    "ledger_read": 0,
+    "outside_peak_wset": 22205796352,
+    "outside_peak_private": 8951029760,
+    "kernel_peak_before": 8861908992,
+    "lowest_available": 4776292352,
+    "pagefile_used_before": 1018974208,
+    "plan": {
+     "refused": false,
+     "work": 0,
+     "peak": 43200000,
+     "read": 0.0,
+     "write": 0.0
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 99.53250900000057,
+    "max": 136.11858679999932,
+    "mean": 112.18229186666697,
+    "stddev": 20.740643388529133,
+    "rounds": 3,
+    "median": 100.89577980000104,
+    "iqr": 18.293038899999374,
+    "q1": 100.2141444000008,
+    "q3": 118.50718330000018,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 99.53250900000057,
+    "hd15iqr": 136.11858679999932,
+    "ops": 0.008914062846822019,
+    "total": 336.54687560000093,
+    "iterations": 1,
+    "data": [
+     136.11858679999932,
+     100.89577980000104,
+     99.53250900000057
+    ]
+   }
+  },
+  {
+   "group": "past_memory_writes_pc",
+   "name": "addout@8[op=addout@8]",
+   "fullname": "past_memory_writes_pc::past_memory_writes_pc::addout@8[op=addout@8]",
+   "params": {
+    "op": "addout@8"
+   },
+   "param": "addout@8",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 9471586304,
+    "pagefile_written": 0,
+    "ledger_mapped_read": 12817793024,
+    "numpy": true,
+    "scratch": {
+     "op": "add",
+     "claimed": 268435456,
+     "peak": 268435456,
+     "over": 0,
+     "unplanned": 0
+    },
+    "device_read": 47009747968,
+    "wset_before": 8053542912,
+    "private_before": 8865107968,
+    "account": {
+     "op": "add",
+     "claimed": 1006632960,
+     "grown": 606470144,
+     "unaccounted": 0,
+     "unaccounted_resident": 0,
+     "tolerance": 67108864,
+     "samples": 2541,
+     "within": true,
+     "within_resident": true
+    },
+    "ledger_mapped_written": 6144,
+    "pagefile_used_after": 1076146176,
+    "peak_wset_before": 8054431744,
+    "peak_wset": 21476118528,
+    "mapped_written": 0,
+    "available_before": 19260334080,
+    "fault_read": 12867526656,
+    "ledger_written": 23327993856,
+    "device_written": 23663435776,
+    "ledger_read": 33838211072,
+    "outside_peak_wset": 21476118528,
+    "outside_peak_private": 9471586304,
+    "kernel_peak_before": 8865107968,
+    "lowest_available": 5631307776,
+    "pagefile_used_before": 1100296192,
+    "plan": {
+     "refused": false,
+     "work": 268435456,
+     "peak": 738197504,
+     "read": 46656000000.0,
+     "write": 23328000000.0
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 36.08488699999725,
+    "max": 57.34352579999904,
+    "mean": 44.41135886666598,
+    "stddev": 11.353050303445219,
+    "rounds": 3,
+    "median": 39.80566380000164,
+    "iqr": 10.629319400000895,
+    "q1": 37.945275399999446,
+    "q3": 48.57459480000034,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 36.08488699999725,
+    "hd15iqr": 57.34352579999904,
+    "ops": 0.022516762051849177,
+    "total": 133.23407659999793,
+    "iterations": 1,
+    "data": [
+     57.34352579999904,
+     36.08488699999725,
+     39.80566380000164
+    ]
+   }
+  },
+  {
+   "group": "past_memory_writes_pc",
+   "name": "iadd@8[op=iadd@8]",
+   "fullname": "past_memory_writes_pc::past_memory_writes_pc::iadd@8[op=iadd@8]",
+   "params": {
+    "op": "iadd@8"
+   },
+   "param": "iadd@8",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 9470828544,
+    "pagefile_written": 0,
+    "ledger_mapped_read": 0,
+    "numpy": true,
+    "scratch": {
+     "op": "element-wise arithmetic",
+     "claimed": 268435456,
+     "peak": 268435456,
+     "over": 0,
+     "unplanned": 0
+    },
+    "device_read": 70035222528,
+    "wset_before": 21131202560,
+    "private_before": 9125806080,
+    "account": {
+     "op": "element-wise arithmetic",
+     "claimed": 268435456,
+     "grown": 269234176,
+     "unaccounted": 798720,
+     "unaccounted_resident": 155648,
+     "tolerance": 67108864,
+     "samples": 3427,
+     "within": true,
+     "within_resident": true
+    },
+    "ledger_mapped_written": 23328000000,
+    "pagefile_used_after": 1072807936,
+    "peak_wset_before": 21475135488,
+    "peak_wset": 21673316352,
+    "mapped_written": 282714112,
+    "available_before": 6086205440,
+    "fault_read": 23379017728,
+    "ledger_written": 0,
+    "device_written": 23166836736,
+    "ledger_read": 46657425408,
+    "outside_peak_wset": 21673316352,
+    "outside_peak_private": 9395040256,
+    "kernel_peak_before": 9470828544,
+    "lowest_available": 5455552512,
+    "pagefile_used_before": 1073836032
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 53.57015820000015,
+    "max": 53.57015820000015,
+    "mean": 53.57015820000015,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 53.57015820000015,
+    "iqr": 0.0,
+    "q1": 53.57015820000015,
+    "q3": 53.57015820000015,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 53.57015820000015,
+    "hd15iqr": 53.57015820000015,
+    "ops": 0.018667109331030447,
+    "total": 53.57015820000015,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_memory_writes_pc",
+   "name": "rowwin@8[op=rowwin@8]",
+   "fullname": "past_memory_writes_pc::past_memory_writes_pc::rowwin@8[op=rowwin@8]",
+   "params": {
+    "op": "rowwin@8"
+   },
+   "param": "rowwin@8",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 11676356608,
+    "pagefile_written": 0,
+    "ledger_mapped_read": 0,
+    "numpy": true,
+    "scratch": {
+     "op": "the call",
+     "claimed": 0,
+     "peak": 0,
+     "over": 0,
+     "unplanned": 0
+    },
+    "device_read": 4316593664,
+    "wset_before": 14500810752,
+    "private_before": 9138798592,
+    "account": {
+     "op": "the call",
+     "claimed": 0,
+     "grown": 0,
+     "unaccounted": 0,
+     "unaccounted_resident": 0,
+     "tolerance": 67108864,
+     "samples": 154,
+     "within": true,
+     "within_resident": true
+    },
+    "ledger_mapped_written": 2160000000,
+    "pagefile_used_after": 1072676864,
+    "peak_wset_before": 23291543552,
+    "peak_wset": 23291543552,
+    "mapped_written": 9158656,
+    "available_before": 12667822080,
+    "fault_read": 4316663808,
+    "ledger_written": 0,
+    "device_written": 1803243520,
+    "ledger_read": 0,
+    "outside_peak_wset": 17252024320,
+    "outside_peak_private": 11303981056,
+    "kernel_peak_before": 11676356608,
+    "lowest_available": 9941962752,
+    "pagefile_used_before": 1072676864
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 3.2979809999997087,
+    "max": 3.2979809999997087,
+    "mean": 3.2979809999997087,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 3.2979809999997087,
+    "iqr": 0.0,
+    "q1": 3.2979809999997087,
+    "q3": 3.2979809999997087,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3.2979809999997087,
+    "hd15iqr": 3.2979809999997087,
+    "ops": 0.30321581597956093,
+    "total": 3.2979809999997087,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_memory_writes_pc",
+   "name": "colwin@8[op=colwin@8]",
+   "fullname": "past_memory_writes_pc::past_memory_writes_pc::colwin@8[op=colwin@8]",
+   "params": {
+    "op": "colwin@8"
+   },
+   "param": "colwin@8",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 9473716224,
+    "pagefile_written": 0,
+    "ledger_mapped_read": 0,
+    "numpy": true,
+    "scratch": {
+     "op": "the call",
+     "claimed": 0,
+     "peak": 0,
+     "over": 0,
+     "unplanned": 0
+    },
+    "device_read": 3539996672,
+    "wset_before": 21134749696,
+    "private_before": 9128660992,
+    "account": {
+     "op": "the call",
+     "claimed": 0,
+     "grown": 0,
+     "unaccounted": 0,
+     "unaccounted_resident": 0,
+     "tolerance": 67108864,
+     "samples": 1149,
+     "within": true,
+     "within_resident": true
+    },
+    "ledger_mapped_written": 221184000,
+    "pagefile_used_after": 1018974208,
+    "peak_wset_before": 21478445056,
+    "peak_wset": 21478445056,
+    "mapped_written": 0,
+    "available_before": 6020259840,
+    "fault_read": 3540074496,
+    "ledger_written": 0,
+    "device_written": 222507008,
+    "ledger_read": 0,
+    "outside_peak_wset": 21140226048,
+    "outside_peak_private": 9129127936,
+    "kernel_peak_before": 9473716224,
+    "lowest_available": 5946769408,
+    "pagefile_used_before": 1018974208
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 17.968534499999805,
+    "max": 17.968534499999805,
+    "mean": 17.968534499999805,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 17.968534499999805,
+    "iqr": 0.0,
+    "q1": 17.968534499999805,
+    "q3": 17.968534499999805,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 17.968534499999805,
+    "hd15iqr": 17.968534499999805,
+    "ops": 0.0556528413599902,
+    "total": 17.968534499999805,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_memory_writes_pc",
+   "name": "colswin@8[op=colswin@8]",
+   "fullname": "past_memory_writes_pc::past_memory_writes_pc::colswin@8[op=colswin@8]",
+   "params": {
+    "op": "colswin@8"
+   },
+   "param": "colswin@8",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 9471512576,
+    "pagefile_written": 0,
+    "ledger_mapped_read": 0,
+    "numpy": true,
+    "scratch": {
+     "op": "the call",
+     "claimed": 0,
+     "peak": 0,
+     "over": 0,
+     "unplanned": 0
+    },
+    "device_read": 3539337216,
+    "wset_before": 21132460032,
+    "private_before": 9127399424,
+    "account": {
+     "op": "the call",
+     "claimed": 4320000,
+     "grown": 8388608,
+     "unaccounted": 4068608,
+     "unaccounted_resident": 4068608,
+     "tolerance": 67108864,
+     "samples": 2,
+     "within": true,
+     "within_resident": true
+    },
+    "ledger_mapped_written": 225072000,
+    "pagefile_used_after": 1018974208,
+    "peak_wset_before": 21475721216,
+    "peak_wset": 21475721216,
+    "mapped_written": 0,
+    "available_before": 6006759424,
+    "fault_read": 3539337216,
+    "ledger_written": 0,
+    "device_written": 196841472,
+    "ledger_read": 0,
+    "outside_peak_wset": 21171122176,
+    "outside_peak_private": 9127399424,
+    "kernel_peak_before": 9471512576,
+    "lowest_available": 5906673664,
+    "pagefile_used_before": 1018974208
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 2.3700140999972064,
+    "max": 2.3700140999972064,
+    "mean": 2.3700140999972064,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2.3700140999972064,
+    "iqr": 0.0,
+    "q1": 2.3700140999972064,
+    "q3": 2.3700140999972064,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2.3700140999972064,
+    "hd15iqr": 2.3700140999972064,
+    "ops": 0.42193841800400206,
+    "total": 2.3700140999972064,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2027-01-01T16:30:40.483906+00:00",
+ "version": "5.1.0",
+ "suite": "past_memory_writes_pc",
+ "argv": [
+  "past_memory_files_pc",
+  "causal_sets_plan_pc",
+  "turned_add_pc",
+  "past_memory_writes_pc"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "r2-0ad6fbb7, MSVC 19.51",
+  "pycauset": "C:\\scratch\\r2_0ad6fbb7",
+  "script": "w_op.py (op@GB: that much memory held beside it)",
+  "sample": "median of one process",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.159
+}

@@ -431,6 +431,29 @@ inline void join_lane(Lane& z, const Lane& y) {
     if constexpr (requires { St::join(z, y); }) St::join(z, y);
     else z += y;
 }
+// A row's values x into the lanes z (row: its position). A function of its own: inlined into a loop over rows GCC
+// spilled a register (1.5 instructions a value), and MSVC lost the pointers' __restrict and with it the vector loop
+// of most reductions (down a 1,024 square: nanmax 2.1 times slower, nansum 1.65).
+template <typename St, typename Lane, typename C>
+PYCAUSET_NOINLINE void lane_row(Lane* __restrict z, const C* __restrict x, uint64_t len, uint64_t row) {
+    if constexpr (positions_v<St>) St::lanes(z, x, len, row);
+    else St::lanes(z, x, len);
+}
+// Rows [0, h) of x, `stride` apart, the first row `row`. A row of a few values costs less than a call: those are
+// taken in the loop here, one column by itself (without the vector loop's checks a row).
+inline constexpr uint64_t kLaneCall = 8;
+template <typename St, typename Lane, typename C>
+PYCAUSET_NOINLINE void lane_rows(Lane* __restrict z, const C* __restrict x, uint64_t stride, uint64_t h, uint64_t len, uint64_t row) {
+    if (len >= kLaneCall) {
+        for (uint64_t r = 0; r < h; ++r) lane_row<St>(z, x + r * stride, len, row + r);
+    } else if constexpr (positions_v<St>) {
+        for (uint64_t r = 0; r < h; ++r) St::lanes(z, x + r * stride, len, row + r);
+    } else if (len == 1) {
+        for (uint64_t r = 0; r < h; ++r) St::lanes(z, x + r * stride, 1);
+    } else {
+        for (uint64_t r = 0; r < h; ++r) St::lanes(z, x + r * stride, len);
+    }
+}
 // Rows a lane takes before it is absorbed (32-bit values in 64-bit lanes stay exact).
 inline constexpr uint64_t kLaneRows = uint64_t{1} << 16;
 
@@ -1554,7 +1577,7 @@ void mirrored_totals(const Step& step, const Side<C>& S, uint64_t n, Mirror m, b
             // Column c takes rows [ra, min(rb, c)).
             if constexpr (kLanes) {
                 for (uint64_t i = ra; i < rb && i + 1 < n; ++i) {
-                    St::lanes(z + i + 1, seen_as(rows.get() + (i - ra) * n + i + 1, n - i - 1, mc), n - i - 1);
+                    lane_row<St>(z + i + 1, seen_as(rows.get() + (i - ra) * n + i + 1, n - i - 1, mc), n - i - 1, i);
                     if (++held >= kLaneRows) absorb();
                 }
                 continue;
@@ -1793,10 +1816,7 @@ void column_totals(const Step& step, const MatrixBase& a, Side<C>& S, uint64_t r
                 x = buf.get();
             }
             if constexpr (kLanes) {
-                for (uint64_t r = 0; r < rb - ra; ++r) {
-                    if constexpr (kPlaced) St::lanes(z + (ca - j0), x + r * stride, cb - ca, ra + r);  // (a row's position)
-                    else St::lanes(z + (ca - j0), x + r * stride, cb - ca);
-                }
+                lane_rows<St>(z + (ca - j0), x, stride, rb - ra, cb - ca, ra);
                 held += rb - ra;
                 if (held >= kLaneRows) absorb();
             } else {
