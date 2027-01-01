@@ -398,8 +398,7 @@
  },
  "destination": {
   "src/bindings/bind_matrix.cpp | bind_matrix_classes | Destination | held: was in the text count own_destinations": 2,
-  "src/bindings/bind_matrix.cpp | export_values | Destination | ": 2,
-  "src/bindings/bind_persistence.cpp | bind_persistence | Destination | held: was in the text count own_destinations": 4,
+  "src/bindings/bind_persistence.cpp | bind_persistence | Destination | held: was in the text count own_destinations": 2,
   "src/core/MemoryMapper.cpp | MemoryMapper::realize_now | Aside | held: was in the text count own_destinations": 1,
   "src/core/MemoryMapper.cpp | MemoryMapper::realize_now | Destination | held: was in the text count own_destinations": 1,
   "src/math/BinaryFunctions.cpp | as_bits | Aside | held: was in the text count own_destinations": 1,

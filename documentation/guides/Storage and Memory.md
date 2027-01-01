@@ -155,6 +155,8 @@ array on a temporary file. To use such a matrix in NumPy, write a `.npy` file, w
 without reading it whole:
 
 ```python
+import numpy as np
+
 M = pc.matrix(np.random.default_rng(0).random((1000, 1000)))
 pc.save(M, "m.pycauset")
 pc.convert_file("m.pycauset", "m.npy")

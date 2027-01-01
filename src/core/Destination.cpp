@@ -216,6 +216,12 @@ bool take_state(PersistentObject& dest, const PersistentObject& r, bool taken) {
 }
 }  // namespace
 
+// Whether the two are whole storages of one class and dtype (a storage of one can be the other's).
+static bool same_layout(const MatrixBase& a, const MatrixBase& b) {
+    return !a.is_subview() && !b.is_subview() && !cls::bit_view(a) && !cls::bit_view(b) && a.get_structure() != Structure::BLOCK &&
+           a.get_structure() == b.get_structure() && a.get_data_type() == b.get_data_type() && cls::stored_diagonal(a) == cls::stored_diagonal(b);
+}
+
 bool assign(MatrixBase& dest, const MatrixBase& result, const std::shared_ptr<MemoryMapper>& taken) {
     if (dest.get_structure() == Structure::BLOCK && result.get_structure() == Structure::BLOCK &&
         dest.get_data_type() == result.get_data_type()) {  // a grid takes the result's grid (the class's own state)
@@ -226,19 +232,15 @@ bool assign(MatrixBase& dest, const MatrixBase& result, const std::shared_ptr<Me
     // that wrote an intermediate over the destination and may have read it after (a bug).
     if (taken && result.shared_mapper() != taken)
         throw std::logic_error("in place: a result other than the call's was written into the destination");
-    if (dest.is_subview() || result.is_subview() || cls::bit_view(dest) || cls::bit_view(result) ||
-        dest.get_structure() == Structure::BLOCK || result.get_structure() != dest.get_structure() ||
-        result.get_data_type() != dest.get_data_type() || cls::stored_diagonal(dest) != cls::stored_diagonal(result))
-        return false;
+    if (!same_layout(dest, result)) return false;
     return take_state(dest, result, taken != nullptr);
 }
 
 void hold(MatrixBase& fresh, const MatrixBase& result) {
     const auto to = fresh.shared_mapper(), from = result.shared_mapper();
     if (to == from) return;
-    if (!to || !from || result.get_structure() != fresh.get_structure() || result.get_data_type() != fresh.get_data_type() ||
-        result.rows() != fresh.rows() || result.cols() != fresh.cols() || result.is_subview() || result.is_transposed() ||
-        result.is_conjugated() || result.get_scalar() != 1.0 || cls::bit_view(result) || to->get_data_size() != from->get_data_size())
+    if (!to || !from || !same_layout(fresh, result) || result.rows() != fresh.rows() || result.cols() != fresh.cols() ||
+        result.is_transposed() || result.is_conjugated() || result.get_scalar() != 1.0 || to->get_data_size() != from->get_data_size())
         throw std::logic_error("compute_fresh: the result is not of the storage's class, or is a view");
     copy_into(*fresh.require_mapper(), *result.require_mapper());
 }

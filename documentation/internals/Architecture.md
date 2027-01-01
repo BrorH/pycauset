@@ -752,7 +752,9 @@ A product's dense kernel result is one too (its operand copies never are: `Desti
 and so is a pending result's payload section when `save` computes it into its file. That section
 (and `save_npy`'s) is a fresh destination: `PersistentObject::new_storage`, where every new
 storage is made, gives it to the first new storage of its class, dtype, shape and size made outside
-an `Aside`, so the routine does not have to ask (`dev/design/ONE_PASS.md`). A lazy result
+an `Aside`, so the routine does not have to ask (`dev/design/ONE_PASS.md`). The NumPy export (its
+storage is made in memory) and `save_npy` go through `core::compute_fresh`, which copies the values in
+once where a routine still made them somewhere else. A lazy result
 computed inside another call is never that call's, nor is an operand's preparation. A packed bool
 result is written word for word into the destination only when every operand is bits in the
 result's own layout. A pending product handed to a destination is realized when it is taken.
@@ -1368,7 +1370,7 @@ date.
 - `src/math/Values.hpp`
 - `src/order/RelationMatrix.cpp`
 
-**`write.sink`**: results written through the one sink (core/Stored, core/RangeWriter); 32 files outside its own.
+**`write.sink`**: results written through the one sink (core/Stored, core/RangeWriter); 33 files outside its own.
 
 - `include/pycauset/core/InMemory.hpp`
 - `include/pycauset/math/Load.hpp`
@@ -1385,6 +1387,7 @@ date.
 - `src/compute/cpu/CpuProductPanels.cpp`
 - `src/compute/ooc/SlabLu.cpp`
 - `src/compute/ooc/TiledGemm.hpp`
+- `src/core/Destination.cpp`
 - `src/core/PersistentObject.cpp`
 - `src/math/CausalMatrix.cpp`
 - `src/math/Conversions.cpp`
