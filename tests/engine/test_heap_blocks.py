@@ -20,9 +20,10 @@ KEPT = "the points of a set"  # (the set's own, kept after the call: the block t
 
 def _watched(part: int, log: str) -> None:
     """(The child: every PARTS-th operation, a line `label|block` each.)"""
+    import pycauset as pc
+
     import numpy as np
 
-    import pycauset as pc
     from tests.conftest import eager
     from tests.engine import test_operation_routes as table
 
@@ -60,13 +61,15 @@ def _watched(part: int, log: str) -> None:
         watch(0, log.encode())
 
 
-@pytest.mark.skipif(sys.platform != "linux" or "libasan" in os.environ.get("LD_PRELOAD", ""), reason="preloads glibc's malloc")
+@pytest.mark.skipif(sys.platform != "linux" or "libasan" in os.environ.get("LD_PRELOAD", ""),
+                    reason="preloads glibc's malloc")
 @pytest.mark.parametrize("part", range(PARTS))
 def test_no_operation_takes_a_large_block_no_plan_counted(tmp_path, part):
     cc = shutil.which("cc") or shutil.which("gcc")
     assert cc, "a C compiler, for the counter under malloc"
     shim, log = tmp_path / "heap_shim.so", tmp_path / "log"
-    subprocess.run([cc, "-shared", "-fPIC", "-O1", "-o", shim, Path(__file__).with_name("heap_shim.c"), "-ldl"], check=True)
+    source = Path(__file__).with_name("heap_shim.c")
+    subprocess.run([cc, "-shared", "-fPIC", "-O1", "-o", shim, source, "-ldl"], check=True)
     env = dict(os.environ, LD_PRELOAD=str(shim), PYTHONPATH=os.pathsep.join(p for p in sys.path if p))
     subprocess.run([sys.executable, "-W", "ignore", __file__, str(part), str(log)], check=True, env=env, timeout=600)
     found, label = {}, ""
