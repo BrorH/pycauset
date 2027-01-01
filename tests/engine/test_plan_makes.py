@@ -12,11 +12,11 @@ import re
 import warnings
 
 import pycauset as pc
+from pycauset._internal.api.inplace import into
 
 import numpy as np
 import pytest
 
-from pycauset._internal.api.inplace import into
 from tests.conftest import eager, pinned_room
 from tests.engine import test_operation_routes as routes
 
@@ -502,7 +502,8 @@ def _takes_out(label):
 class TestOperationsWithADestination:
     """Each operation of the operation table once more with a destination (what `out=` and `A += x` open): the values it
     gives without one, and its plans declare the destination's bytes less. In memory and, for the functions with an
-    `out=`, with the destination in a file: the I/O check holds what each call reads, writes and makes to its plans (tests/conftest.py)."""
+    `out=`, with the destination in a file: the I/O check holds what each call reads, writes
+    and makes to its plans (tests/conftest.py)."""
 
     N = 400  # (1.3 MB of float64: past the size under which a plan is not stated)
 
