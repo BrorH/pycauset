@@ -2109,7 +2109,8 @@ bool scatter_t(MatrixBase& a, const Targets& to, const ScatterValues& values) {
         const auto [w0, w1] = parts == 1 ? whole_line : held(begin(q0), begin(q1));
         out.wrote(sizeof(W), (l0 + lo) * width + w0, (l0 + hi) * width + w1, parts == 1 ? (q1 - q0) * na : begin(q1) - begin(q0));
     };
-    if (nl == 1 || whole || increasing(lines)) ParallelBlocks(nl * parts, parts == 1 ? na : kPiece, work);
+    const uint64_t a_part = parts == 1 ? na : kPiece;  // (a run of bits is written a word at a time)
+    if (nl == 1 || whole || increasing(lines)) ParallelBlocks(nl * parts, kBits && run && spread.place <= 1 ? words_of(a_part) : a_part, work);
     else work(0, nl * parts);
     out.finish();
     return true;
