@@ -1,5 +1,7 @@
 #pragma once
 // The kernels of the reductions along an axis (ReduceKernels.hpp), for the units that compile them.
+#include <limits>
+#include <mutex>
 #include "ReduceKernels.hpp"
 
 namespace pycauset {
@@ -134,6 +136,28 @@ std::unique_ptr<VectorBase> LineReductions<C>::norms(const MatrixBase& a, double
 template <typename C>
 double LineReductions<C>::norm(const MatrixBase& a, double p) {
     return with_norm<C>(p, [&](auto acc, auto root) -> double { return root(reduce::run<C>(a, acc)); });
+}
+
+template <typename C>
+std::pair<double, double> LineReductions<C>::norm_range(const MatrixBase& a, bool by_rows) {
+    // (Folded as the lines come, no vector of them; a nan line makes both nan, as NumPy's max / min.)
+    using Acc = AbsPower<C, 1>;
+    std::mutex m;
+    double lo = std::numeric_limits<double>::infinity(), hi = -lo;
+    bool nan = false;
+    lines_of<C, Acc>(a, by_rows, [](const Acc& x) -> double { return x.s; }, Fixed<Acc>{Acc{1.0}})(
+        [&](uint64_t q0, uint64_t q1, const auto& line) {
+            double l = std::numeric_limits<double>::infinity(), h = -l;
+            bool bad = false;
+            for (uint64_t q = q0; q < q1; ++q) {
+                const double x = line(q);
+                l = std::min(l, x), h = std::max(h, x), bad |= std::isnan(x);
+            }
+            const std::lock_guard<std::mutex> lock(m);
+            lo = std::min(lo, l), hi = std::max(hi, h), nan |= bad;
+        });
+    if (nan) lo = hi = std::numeric_limits<double>::quiet_NaN();
+    return {lo, hi};
 }
 
 }  // namespace pycauset

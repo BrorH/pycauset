@@ -139,6 +139,18 @@ std::unique_ptr<VectorBase> vector_norms(const MatrixBase& m, double p, int axis
     debug_trace::set_last(by_rows ? "reduce.norm_rows" : "reduce.norm_columns");
     return out;
 }
+std::pair<double, double> line_norm_range(const MatrixBase& m, int axis) {
+    if (view_rounds_values(m)) return line_norm_range(*write_out(m), axis);
+    std::unique_ptr<MatrixBase> keep;
+    const MatrixBase& a = as_stored(m, keep);
+    const bool by_rows = lines_are_rows(m, axis);
+    const MatrixBase* const in[] = {&a};
+    const core::Plan plan = entry_plan(EntryCost(in, stream::walk_bytes(a), Work::wanted));
+    std::pair<double, double> out;
+    with_reduce_compute(m, value_kind(m), [&](auto c) { out = LineReductions<decltype(c)>::norm_range(a, by_rows); });
+    debug_trace::set_last(by_rows ? "reduce.norm_rows" : "reduce.norm_columns");
+    return out;
+}
 double vector_norm(const MatrixBase& m, double p) {
     if (view_rounds_values(m)) return vector_norm(*write_out(m), p);
     if (const auto none = empty_norm(m.rows() * m.cols(), p)) return *none;

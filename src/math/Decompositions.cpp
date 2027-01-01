@@ -1278,9 +1278,8 @@ static double matrix_norm_compute(const MatrixBase& a, const std::string& ord) {
     }
     // The 1-norms of the columns (ord 1 / -1) or rows (inf / -inf): the reduce family's line sums
     // (a diagonal's lines its n values, a triangle's zeros counted, not read).
-    // (NumPy's max / min propagate nan, as the extremes do: the 1-norm of a matrix with a nan column was finite.)
-    const Extremes sums = extremes(*vector_norms(a, 1.0, cols ? 0 : 1));
-    return ord == "1" || ord == "inf" ? sums.hi.r : sums.lo.r;
+    const auto [least, largest] = line_norm_range(a, cols ? 0 : 1);
+    return ord == "1" || ord == "inf" ? largest : least;
 }
 
 double matrix_norm(const MatrixBase& a, const std::string& ord) {

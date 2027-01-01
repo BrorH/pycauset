@@ -1300,7 +1300,7 @@ date.
 - `src/math/ReduceFamily.hpp`
 - `src/order/StoredBits.cpp`
 
-**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 29 files outside its own.
+**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 30 files outside its own.
 
 - `include/pycauset/core/PersistentObject.hpp`
 - `include/pycauset/math/ViewRead.hpp`
@@ -1309,6 +1309,7 @@ date.
 - `src/causet/Sprinkler.cpp`
 - `src/compute/cpu/CpuIterative.cpp`
 - `src/compute/cpu/CpuMatmul.cpp`
+- `src/compute/cpu/CpuMatvecPacked.cpp`
 - `src/compute/cpu/CpuSolver.cpp`
 - `src/compute/cpu/WorkEstimate.cpp`
 - `src/core/PersistentObject.cpp`

@@ -39,6 +39,8 @@ struct LineReductions {
     // The p-norm of each line, and of every element at once.
     static std::unique_ptr<VectorBase> norms(const MatrixBase& a, double p, bool by_rows, const LinesOut& to);
     static double norm(const MatrixBase& a, double p);
+    // The least and the largest of the lines' 1-norms.
+    static std::pair<double, double> norm_range(const MatrixBase& a, bool by_rows);
 };
 
 }  // namespace pycauset
