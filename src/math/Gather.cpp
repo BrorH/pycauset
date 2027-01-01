@@ -2139,7 +2139,7 @@ bool scatter_t(MatrixBase& a, const Targets& to, const ScatterValues& values) {
             }
     };
     // (The writer's pieces: whole lines that follow one another go to it together, 256 KiB at a time. A matrix of
-    // 4,000,000 x 1 went a line at a time: 574 ms, 130 as one.)
+    // 4,000,000 x 1 went a line at a time: 727 ms, 74 as one.)
     const uint64_t together = whole ? std::max<uint64_t>((uint64_t{1} << 18) / (width * sizeof(W)), 1) : 1;
     const auto body = [&](size_t q0, size_t q1) {
         if (parts == 1 && out.direct()) return lines_at(cells.flat(l0 * width + a0, 0), q0, q1);
