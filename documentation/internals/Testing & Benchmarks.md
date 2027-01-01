@@ -48,7 +48,7 @@ a tool or a benchmark, that area's tests; plus three smoke files; an unknown pat
 engine change). **The
 batch** (r2, every 5 merged PRs, through `batch-bench.yml`) **and a PR labelled `full-ci`**:
 the whole suite on both systems with the atlas, plus the read gate, the suites with lazy results disabled, the parity report and
-the C++ unit tests on Linux and Windows (together ~70 of the ~155 runner minutes a push took, when about 20 threads
+the C++ unit tests on Linux and Windows, and a compile with Visual Studio 2022 (together ~70 of the ~155 runner minutes a push took, when about 20 threads
 pushed to 40 PRs and runs queued for an hour). Add the label when a PR that changes what those gates measure (the read path, lazy evaluation, the
 core's C++ units) is ready to merge: the full tier starts at once on the commit that is there, `tests` waits for
 it, and every later push runs it again until the PR merges or the label is taken off. So a green on a

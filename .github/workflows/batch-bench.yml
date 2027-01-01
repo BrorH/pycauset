@@ -2,15 +2,14 @@ name: Batch benchmark
 
 # Every 5 PRs merged into r2 (counted as commits since the last benchmarked one: PRs are squash
 # merged; the database's own commits and the catalog page's rebuilds do not count), run the whole of CI (ci.yml), the sanitizers
-# (asan.yml: pull requests do not run them), a compile with Visual Studio 2022 (ci.yml's Windows
-# runners have a newer one; both are supported) and the
+# (asan.yml: pull requests do not run them) and the
 # benchmark: tools/speed_gate.py's instruction counts (every dtype, bit-packed causal matrices,
 # diagonal, symmetric, BLAS / LAPACK), compared with the last batch's counts in the benchmark
 # database (benchmarks/db, profile `ci-batch`), then the wall-clock suites (parity, the causal-set
 # workloads, the bit products). Every run is committed to the database on r2 (`[skip ci]`), through a
 # pull request that passes r2's required checks (tools/bot_pr.sh: r2 takes no direct push). It
 # diagnoses and alerts, never fixes: a case more than 10% slower opens an issue labelled
-# `benchmark-regression`, a CI, sanitizer or VS 2022 failure one labelled `batch-ci-failure`, each listing the PRs
+# `benchmark-regression`, a CI or sanitizer failure one labelled `batch-ci-failure`, each listing the PRs
 # merged since the last batch.
 # Run it now: Actions > Batch benchmark > Run workflow (on r2).
 
@@ -71,40 +70,6 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true' && github.event_name != 'pull_request'
     uses: ./.github/workflows/asan.yml
-
-  vs2022:
-    # The engine compiles with Visual Studio 2022, the compiler CLAUDE.md names for Windows. The tests run on
-    # ci.yml's VS 18 build. On 30 December 2026 r2 stopped compiling here while every check was green.
-    name: Compile with Visual Studio 2022
-    needs: gate
-    if: needs.gate.outputs.run == 'true'
-    runs-on: windows-2022
-    timeout-minutes: 90
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - uses: ilammy/msvc-dev-cmd@v1
-      - uses: hendrikmuhs/ccache-action@v1.2
-        with:
-          key: vs2022
-          max-size: 1G
-          variant: sccache
-      - run: python -m pip install "pybind11==2.12.0" "scipy-openblas64==0.3.34.481.3" ninja numpy
-      - name: Configure (the planted bypasses too)
-        run: |
-          cmake -S . -B build/vs2022 -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_C_COMPILER_LAUNCHER=sccache \
-            -Dpybind11_DIR="$(python -c 'import pybind11; print(pybind11.get_cmake_dir())')" | tee configure.log
-          grep -q "compiler identification is MSVC 19\.4" configure.log || { echo "::error::not Visual Studio 2022's compiler"; exit 1; }
-      - name: Build (every file, past the first failure)
-        run: cmake --build build/vs2022 --target _pycauset -j 4 -- -k 0
-      - name: Import
-        run: cmake --install build/vs2022 --prefix python > /dev/null && PYTHONPATH=python python -c "import pycauset"
 
   bench:
     needs: gate
@@ -200,8 +165,8 @@ jobs:
             narrow_now.json
 
   alert:
-    needs: [gate, ci, asan, vs2022, bench]
-    if: always() && needs.gate.outputs.run == 'true' && github.event_name != 'pull_request' && (needs.ci.result == 'failure' || needs.asan.result == 'failure' || needs.vs2022.result == 'failure' || needs.bench.outputs.status != 'ok' || needs.bench.outputs.narrow != 'ok')
+    needs: [gate, ci, asan, bench]
+    if: always() && needs.gate.outputs.run == 'true' && github.event_name != 'pull_request' && (needs.ci.result == 'failure' || needs.asan.result == 'failure' || needs.bench.outputs.status != 'ok' || needs.bench.outputs.narrow != 'ok')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -214,7 +179,6 @@ jobs:
           PREV: ${{ needs.gate.outputs.prev }}
           CI: ${{ needs.ci.result }}
           ASAN: ${{ needs.asan.result }}
-          VS2022: ${{ needs.vs2022.result }}
           STATUS: ${{ needs.bench.outputs.status }}
           NARROW: ${{ needs.bench.outputs.narrow }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -228,10 +192,9 @@ jobs:
           fi
           prs=$(for s in $shas; do gh api "repos/$R/commits/$s/pulls" --jq '.[] | "- #\(.number) \(.title)"'; done | sort -u)
           head="r2 at ${SHA:0:8} (since ${PREV:0:8}). Run: $RUN"$'\n\n'"PRs merged since the last batch:"$'\n'"$prs"$'\n'
-          if [ "$CI" = failure ] || [ "$ASAN" = failure ] || [ "$VS2022" = failure ]; then
+          if [ "$CI" = failure ] || [ "$ASAN" = failure ]; then
             what=$( [ "$CI" = failure ] && echo CI ); [ "$ASAN" = failure ] && what="${what:+$what and }the sanitizers (ASan + UBSan)"
-            [ "$VS2022" = failure ] && what="${what:+$what and }the compile with Visual Studio 2022"
-            gh label create batch-ci-failure --color B60205 --description "CI, the sanitizers or the VS 2022 compile failed on r2 in a batch run" 2>/dev/null || true
+            gh label create batch-ci-failure --color B60205 --description "CI or the sanitizers failed on r2 in a batch run" 2>/dev/null || true
             gh issue create --label batch-ci-failure --title "Batch CI failure on r2 at ${SHA:0:8}" --body "$what failed on $head"
           fi
           if [ "$STATUS" != ok ]; then
