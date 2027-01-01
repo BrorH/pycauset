@@ -1328,7 +1328,9 @@ std::unique_ptr<VectorBase> points_pieces(const MatrixBase& a, Positions rows, P
         auto out = std::make_unique<DenseVector<bool>>(count, std::string());  // zeroed
         const BitSink sink{out->data(PYCAUSET_RAW), 0, count};
         access::Bands band{};
-        row_bands(count, [&](uint64_t q) { return row(pt(q)); }, bit_band_rows(a, band), ~uint64_t{0}, [&](uint64_t i0, uint64_t i1, const std::vector<uint64_t>& at) {
+        const uint64_t h = bit_band_rows(a, band);
+        const core::Plan held = past_work(std::min(h, a.rows()) * words_of(a.cols()) * sizeof(uint64_t), band.claim.claimed());
+        row_bands(count, [&](uint64_t q) { return row(pt(q)); }, h, ~uint64_t{0}, [&](uint64_t i0, uint64_t i1, const std::vector<uint64_t>& at) {
             uint64_t j0 = ~uint64_t{0}, j1 = 0;  // (a row's points by column: its first and last)
             for (uint64_t r = 0; r < i1 - i0; ++r)
                 if (at[r] < at[r + 1]) j0 = std::min(j0, col(pt(at[r]))), j1 = std::max(j1, col(pt(at[r + 1] - 1)) + 1);

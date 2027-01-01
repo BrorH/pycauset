@@ -136,9 +136,11 @@ bool mirrored_pair(const MatrixBase& x, const MatrixBase& y, Structure s, const 
     const core::Plan held = core::Plan::step("structure check: blocks", by_tiles ? in_tiles : per_row, kSmall,
                                              by_tiles ? in_tiles : kRows * per_row);
     const uint64_t br = kRows * per_row <= kSmall ? kRows : std::clamp<uint64_t>(held.claimed() / per_row, 1, kRows);
-    // (What reading two of them takes, on every worker.)
+    // (What reading two of them takes, on every worker, and of the blocks what that claim does not hold: the least are
+    // held whatever the room.)
     const uint64_t h = std::min(rows, by_tiles ? b : br), w = by_tiles ? std::min(cols, bw) : cols;
-    const core::Plan reading = scratch_plan<char>(rx.scratch_bytes(h, w) + rt.scratch_bytes(h, w), core::Per::Thread);
+    const core::Plan reading = past_work((by_tiles ? in_tiles : br * per_row) + threads * (rx.scratch_bytes(h, w) + rt.scratch_bytes(h, w)),
+                                         held.claimed());
     if (by_tiles) {
         // Dense values: tiles of x and y^T side by side (access::kTile rows, 256 columns: a mirror
         // tile's runs are its rows, so a narrower one reads the same pages and holds 1 MB), the
