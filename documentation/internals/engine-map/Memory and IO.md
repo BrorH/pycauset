@@ -398,8 +398,8 @@ sequenceDiagram
     (`attempt_direct_path`, `CpuMatmul.cpp:288-290`, `:330-332`); `capped_product` raw words
     (`LinearAlgebra.cpp:278-281`); `int_matmul_exact` reads b whole into a `std::vector`
     (`LinearAlgebra.cpp:143-144`, through `read_rows`: a value-reader call, but unplanned).
-  - Solvers: `compute_k` (`CpuSolver.cpp:98`, in order; `:119`, column order); LAPACK in place on a
-    plain dense operand (`cpu::lapack_reads_in_place`, `CpuLinalg.cpp:144-146`); the slab
+  - Solvers: `compute_k` (`CpuSolver.cpp:98`, in order; `:119`, column order); LAPACK on its own copy of
+    an operand (`load_copy`, `math/Load.hpp`); the slab
     `Loader` (`SlabLu.cpp`, ratcheted).
   - Matvec and closures: `bool_symmetric_counts` (`MatVec.cpp:32-33,59`),
     `CpuMatvecPacked.cpp:474,530,859` (packed rows by pointer, inside a `walk_of`),
@@ -442,9 +442,8 @@ sequenceDiagram
   11. `compute_k`: the fallback, column by column (`CpuSolver.cpp`).
   12. `complex_as_real`'s real parts (`Decompositions.cpp`: zeros skipped, their pages left untouched).
   13. `pinv`'s factors: `Decompositions.cpp:1483-1488` (`vs`, `uh`, written column-strided).
-  14. LAPACK in place on its results: `lu_factor_t` (`CpuLinalg.cpp:423`), `lu_solve_t` (`:602`),
-      `cho_solve_t` (`:641`), `solve_triangular_dense` (`:713-714`), `triangular_inverse` (`:795`),
-      `symmetric_inverse` (`:818`).
+  14. LAPACK in place on its results: its dense triangle and solution:
+      `solve_triangular_dense` (`CpuLinalg.cpp`; `core::Lies::TriangularSolve`).
   15. `expm`'s U, V, X (`CpuMatrixFunctions.cpp:301-302, 397`, placed
       storage used as scratch); `sqrtm` / `logm`: `:799, 822, 831`.
   16. the Krylov basis

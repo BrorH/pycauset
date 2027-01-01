@@ -297,6 +297,7 @@ set(PYCAUSET_SOURCES
     src/math/ElementwiseParams.cpp
     src/math/Select.cpp
     src/math/Conversions.cpp
+    src/math/Load.cpp
     src/math/StructureChecks.cpp
     src/math/Gather.cpp
     src/math/Bitwise.cpp
@@ -488,6 +489,11 @@ if(BUILD_TESTS)
     target_include_directories(test_stored PRIVATE include)
     target_link_libraries(test_stored PRIVATE GTest::gtest_main pycauset_core_tests)
     add_test(NAME StoredTests COMMAND test_stored)
+    # A matrix or a line held in memory for a routine, and what a BLAS routine may be handed
+    add_executable(test_in_memory tests/test_in_memory.cpp)
+    target_include_directories(test_in_memory PRIVATE include)
+    target_link_libraries(test_in_memory PRIVATE GTest::gtest_main pycauset_core_tests)
+    add_test(NAME InMemoryTests COMMAND test_in_memory)
     # The write sink's bound (any piece order within it)
     add_executable(test_range_writer tests/test_range_writer.cpp)
     target_include_directories(test_range_writer PRIVATE include)

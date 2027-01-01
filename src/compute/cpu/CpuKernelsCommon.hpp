@@ -4,6 +4,7 @@
 
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
+#include "pycauset/core/Ram.hpp"
 #include <algorithm>
 #include <array>
 #include "pycauset/math/DtypeRules.hpp"
@@ -82,8 +83,13 @@ namespace pycauset::cpu_detail {
     // double, std::complex<float> or std::complex<double>; `ta` / `tb` are CBLAS_TRANSPOSE values
     // (CblasConjNoTrans too).
     template <typename T>
-    void gemm_panels(int ta, int tb, int64_t M, int64_t N, int64_t K, const T* a, int64_t lda, const T* b, int64_t ldb,
-                     T* c, int64_t ldc);
+    void gemm_panels(int ta, int tb, int64_t M, int64_t N, int64_t K, core::Ram<const T> a, int64_t lda, core::Ram<const T> b,
+                     int64_t ldb, core::Ram<T> c, int64_t ldc);
+
+    // x = a^-1 b, n x n and row-major, for a kernel's own matrices (expm): by an LU with partial pivoting whose factor
+    // goes into f, or for an upper triangular a (`upper`; no f) one ?trsm. A zero pivot raises (CpuLinalg.cpp).
+    template <typename T>
+    void solve(uint64_t n, core::Ram<const T> a, core::Ram<const T> b, core::Ram<T> x, core::Ram<T> f, bool upper);
 
     // cpu::matrix_vector_multiply's kernels in units of their own, each false where its
     // contract does not hold (the caller goes on to the next route): a square triangular,

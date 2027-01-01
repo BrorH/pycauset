@@ -114,8 +114,8 @@ void panels(const MatrixBase& a, const MatrixBase& b, io::Stored& res, uint64_t 
                 const uint64_t i1 = std::min(b1, i0 + mh), ih = i1 - i0;
                 ooc::read_block(a, i0, i1, k0, k1, ap.get());
                 blas::gemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, static_cast<blas_int>(ih), static_cast<blas_int>(n),
-                           static_cast<blas_int>(kw), F(1), ap.get(), static_cast<blas_int>(kw), bp.get(),
-                           static_cast<blas_int>(n), F(0), cp.get(), static_cast<blas_int>(n));
+                           static_cast<blas_int>(kw), F(1), ap, static_cast<blas_int>(kw), bp,
+                           static_cast<blas_int>(n), F(0), cp, static_cast<blas_int>(n));
                 const F* c = cp.get();
                 R* const* o = held.data() + (i0 - b0);
                 ParallelFor(0, ih, [&](size_t i) {

@@ -53,14 +53,14 @@ inline blas_int column_panel(blas_int m, blas_int n, blas_int k) {
 
 // B := inv(L) B for the unit lower triangle of the n1 x n1 block at `a` (column-major).
 template <typename T>
-static void solve_unit_lower(blas_int n1, blas_int n2, const T* a, blas_int lda, T* b) {
+static void solve_unit_lower(blas_int n1, blas_int n2, core::Ram<const T> a, blas_int lda, core::Ram<T> b) {
     if (n1 <= kSmallTriangle<T>) {
         for (int64_t c = 0; c < n2; ++c) {  // forward substitution, a column of B at a time
-            T* __restrict x = b + c * lda;
+            T* __restrict x = (b + c * lda).get();
             for (int64_t j = 0; j + 1 < n1; ++j) {
                 const T f = x[j];
                 if (f == T(0)) continue;
-                const T* __restrict l = a + j * lda;
+                const T* __restrict l = (a + j * lda).get();
                 for (int64_t i = j + 1; i < n1; ++i) x[i] -= times(l[i], f);
             }
         }
@@ -71,22 +71,22 @@ static void solve_unit_lower(blas_int n1, blas_int n2, const T* a, blas_int lda,
     for (blas_int c0 = 0; c0 < n2; c0 += step) {
         if (c0) core::check_interrupt();
         const blas_int w = std::min(step, n2 - c0);
-        T* bp = b + static_cast<size_t>(c0) * lda;
+        const core::Ram<T> bp = b + static_cast<size_t>(c0) * lda;
         blas::trsm(CblasColMajor, CblasLeft, CblasLower, CblasNoTrans, CblasUnit, n1, w, T(1), a, lda, bp, lda);
     }
 }
 
 // C := C - A B (A m x k, B k x n, C m x n; column-major, one leading dimension).
 template <typename T>
-static void subtract_product(blas_int m, blas_int n, blas_int k, const T* a, const T* b, T* c, blas_int ld) {
+static void subtract_product(blas_int m, blas_int n, blas_int k, core::Ram<const T> a, core::Ram<const T> b, core::Ram<T> c, blas_int ld) {
     // C's columns are independent: large products in column panels, Ctrl-C between them (the top
     // level's product is about an eighth of the factorization: seconds at n = 16,000).
     const blas_int step = column_panel(m, n, k);
     for (blas_int c0 = 0; c0 < n; c0 += step) {
         if (c0) core::check_interrupt();
         const blas_int w = std::min(step, n - c0);
-        const T* bp = b + static_cast<size_t>(c0) * ld;
-        T* cp = c + static_cast<size_t>(c0) * ld;
+        const core::Ram<const T> bp = b + static_cast<size_t>(c0) * ld;
+        const core::Ram<T> cp = c + static_cast<size_t>(c0) * ld;
         blas::gemm(CblasColMajor, CblasNoTrans, CblasNoTrans, m, w, k, T(-1), a, ld, bp, ld, T(1), cp, ld);
     }
 }
@@ -102,7 +102,7 @@ constexpr int64_t kSmallSwap = 4096;
 // n = 384 on 4 threads: 1.5 of its 3.5 ms; the same loop took a quarter of that with OpenBLAS
 // on one thread). Small ones are exchanged here, a column at a time.
 template <typename T>
-static void swap_rows(T* a, int64_t lda, int64_t cols, const lapack_int* ipiv, int64_t k0, int64_t k1, bool reverse = false) {
+static void swap_rows(core::Ram<T> a, int64_t lda, int64_t cols, core::Ram<const lapack_int> ipiv, int64_t k0, int64_t k1, bool reverse = false) {
     if (k1 <= k0) return;
     if (cols * (k1 - k0) >= kSmallSwap) {
         const lapack_int n = static_cast<lapack_int>(cols), ld = static_cast<lapack_int>(lda);
@@ -111,7 +111,7 @@ static void swap_rows(T* a, int64_t lda, int64_t cols, const lapack_int* ipiv, i
         return;
     }
     for (int64_t c = 0; c < cols; ++c) {
-        T* col = a + c * lda;
+        T* col = (a + c * lda).get();
         for (int64_t q = k0; q < k1; ++q) {
             const int64_t i = reverse ? k0 + k1 - 1 - q : q, p = static_cast<int64_t>(ipiv[i]) - 1;
             if (p != i) std::swap(col[i], col[p]);
@@ -123,21 +123,21 @@ static void swap_rows(T* a, int64_t lda, int64_t cols, const lapack_int* ipiv, i
 constexpr double kLeafWork = 2e9;
 
 template <typename T>
-static lapack_int factor(int64_t m, int64_t n, T* a, int64_t lda, lapack_int* ipiv) {
+static lapack_int factor(int64_t m, int64_t n, core::Ram<T> a, int64_t lda, core::Ram<lapack_int> ipiv) {
     if (double(m) * double(n) * double(std::min(m, n)) <= kLeafWork)
         return blas::getrf(LAPACK_COL_MAJOR, static_cast<lapack_int>(m), static_cast<lapack_int>(n), a, static_cast<lapack_int>(lda), ipiv);
     core::check_interrupt();  // Ctrl-C between the recursion's BLAS calls
     const int64_t k = std::min(m, n), n1 = k / 2, n2 = n - n1;
     lapack_int info = factor(m, n1, a, lda, ipiv);  // the left n1 columns
-    T* right = a + n1 * lda;
-    swap_rows(right, lda, n2, ipiv, 0, n1);
+    const core::Ram<T> right = a + n1 * lda;
+    swap_rows<T>(right, lda, n2, ipiv, 0, n1);
     solve_unit_lower<T>(static_cast<blas_int>(n1), static_cast<blas_int>(n2), a, static_cast<blas_int>(lda), right);
     subtract_product<T>(static_cast<blas_int>(m - n1), static_cast<blas_int>(n2), static_cast<blas_int>(n1), a + n1, right,
                         right + n1, static_cast<blas_int>(lda));
     const lapack_int below = factor(m - n1, n2, right + n1, lda, ipiv + n1);
     if (info == 0 && below != 0) info = below + static_cast<lapack_int>(n1);
     for (int64_t i = n1; i < k; ++i) ipiv[i] += static_cast<lapack_int>(n1);
-    swap_rows(a, lda, n1, ipiv, n1, k);
+    swap_rows<T>(a, lda, n1, ipiv, n1, k);
     return info;
 }
 
@@ -149,7 +149,7 @@ namespace pycauset {
 // place; ipiv holds min(m, n) 1-based row interchanges. Returns 0, or the 1-based index of the
 // first exactly zero pivot (the factorization is complete either way).
 template <typename T>
-static lapack_int lu_factor(int64_t m, int64_t n, T* a, int64_t lda, lapack_int* ipiv) {
+static lapack_int lu_factor(int64_t m, int64_t n, core::Ram<T> a, int64_t lda, core::Ram<lapack_int> ipiv) {
     if (m <= 0 || n <= 0) return 0;
     // The whole factorization as one step of the operation's progress line (its BLAS calls
     // check for Ctrl-C between them).

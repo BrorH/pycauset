@@ -395,6 +395,16 @@ public:
     // region it planned, f(i, j0, j1, x) for each logical row of it (x[j - j0] is (i, j)). Pieces
     // of one region may be read in parallel.
     const access::Layout& layout() const { return layout_; }
+    // Row i, held as a stored row from `least` on: the column, `least` or after, where the page that holds column j begins.
+    uint64_t page_start(uint64_t i, uint64_t least, uint64_t j) const {
+        const uint64_t into = reinterpret_cast<uintptr_t>(layout_.at(i, j)) % 4096 / std::max<uint64_t>(1, layout_.elem);
+        return std::max(least, j - std::min(j, into));
+    }
+    // Whether the storage is in memory for the plan (none, as a closure's, is).
+    bool in_memory() const {
+        const auto stored = a_.shared_mapper();
+        return !stored || core::Plan::of(*stored) == core::Residency::Resident;
+    }
     // Whether the stored values it reads lie in a file (by their layout, so nothing is asked of the storage).
     bool in_file() const { return layout_.file || bit_rows_.file; }
     // The value a folded layout's (j, i) holds where (i, j) holds v (the class's mirror rule,

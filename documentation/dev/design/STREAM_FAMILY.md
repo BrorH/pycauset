@@ -99,9 +99,9 @@ A path depends on the storage and the direction alone.
   23-43 in tiles of a cache's size: the read gate on one thread). A walk that keeps only running values (`row_totals`)
   reads whole rows in tiles of a cache's size in RAM: nothing it writes hides the read, and a band made int8 max along
   the rows of a 4,000 square 9.0 ms, not 0.6, on Windows. It visits each page more often; the read gate holds a budget
-  for it. To take back at step 3, once a walk can be told its operand is guaranteed in memory (F5; owner: the Part B
-  lead): cache-sized tiles for the first kind too, where they were faster (Windows, cumsum along the rows of a mirrored
-  float64 matrix: 82 ms, not 116, at 8,000 and 189, not 294, at 12,000; int32 was slower with them).
+  for it. The first kind, with its result in memory, reads its band 128 columns at a time and keeps each row's
+  running value from one to the next: the page visits of a band, and a buffer that stays in a cache (a band's whole rows
+  are 32 MB at 8,000 float64). The columns right of the band, which the storage holds along the rows, are read where they lie.
 - **Operands stored as the result is, all in memory,** go over the storage in one flat span (`map::flat_walk`); one read
   from a file sets up the stored-rows walk. To take back at step 3 (F7, the path table): asking each operand's read route
   and the loop's setup cost `&` of 32 x 32 bits about 200 instructions a call more than before the loop (dense) or 450

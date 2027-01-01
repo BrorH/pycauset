@@ -11,6 +11,7 @@
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
+#include "pycauset/math/Load.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/math/ViewValue.hpp"
@@ -53,7 +54,7 @@ static LuPivots pivots_of(const MatrixBase& a) {
     }
     const auto [f, piv] = lu_factor_u(a);  // (planned there, before anything is written; U alone is read)
     out.pivots = diagonal_values<std::complex<double>>(*f);
-    const int32_t* ip = cls::expect<DenseVector<int32_t>>(*piv).data(PYCAUSET_READ);
+    const auto ip = load_line<int32_t>(*piv);
     for (uint64_t i = 0; i < n; ++i)
         if (ip[i] != static_cast<int32_t>(i)) out.odd_permutation = !out.odd_permutation;
     return out;

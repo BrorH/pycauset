@@ -125,7 +125,6 @@ public:
         Store kind;
         How how;
         bool into, into_ram;  // the result goes into the open destination's storage (no new bytes), in RAM already
-        bool in_ram;          // temp_in_ram's
         bool made;
         int8_t kept;       // the plan's decision: in RAM, or a file (-1: none, the trivial plan's or a part's)
     };
@@ -147,9 +146,8 @@ public:
     void over(uint64_t bytes, bool in_ram);
     // A temporary the call makes, writes and reads.
     StoreId temp(const char* name, const Shape& shape, How how);
-    // A temporary the call works on in memory (a kernel's square buffers): kept there by the plan, or the call refused
-    // (but for a thread that asked for files).
-    StoreId temp_in_ram(const char* name, const Shape& shape, How how);
+    // (A matrix a kernel works on in memory is none of these: a PoolScratch of its route's `work`, or an operand or a result
+    // held there: core/InMemory.hpp.)
     // A temporary of rows x cols words of a type no matrix holds (int128 sums): Plan::make_block.
     template <typename T>
     StoreId block(const char* name, uint64_t rows, uint64_t cols, How how) {
@@ -169,12 +167,6 @@ public:
         for (int i = 0; i < n_; ++i)
             if (at_[i].kind == Store::Result) return i;
         return -1;
-    }
-    // The bytes of its temporaries that must be in memory.
-    uint64_t in_ram_bytes() const {
-        uint64_t b = 0;
-        for (int i = 0; i < n_; ++i) b += at_[i].in_ram ? at_[i].bytes : 0;
-        return b;
     }
     // The largest storage the call writes, new or not.
     uint64_t largest() const {

@@ -114,7 +114,7 @@ uint64_t solve_group(uint64_t n, uint64_t nrhs, uint64_t elem, uint64_t work);
 // are not applied: no pass over L to read and write them back); U, the diagonal and `piv` as
 // always (what solve's backward pass, det and slogdet read).
 template <typename T>
-void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, const MatrixBase& fs, uint64_t m, uint64_t n, int32_t* piv, uint64_t work,
+void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, MatrixBase& fs, uint64_t m, uint64_t n, int32_t* piv, uint64_t work,
                     const MatrixBase* rhs = nullptr, bool want_l = true);
 
 // X = A^-1 B (trans 0), A^T (1) or A^H (2) X = B from slab_lu_factor's square n x n factor:
@@ -155,7 +155,7 @@ struct UnpackStores {
 using UnpackCost = core::CostOf<UnpackStores>;
 UnpackCost slab_unpack_cost(uint64_t m, uint64_t n, DataType dt);
 template <typename T>
-void slab_lu_unpack(const T* f, bool f_file, const MatrixBase& fs, uint64_t m, uint64_t n, const int32_t* piv, int64_t* p, MatrixBase& l,
+void slab_lu_unpack(const T* f, bool f_file, const MatrixBase& fs, uint64_t m, uint64_t n, const int32_t* piv, VectorBase& p, MatrixBase& l,
                     MatrixBase& u);
 
 // Cholesky A = L L^H (A's lower triangle read: NumPy's UPLO = 'L') of a slabbed n x n matrix

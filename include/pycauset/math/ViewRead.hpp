@@ -85,14 +85,19 @@ PYCAUSET_DOOR(reader) void read_diagonal(const MatrixBase& a, int64_t offset, C*
 // The main diagonal, min(rows, cols) entries.
 template <typename C>
 PYCAUSET_DOOR(reader) void read_diagonal(const MatrixBase& a, C* out) { read_diagonal(a, 0, out); }
-// The whole main diagonal, or a whole vector, in a buffer of its own.
+// The whole main diagonal, in a buffer of its own.
 template <typename C>
 std::vector<C> diagonal_values(const MatrixBase& a) {
     std::vector<C> d(diagonal_length(a.rows(), a.cols(), 0));
     if (!d.empty()) read_diagonal(a, d.data());
     return d;
 }
-// (A long vector's is as large as the vector: a buffer the call's plan counts, granted whatever the room.)
+// All of v's values into out.
+template <typename C>
+void read_vector(const VectorBase& v, C* out) {
+    if (v.size()) read_rows(*as_row_matrix(v), 0, 1, out);
+}
+// A vector's values in a buffer of their own, as large as the vector: the call's plan counts it, granted whatever the room.
 template <typename C>
 class VectorValues {
 public:
@@ -111,13 +116,23 @@ private:
 template <typename C>
 VectorValues<C> vector_values(const VectorBase& v) {
     VectorValues<C> x(v.size());
-    if (!x.empty()) read_rows(*as_row_matrix(v), 0, 1, x.data());
+    read_vector(v, x.data());
     return x;
 }
+
+// Whether a's rows as C are its stored bytes as they lie (dense, of C, no view).
+template <typename C>
+bool reads_stored(const MatrixBase& a);
+
+// Rows [r0, r1) of a's columns [j0, j1) into s, column-major (leading dimension r1 - r0), for a BLAS routine (float,
+// double, complex64, complex128). Storage read by its rows goes through a buffer of at most `band` bytes.
+template <typename C>
+void read_columns(const MatrixBase& a, uint64_t r0, uint64_t r1, uint64_t j0, uint64_t j1, C* s, uint64_t band);
 
 #define PYCAUSET_VIEW_READ(C, EXTERN)                                                     \
     EXTERN template void read_rows<C>(const MatrixBase&, uint64_t, uint64_t, uint64_t, uint64_t, C*); \
     EXTERN template bool reads_by_tiles<C>(const MatrixBase&); \
+    EXTERN template bool reads_stored<C>(const MatrixBase&); \
     EXTERN template void read_pieces<C>(const MatrixBase&, uint64_t, uint64_t, uint64_t, uint64_t, PieceRows<C>); \
     EXTERN template uint64_t piece_band_rows<C>(const MatrixBase&, uint64_t, access::Bands&); \
     EXTERN template core::Plan reading_plan<C>(const MatrixBase&, uint64_t, uint64_t, uint64_t); \
