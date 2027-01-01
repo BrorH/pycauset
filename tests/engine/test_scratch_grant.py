@@ -73,6 +73,42 @@ def test_no_operation_takes_a_buffer_its_plan_did_not_grant(table_operands, tmp_
     assert not late
 
 
+LONG = 3_000_000
+LONG_ROWS = {
+    "flatten": lambda v, m: (2.5 * v).flatten(),
+    "reshape": lambda v, m: (2.5 * v).reshape(1000, -1),
+    "flatten of one row": lambda v, m: (2.5 * m).flatten(),
+    "flatten, complex": lambda v, m: (2.5j * v).flatten(),
+    "flatten of a column": lambda v, m: (2.5 * m).T.flatten(),
+    "reversed": lambda v, m: (2.5 * v)[::-1],
+    "picked columns": lambda v, m: (2.5 * m)[:, ::3],
+    "nonzero": lambda v, m: pc.nonzero(2.5 * v),
+    "cumsum": lambda v, m: pc.cumsum(2.5 * v),
+    "sum": lambda v, m: pc.sum(2.5 * m, axis=0),
+    "add": lambda v, m: 2.5 * v + 1.0,
+    "astype": lambda v, m: (2.5 * v).astype("float32"),
+}
+
+
+@pytest.fixture(scope="module")
+def long_rows():
+    x = np.arange(float(LONG))
+    return pc.vector(x), pc.matrix(x[None])
+
+
+@pytest.mark.parametrize("threads", [12, 20])
+@pytest.mark.parametrize("call", LONG_ROWS)
+def test_a_long_pending_row_takes_what_its_plan_granted(long_rows, call, threads):
+    """A scaled row of 3M values, few enough to a thread that each took its whole part at once: a buffer of 300 to 500
+    KB a thread where the plan counted parts of 4096 values (the PC found it on 12 to 20 threads, 1 January 2027)."""
+    with _threads(threads), eager():
+        nat._plan_scratch(True)
+        LONG_ROWS[call](*long_rows)
+        r = nat._plan_scratch(False)
+    nat._io_ledger_breaches()  # (the same ones, by name: reported here)
+    assert r["over"] == 0, r
+
+
 def test_a_buffer_no_plan_was_asked_for_is_a_breach():
     """(The check itself, on a planted buffer of 4 MB.)"""
     nat._io_ledger_breaches()
