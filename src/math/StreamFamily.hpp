@@ -431,6 +431,21 @@ inline void join_lane(Lane& z, const Lane& y) {
     if constexpr (requires { St::join(z, y); }) St::join(z, y);
     else z += y;
 }
+// Rows [0, h) of x (len values each, `stride` apart; the first is row `row`) into the lanes z. The loop over the rows
+// is in here, so a tile costs one call however narrow its rows, and out of the walk, where GCC spilled a register
+// (1.5 instructions a value): St::lanes is forced inline into it. One column has a loop of its own, without the
+// vector loop's checks a row (a sum down it 4 times faster).
+template <typename St, typename Lane, typename C>
+PYCAUSET_NOINLINE void lane_rows(Lane* __restrict z, const C* __restrict x, uint64_t stride, uint64_t h, uint64_t len, uint64_t row) {
+    const auto take = [&](uint64_t r, uint64_t count) {
+        if constexpr (positions_v<St>) St::lanes(z, x + r * stride, count, row + r);  // (a row's position)
+        else St::lanes(z, x + r * stride, count);
+    };
+    if (len == 1)
+        for (uint64_t r = 0; r < h; ++r) take(r, 1);
+    else
+        for (uint64_t r = 0; r < h; ++r) take(r, len);
+}
 // Rows a lane takes before it is absorbed (32-bit values in 64-bit lanes stay exact).
 inline constexpr uint64_t kLaneRows = uint64_t{1} << 16;
 
@@ -1554,7 +1569,7 @@ void mirrored_totals(const Step& step, const Side<C>& S, uint64_t n, Mirror m, b
             // Column c takes rows [ra, min(rb, c)).
             if constexpr (kLanes) {
                 for (uint64_t i = ra; i < rb && i + 1 < n; ++i) {
-                    St::lanes(z + i + 1, seen_as(rows.get() + (i - ra) * n + i + 1, n - i - 1, mc), n - i - 1);
+                    lane_rows<St>(z + i + 1, seen_as(rows.get() + (i - ra) * n + i + 1, n - i - 1, mc), 0, 1, n - i - 1, i);
                     if (++held >= kLaneRows) absorb();
                 }
                 continue;
@@ -1793,10 +1808,7 @@ void column_totals(const Step& step, const MatrixBase& a, Side<C>& S, uint64_t r
                 x = buf.get();
             }
             if constexpr (kLanes) {
-                for (uint64_t r = 0; r < rb - ra; ++r) {
-                    if constexpr (kPlaced) St::lanes(z + (ca - j0), x + r * stride, cb - ca, ra + r);  // (a row's position)
-                    else St::lanes(z + (ca - j0), x + r * stride, cb - ca);
-                }
+                lane_rows<St>(z + (ca - j0), x, stride, rb - ra, cb - ca, ra);
                 held += rb - ra;
                 if (held >= kLaneRows) absorb();
             } else {

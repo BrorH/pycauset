@@ -73,6 +73,12 @@ for dt in ("float32", "float64"):
     CASES[f"{dt} exp"] = (f"({m},)", "pc.exp(o[0])")
     CASES[f"{dt} A@x"] = (f"({m}, pc.vector(rng.random(N)))", "o[0] @ o[1]")
     CASES[f"{dt} triu+1"] = (f"(pc.matrix(np.triu(rng.random((N, N)).astype('{dt}'))),)", "o[0] + 1")
+# Narrow matrices, where what a column walk does once a row is most of the time.
+for rows, cols in ((1 << 18, 1), (1 << 16, 4)):
+    m = f"pc.matrix(rng.random(({rows}, {cols})) + 0.1)"
+    for op, call in (("any", "o[0].any(axis=0)"), ("all", "o[0].all(axis=0)"), ("nanmean", "pc.nanmean(o[0], axis=0)"),
+                     ("sum", "pc.sum(o[0], axis=0)")):
+        CASES[f"float64 {op} axis0 of {rows} x {cols}"] = (f"({m},)", call)
 BITS = "pc.matrix(np.triu(rng.random((N, N)) < 0.3, 1))"
 CASES.update({
     "bits C+C": (f"({BITS}, {BITS})", "o[0] + o[1]"),
