@@ -8,8 +8,9 @@ on:
   pull_request:
     # edited: a stacked PR's base moving to r2 (its parent merged) asks for its verdict on r2; any
     # other edit (title, body) runs nothing (scope below), in a group of its own, so it never
-    # cancels the run of a push.
-    types: [opened, synchronize, reopened, ready_for_review, edited]
+    # cancels the run of a push. labeled: `full-ci` asks for the full tier on the commit already there;
+    # any other label runs nothing, as an edit does.
+    types: [opened, synchronize, reopened, ready_for_review, edited, labeled]
   # The batch benchmark (batch-bench.yml) runs the whole of CI on r2 every 5 merged PRs.
   workflow_call:
   workflow_dispatch:  # (a workflow's own PR, which starts no pull_request run: tools/bot_pr.sh)
@@ -19,11 +20,11 @@ on:
         required: true
 
 # A newer push to the same branch cancels the run in progress (each push started its own; five
-# four-hour sanitizer runs were queued at once). An edit that is not a base change has a group of its
+# four-hour sanitizer runs were queued at once). An edit that is not a base change, or a label other than `full-ci`, has a group of its
 # own; a base change does not, or the next edit of the text would cancel its tests. A base change waits
 # for the run in progress instead of cancelling it: that run is usually testing the very same code (scope).
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event.action == 'edited' && !github.event.changes.base && '-edited' || '' }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ (github.event.action == 'edited' && !github.event.changes.base || github.event.action == 'labeled' && github.event.label.name != 'full-ci') && '-edited' || '' }}
   # r2's cache builds queue instead (a cancelled build saves no cache); a newer one replaces a
   # waiting one.
   cancel-in-progress: ${{ github.ref != 'refs/heads/r2' && github.event.action != 'edited' }}
@@ -38,13 +39,13 @@ jobs:
     # test. The
     # rest (the read gate, the lazy-disabled suites, the parity report, the C++ unit tests:
     # ~70 of the ~155 runner minutes a push took) runs in the batch, or on a PR labelled
-    # `full-ci` (one push: full-ci-once.yml removes the label once that push starts its run). No engine jobs for a
+    # `full-ci`, on every push while it carries the label. No engine jobs for a
     # draft (they run when it is marked ready), or for a PR changing only documentation, Markdown or
     # the benchmark database. A PR stacked on another branch is tested as it will be once its parent is
     # merged, but gets no `tests` status before its base is r2 or main; if the code is then file for file what
-    # was tested, that result stands and nothing runs again (`code`, below). An edit that is not a base change skips this job, and with it every other.
+    # was tested, that result stands and nothing runs again (`code`, below). An edit that is not a base change, or another label, skips this job, and with it every other.
     name: scope
-    if: github.event.action != 'edited' || github.event.changes.base
+    if: (github.event.action != 'edited' || github.event.changes.base) && (github.event.action != 'labeled' || github.event.label.name == 'full-ci')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -77,7 +78,6 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.ref || 'r2' }}  # (a workflow's own PR is into r2)
           DRAFT: ${{ github.event.pull_request.draft }}
-          FULL_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
           PR: ${{ github.event.pull_request.number || inputs.pr }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -91,7 +91,8 @@ jobs:
             run=false; full=false; warm=true; echo "push to r2: build only, to refresh the compiler caches"
             files=$(gh api "repos/${{ github.repository }}/compare/$BEFORE...$HEAD" --jq '.files[].filename') || files=""
           elif [ -n "$PR" ]; then
-            full=$FULL_LABEL
+            # (the label as it is now: a push and a label a second apart each carry the older list)
+            full=$(gh api "repos/${{ github.repository }}/pulls/$PR" --jq 'any(.labels[]; .name == "full-ci")')
             if [ "$DRAFT" = true ]; then
               engine=false; judged=false; echo "draft: engine jobs run when it is marked ready"
             else
@@ -853,7 +854,7 @@ jobs:
     # came last. GitHub also does not count a workflow_dispatch run's check run at all (pr-rules.yml), and
     # does count its status. No job may be NAMED `tests`: a skipped check run of that name would pass the rule.
     name: tests status
-    needs: [scope, windows-build, windows, linux-build, linux, io-verdict, doors]
+    needs: [scope, windows-build, windows, linux-build, linux, io-verdict, doors, cpp-tests]
     if: always() && needs.scope.result != 'skipped'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -869,9 +870,10 @@ jobs:
         && (needs.linux-build.result == 'success' || (needs.linux-build.result == 'skipped' && needs.scope.outputs.engine == 'false'))
         && (needs.linux.result == 'success' || (needs.linux.result == 'skipped' && (needs.scope.outputs.engine == 'false' || needs.scope.outputs.warm == 'true')))
         && (needs.io-verdict.result == 'success' || (needs.io-verdict.result == 'skipped' && (needs.scope.outputs.engine == 'false' || needs.scope.outputs.warm == 'true' || needs.scope.outputs.atlas == 'false')))
-        && (needs.doors.result == 'success' || (needs.doors.result == 'skipped' && (needs.scope.outputs.engine == 'false' || needs.scope.outputs.warm == 'true'))) }}
+        && (needs.doors.result == 'success' || (needs.doors.result == 'skipped' && (needs.scope.outputs.engine == 'false' || needs.scope.outputs.warm == 'true')))
+        && (needs.cpp-tests.result == 'success' || (needs.cpp-tests.result == 'skipped' && needs.scope.outputs.full == 'false')) }}
     steps:
-      - run: echo "scope ${{ needs.scope.result }}, engine ${{ needs.scope.outputs.engine }}, Windows build ${{ needs.windows-build.result }}, Windows ${{ needs.windows.result }}, Linux build ${{ needs.linux-build.result }}, Linux ${{ needs.linux.result }}, I/O verdict ${{ needs.io-verdict.result }}, doors ${{ needs.doors.result }}"
+      - run: echo "scope ${{ needs.scope.result }}, engine ${{ needs.scope.outputs.engine }}, Windows build ${{ needs.windows-build.result }}, Windows ${{ needs.windows.result }}, Linux build ${{ needs.linux-build.result }}, Linux ${{ needs.linux.result }}, I/O verdict ${{ needs.io-verdict.result }}, doors ${{ needs.doors.result }}, C++ tests ${{ needs.cpp-tests.result }}"
       - name: The status
         if: (github.event.pull_request || inputs.pr) && needs.scope.outputs.judged != 'false'
         env:

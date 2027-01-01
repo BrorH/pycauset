@@ -49,10 +49,12 @@ engine change). **The
 batch** (r2, every 5 merged PRs, through `batch-bench.yml`) **and a PR labelled `full-ci`**:
 the whole suite on both systems with the atlas, plus the read gate, the suites with lazy results disabled, the parity report and
 the C++ unit tests on Linux and Windows (together ~70 of the ~155 runner minutes a push took, when about 20 threads
-pushed to 40 PRs and runs queued for an hour). The label is for one push: add it just before the push
-meant to merge, on a PR that changes what those gates measure (the read path, lazy evaluation, the
-core's C++ units); `full-ci-once.yml` removes it as that push's run starts (on 2026-12-23 it sat on
-25 of 62 open PRs and brought the old load back). The
+pushed to 40 PRs and runs queued for an hour). Add the label when a PR that changes what those gates measure (the read path, lazy evaluation, the
+core's C++ units) is ready to merge: the full tier starts at once on the commit that is there, `tests` waits for
+it, and every later push runs it again until the PR merges or the label is taken off. So a green on a
+labelled PR is always the full tier's. (Until 2027-01-01 it counted for one push, and a fix pushed after it
+was nearly merged on the per-PR tier three times in a day.) Not earlier than that: on 2026-12-23 it sat on
+25 of 62 open PRs and brought the old load back. The
 engine jobs do not run for a draft (they run when it is marked ready), or for a PR changing only
 `documentation/`, Markdown, `mkdocs.yml`, `requirements-docs.txt`, `overrides/` or
 `benchmarks/db/`. **A PR stacked on another branch is tested at once**, merged into its parent, and
@@ -62,7 +64,7 @@ leaves the sum of its code as the commit status `tested-code`, which `scope` loo
 PR up to its parent's last commit before the parent merges. The commit status **`tests`** gives the test jobs' result under one
 fixed name, which r2's ruleset requires: pending while they run, red when `scope` or a test job failed or was
 cancelled, green when they passed or no engine change skipped them. A draft or a PR whose base is another branch gets no
-status and stays blocked. An edit of a PR's title or text runs nothing and leaves the status as it is
+status and stays blocked. An edit of a PR's title or text, or any other label, runs nothing and leaves the status as it is
 (a status belongs to the commit; a check run would be hidden by the edit's newer, empty run). A newer push to a pull request cancels its older runs in every PR
 workflow except the batch benchmark. CI's Linux and Windows test jobs (`ci.yml`) keep a
 compiler cache too (ccache; sccache with Ninja in the MSVC environment on Windows), so a push
