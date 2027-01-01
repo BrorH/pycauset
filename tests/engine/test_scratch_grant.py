@@ -1,8 +1,8 @@
 """A call's scratch comes out of what its plans granted (MEMORY_PLAN.md §3.8; core/BufferPool.hpp, `Grant`).
 
 A buffer past the grant is claimed before it is allocated, and the call is marked ("late: ..." in the I/O check,
-`over` in _plan_scratch): its declaration did not cover it. Here no operation of the table has one on 20 threads,
-whatever the room.
+`over` in _plan_scratch): its declaration did not cover it. Here no operation of the table has one, whatever the
+threads and the room.
 """
 import contextlib
 from concurrent.futures import ThreadPoolExecutor
@@ -38,23 +38,31 @@ def table_operands():
         nat._set_derived_cache(cached)
 
 
-@pytest.fixture
-def many_threads():
-    threads = pc.get_num_threads()
-    pc.set_num_threads(20)
+@contextlib.contextmanager
+def _threads(count):
+    before = pc.get_num_threads()
+    pc.set_num_threads(count)
     try:
         yield
     finally:
-        pc.set_num_threads(threads)
+        pc.set_num_threads(before)
+
+
+@pytest.fixture
+def many_threads():
+    with _threads(20):
+        yield
 
 
 @pytest.mark.parametrize("room", [None, 8 * MB], ids=["room for all", "8 MB of room"])
+@pytest.mark.parametrize("threads", [1, 2, 3, None, 20], ids=lambda t: f"{t or 'all'} threads")
 @pytest.mark.parametrize("part", range(4))
-def test_no_operation_takes_a_buffer_its_plan_did_not_grant(table_operands, many_threads, tmp_path, part, room):
-    """Every row of core/Operators.inc on 20 threads: none claims scratch late (Plan::take_late), with memory free and
-    with little of it (a loop then runs as many parts side by side as its grant holds: Plan::side_by_side)."""
+def test_no_operation_takes_a_buffer_its_plan_did_not_grant(table_operands, tmp_path, part, threads, room):
+    """Every row of core/Operators.inc on 1, 2, 3, the machine's and 20 threads: none claims scratch late
+    (Plan::take_late), with memory free and with little of it (a loop then runs as many parts side by side as its grant
+    holds: Plan::side_by_side). On few threads a step's buffers are each too small for a claim of their own."""
     late = {}
-    with pinned_room(room) if room else contextlib.nullcontext():
+    with _threads(threads or pc.get_num_threads()), pinned_room(room) if room else contextlib.nullcontext():
         for label in sorted(k for k, fn in table.CASES.items() if fn is not table._drawn)[part::4]:
             nat._plan_scratch(True)
             with eager(), contextlib.suppress(MemoryError if room else ()):  # (LAPACK's own: refused up front)
@@ -70,6 +78,20 @@ def test_a_buffer_no_plan_was_asked_for_is_a_breach():
     nat._io_ledger_breaches()
     nat._debug_io_plant("late", pc.matrix(np.ones((2, 2))))
     assert ["late" in b for b in nat._io_ledger_breaches()] == [True]
+
+
+@pytest.mark.parametrize("threads", [1, 3])
+def test_buffers_small_alone_are_granted_together(threads):
+    """Points of a transposed matrix hold 980 KB of points and a read buffer of 256 KB a thread: on fewer than 4 threads
+    each declaration is under 1 MiB, and the two together are past it (the batch run of 1 January 2027 found it)."""
+    rng = np.random.default_rng(2)
+    a, (i, j) = rng.random((700, 700)), rng.integers(0, 700, (2, 122_500))
+    m = pc.matrix(a)
+    with _threads(threads):
+        nat._plan_scratch(True)
+        got = np.asarray(m.T[i, j])
+        assert nat._plan_scratch(False)["over"] == 0
+    np.testing.assert_array_equal(got, a.T[i, j])
 
 
 @pytest.mark.parametrize("call", ["sum", "nanmean"])
