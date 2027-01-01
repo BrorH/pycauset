@@ -138,13 +138,15 @@ WriteRoute choose_write_route(MemoryMapper& m, bool whole, bool scattered) {
     return r;
 }
 
-void copy_into(MemoryMapper& m, const MemoryMapper& src) { copy_into(m, src.get_data(PYCAUSET_READ), m.get_data_size()); }
+void copy_into(MemoryMapper& m, const MemoryMapper& src, bool written_next) {
+    copy_into(m, src.get_data(PYCAUSET_READ), m.get_data_size(), written_next);
+}
 
-void copy_into(MemoryMapper& m, const void* src, size_t bytes) {
+void copy_into(MemoryMapper& m, const void* src, size_t bytes, bool written_next) {
     if (bytes == 0) return;
-    RangeWriter w(m, bytes == m.get_data_size());
+    RangeWriter w(m, !written_next && bytes == m.get_data_size());
     const char* from = static_cast<const char*>(src);
-    if (!w.explicit_route()) {
+    if (!w.explicit_route() && !w.route().tracked) {
         char* to = w.get(0, bytes);
         ParallelCopy(to, from, bytes);
         return w.put(to, 0, bytes);
@@ -334,6 +336,14 @@ char* RangeWriter::get(uint64_t pos, uint64_t len) {
     return static_cast<char*>(pool_acquire(PYCAUSET_SCRATCH, static_cast<size_t>(len), false));  // across stripes: copied at put()
 }
 
+void RangeWriter::wrote(uint64_t pos, uint64_t extent, uint64_t n, uint64_t unit) {
+    if (r_.explicit_route()) throw std::logic_error("RangeWriter::wrote: pieces of the explicit route are put");
+    if (n == 0) return;
+    const uint64_t bytes = std::min(extent, n * std::max<uint64_t>(unit, kUnit));
+    io_ledger::put(r_.data, bytes);
+    if (r_.tracked) write_behind_account(r_.data + pos, bytes, extent);
+}
+
 void RangeWriter::put(char* p, uint64_t pos, uint64_t len) {
     if (len == 0) return;
     io_ledger::put(r_.data, len);
@@ -498,7 +508,7 @@ void RangeWriter::writer() {
             cv_.wait(lk, [&] { return !queue_.empty() || stopping_; });
             if (queue_.empty()) return;
             st = queue_.front();
-            queue_.pop_front();
+            queue_.erase(queue_.begin());
         }
         std::exception_ptr err;
         try {

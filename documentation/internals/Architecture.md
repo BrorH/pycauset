@@ -370,7 +370,7 @@ progress ticks), **Lazy** (deferred or cached).
 | whole reductions (EW) | yes | n/a | reduce | yes (flat route through StoredRows) | yes (`"reduce"`) | own | n/a | yes | `sum`, `trace` cached; others not |
 | axis reductions (EW) | yes | n/a | reduce (`each_row`, `each_column`: the once-through loop's `line_totals`) | yes (band walk on the row parts) | **no** | own | yes (`Plan::make`) | yes | pending product: Python `ones @ A` |
 | scans (EW) | part: `dtype=` by NumPy in Python | yes | scan | yes (band walk) | yes | own (4 MB bands) | yes (`Plan::make`) | yes | no |
-| gathers, shapes, `triu` / `tril` (EW) | a's dtype | no: dense; `triu` / `tril` triangular by a Python rule | own loops | own row reader, Layout, StoredRows | gathers yes, results made by it (`gathered`; `positions_of` counts first); scatters no | part: private `Plan::step` copy | part: band zeroing and scatters raw | yes | selections pending |
+| gathers, shapes, `triu` / `tril` (EW) | a's dtype | no: dense; `triu` / `tril` triangular by a Python rule | own loops | own row reader, Layout, StoredRows | yes, results made by it (`gathered`; `positions_of` counts first); scatters by `open_write` | part: private `Plan::step` copy | part: band zeroing raw | yes | selections pending |
 | structure checks, `kron`, `outer`, `dot`, `cross`, `diagonal` (EW) | part: `kron_dtype`, local mixed rules | no: dense | own | `read_rows` | structure checks, `kron`, `outer` yes; `dot` **no** | own | raw (`kron`, `outer`), `make_unique` (`dot`) | part | no cache |
 | dense `A @ B` (RAM, tiled, thin) ([[internals/engine-map/Linear algebra|LA]]) | yes | yes | `gemm_watched`, `tiled_gemm`, `panel_gemm` | mapping; StoredRows on the tiled route | yes (`matmul_cost`; result and digits by `Plan::make`) | part: `tiled_work` only on `ooc.tiled_gemm` | private writer; the digits' sums raw | yes | pending product |
 | integer products (LA) | yes + bounds | yes | `int_product_panels` | yes | yes | **yes** (`working()`) | yes | yes | yes |
@@ -415,7 +415,7 @@ progress ticks), **Lazy** (deferred or cached).
   layer's writers.** GEMM, the slab LU and solves report to the write-behind as private writers;
   about 30 kernels (`kron`, structured and bit products, split DGEMM, the dense solves, matrix
   functions, the Krylov basis, NumPy import, the binding's gathers) write raw.
-- **No plan** for axis reductions, `dot`, scatters, the diagonal products,
+- **No plan** for axis reductions, `dot`, the diagonal products,
   triangular solve, `compute_k`, the order families other than the products'
   scatter, the bindings' indexing and the save payload. `eig_topk` makes its result before its plan.
 
@@ -1300,8 +1300,9 @@ date.
 - `src/math/ReduceFamily.hpp`
 - `src/order/StoredBits.cpp`
 
-**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 28 files outside its own.
+**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 30 files outside its own.
 
+- `include/pycauset/core/PersistentObject.hpp`
 - `include/pycauset/math/ViewRead.hpp`
 - `include/pycauset/order/Families.hpp`
 - `src/bindings/bind_diagnostics.cpp`
@@ -1311,6 +1312,7 @@ date.
 - `src/compute/cpu/CpuMatmul.cpp`
 - `src/compute/cpu/CpuSolver.cpp`
 - `src/compute/cpu/WorkEstimate.cpp`
+- `src/core/PersistentObject.cpp`
 - `src/math/Conversions.cpp`
 - `src/math/Decompositions.cpp`
 - `src/math/Gather.cpp`
@@ -1362,7 +1364,7 @@ date.
 - `src/math/Values.hpp`
 - `src/order/RelationMatrix.cpp`
 
-**`write.sink`**: results written through the one sink (core/Stored, core/RangeWriter); 27 files outside its own.
+**`write.sink`**: results written through the one sink (core/Stored, core/RangeWriter); 28 files outside its own.
 
 - `src/bindings/bind_diagnostics.cpp`
 - `src/bindings/bind_matrix.cpp`
@@ -1376,6 +1378,7 @@ date.
 - `src/compute/cpu/CpuMatrixFunctions.cpp`
 - `src/compute/cpu/CpuProductPanels.cpp`
 - `src/compute/ooc/SlabLu.cpp`
+- `src/core/PersistentObject.cpp`
 - `src/math/CausalMatrix.cpp`
 - `src/math/Conversions.cpp`
 - `src/math/Decompositions.cpp`
@@ -1399,7 +1402,7 @@ date.
 - `src/compute/ooc/TiledGemm.cpp`
 - `src/compute/ooc/TiledGemm.hpp`
 
-**`write.destination`**: out= and in-place results (core/Destination); 14 files outside its own.
+**`write.destination`**: out= and in-place results (core/Destination); 10 files outside its own.
 
 - `src/bindings/bind_matrix.cpp`
 - `src/bindings/bind_persistence.cpp`
@@ -1407,13 +1410,9 @@ date.
 - `src/core/MemoryPlan.cpp`
 - `src/core/PersistentObject.cpp`
 - `src/math/BinaryFunctions.cpp`
-- `src/math/BlockOps.cpp`
 - `src/math/Conversions.cpp`
-- `src/math/Elementwise.cpp`
-- `src/math/ElementwiseMath.cpp`
 - `src/math/LinearAlgebra.cpp`
 - `src/math/Reductions.cpp`
-- `src/math/ValueBounds.cpp`
 - `src/math/ZipEntry.hpp`
 
 **`eval.lazy`**: pending storage and recipes (core/LazyRecipe, lazy products and element-wise results); 10 files outside its own.
@@ -1512,7 +1511,7 @@ date.
 - `src/order/families/Paths.cpp`
 - `src/order/families/Sweeps.cpp`
 
-**`run.threads`**: the thread pool and its loop helpers (core/ParallelUtils); 42 files outside its own.
+**`run.threads`**: the thread pool and its loop helpers (core/ParallelUtils); 41 files outside its own.
 
 - `include/pycauset/core/Stored.hpp`
 - `src/bindings/bind_matrix.cpp`
@@ -1530,7 +1529,6 @@ date.
 - `src/compute/ooc/SlabLu.cpp`
 - `src/compute/ooc/TiledGemm.cpp`
 - `src/compute/ooc/TiledGemm.hpp`
-- `src/core/PersistentObject.cpp`
 - `src/core/RangeWriter.cpp`
 - `src/math/CausalMatrix.cpp`
 - `src/math/Decompositions.cpp`
@@ -1804,7 +1802,7 @@ its line (and the matching cell of its chapter's adoption table).
 - **No plan at all.** `dot`, the diagonal product rules
   (`LinearAlgebra.cpp:1395-1593`), triangular `solve` (`Decompositions.cpp:701-713`),
   `compute_k` (`CpuSolver.cpp:48-148`), Spectra's basis (`CpuIterative.cpp:488-555`), the symmetric
-  matrix functions (`MatrixFunctions.cpp:99-124`), scatters (`Gather.cpp:1831-1840`),
+  matrix functions (`MatrixFunctions.cpp:99-124`),
   `index_positions` (`Gather.cpp:1596-1620`), the save payload (`bind_persistence.cpp:307-343`).
 - **Undeclared memory in the order layer.** The products' row pass plans only when it scatters,
   with constant wants of 1 or 4 GiB; the lifted operand and outputs (n x L x 8 bytes each) are

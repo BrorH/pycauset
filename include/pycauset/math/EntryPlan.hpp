@@ -55,6 +55,7 @@ struct EntryCost : core::Stores {
     std::span<const MatrixBase* const> in;
     uint64_t work;
     Work need;
+    const MemoryMapper* copied = nullptr;  // a storage read whole that is no matrix's (PersistentObject::open_write's old one)
 };
 core::Plan entry_plan(const EntryCost& cost);
 

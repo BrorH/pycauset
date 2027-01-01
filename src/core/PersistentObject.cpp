@@ -13,6 +13,8 @@
 
 #include "pycauset/core/StorageUtils.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
+#include "pycauset/core/RangeWriter.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 
 PersistentObject::PersistentObject() = default;
@@ -69,6 +71,24 @@ void PersistentObject::ensure_unique(std::span<const WriteRun> runs) {
 }
 
 void PersistentObject::gate(std::span<const WriteRun> runs, bool whole) {
+    if (shared_before(runs)) {
+        // (The user's object's storage, not the call's that writes an element of it: no part of a plan above.)
+        const pycauset::core::Plan::Outside users;
+        separate(whole, pycauset::EntryCost({}));
+    }
+    written(whole);
+}
+
+pycauset::core::Plan PersistentObject::open_write(std::span<const WriteRun> runs, uint64_t bytes, bool whole, pycauset::EntryCost cost) {
+    const bool own_first = shared_before(runs);
+    if (!own_first) cost.over(bytes, mapper_->is_heap());
+    pycauset::core::Plan plan = own_first ? separate(whole, std::move(cost)) : pycauset::entry_plan(cost);
+    written(whole);
+    return plan;
+}
+
+// The write gate's question: whether a write of `runs` must go to a storage of this object's own first.
+bool PersistentObject::shared_before(std::span<const WriteRun> runs) {
     if (policy_ == WritePolicy::ReadOnly)
         throw std::invalid_argument(
             "assignment destination is read-only: the causal matrix of a set made from a sprinkle or a "
@@ -84,7 +104,25 @@ void PersistentObject::gate(std::span<const WriteRun> runs, bool whole) {
     // A write into a file-backed storage shared across a fork copies it first, as a storage
     // another object shares does: in the child (the parent's matrix keeps its values) and in
     // the parent after a fork (the child keeps the values it had), as for a matrix in RAM.
-    if (mapper_.use_count() > 1 || mapper_->shared_with_fork() || !mapper_->admit_private_write(runs)) copy_storage_now(!whole);
+    return mapper_.use_count() > 1 || mapper_->shared_with_fork() || !mapper_->admit_private_write(runs);
+}
+
+// A storage of its own, declared beside the write's cost and made by its plan: new bytes where the write
+// covers every one (a shared storage that is overwritten was copied first, to be overwritten: catalog 881), else a copy.
+pycauset::core::Plan PersistentObject::separate(bool whole, pycauset::EntryCost cost) {
+    const uint64_t size = mapper_->get_data_size();
+    if (size == 0) return pycauset::entry_plan(cost);
+    const auto id = cost.returned("the written matrix's own storage", pycauset::core::Shape::vector<uint8_t>(size),
+                                  pycauset::core::How::Once);
+    if (!whole) cost.copied = mapper_.get();
+    pycauset::core::Plan plan = pycauset::entry_plan(cost);
+    const auto own = plan.make_vector(id)->shared_mapper();
+    if (!whole) pycauset::core::copy_into(*own, *mapper_, /*written_next=*/true);
+    adopt_storage(own);
+    return plan;
+}
+
+void PersistentObject::written(bool whole) {
     // The write gate: every writer calls this before changing bytes, so the derived values
     // of this storage are dropped here (DERIVED_CACHE.md invariant 2). After a copy the new
     // storage has none; the old one keeps its own (its bytes do not change). A whole write
@@ -126,21 +164,6 @@ void PersistentObject::adopt_storage(std::shared_ptr<MemoryMapper> mapper) {
     if (!mapper || (mapper_ && mapper->get_data_size() != mapper_->get_data_size()))
         throw std::logic_error("adopt_storage: a storage of another size");
     mapper_ = std::move(mapper);
-    accelerator_.reset();
-}
-
-void PersistentObject::copy_storage_now(bool bytes) {
-    const size_t size = mapper_->get_data_size();
-    const bool use_ram = place_in_ram(size, /*charged=*/false);
-    auto copy = std::make_shared<MemoryMapper>(use_ram ? std::string(":memory:") : pycauset::make_unique_storage_file("cow_copy"),
-                                               size, 0, true);
-    if (!use_ram) copy->set_temporary(true);
-    // On the pool's threads (one memcpy on one thread took 0.33 s for 1.15 GB in RAM, 0.11 s so:
-    // catalog 538). Empty: null pointers.
-    // A whole write next (`bytes` false): a new storage, not a copy (every byte is overwritten,
-    // and an unwritten file stays fresh for the sink's explicit route).
-    if (bytes && size > 0) pycauset::ParallelCopy(copy->get_data(PYCAUSET_RAW), mapper_->get_data(PYCAUSET_RAW), size);
-    mapper_ = std::move(copy);
     accelerator_.reset();
 }
 

@@ -63,6 +63,7 @@ core::Plan entry_plan(const EntryCost& c) {
     if (tiny) return core::Plan(static_cast<const core::Stores&>(c));
     std::vector<core::Operand> ops;
     operands_of(c.in, ops);
+    if (c.copied) ops.push_back(core::Operand{c.copied, c.copied->get_data_size()});
     core::Cost cost;
     static_cast<core::Stores&>(cost) = c;
     cost.makes_all = true;

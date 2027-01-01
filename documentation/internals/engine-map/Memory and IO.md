@@ -139,7 +139,8 @@ sequenceDiagram
     R->>R: Cursor get and prefetch, or mapping with read_soon and read_done
     Note over O,M: a write through a view that shares the storage
     O->>O: ensure_unique(runs): holders, fork, admit_private_write
-    O->>M: copy_storage_now: new mapper (Plan::Outside), ParallelCopy
+    O->>P: separate: a storage of its own, declared and made by the write's plan
+    O->>M: copy_into, unless every byte is written next
     O->>M: bump_version: cache cleared, private mapping made writable
     Note over O,C: last owner goes
     O->>M: mapper destroyed
@@ -160,7 +161,7 @@ sequenceDiagram
 | core::Plan | `core/MemoryPlan.hpp/.cpp` | at the entry: the route, the claim, the storage bound, the result file's disk check (E6d), each storage's residency once a call, each range's keep answer once a call, a new file's write route | `Plan(Cost)`, `route`, `claimed`, `working`, `floor`, `place`, `writes`, `of`, `keep`, `step`, `derived_fits`, `require_export`, `OnWorker`, `Outside`, `serve_only` | every entry with a Cost (table b), PersistentObject, MemoryMapper, ReadRoute, StoredRows, Values, Gather, CpuIterative, RelationMatrix, numpy export guard, ParallelUtils, LongRun | budget, `require_storage_room`, Destination::open, ReadGate, DebugTrace | `MEMORY_PLAN.md` §3.2 |
 | EntryPlan | `math/EntryPlan.hpp`, `src/math/EntryPlan.cpp` | the families' one-line plan: operands as records, the result's bytes, no working memory | `entry_plan`, `result_bytes_of` | ZipEntry, MapFamily, Scans, ReduceFamily, Gather, bind_persistence | `Plan`, `ObjectFactory::storage_bytes`, `elementwise_rows` | `MEMORY_PLAN.md` §3.2 |
 | ObjectFactory | `core/ObjectFactory.hpp/.cpp` | the class for (structure, dtype); a class's storage size | `create_matrix`, `create_vector`, `identity_matrix`, `one_element`, `storage_bytes`, `clone_matrix`, `clone_vector` | entries, kernels | `make_matrix`, `adopt_matrix` (DTypeDispatch) | Adding Types |
-| PersistentObject | `core/PersistentObject.hpp/.cpp` | an object's storage handle and view metadata; placement call at creation; the write gate (read-only, order policy, copy on write, version bump); the copy-on-write copy | `initialize_storage`, `ensure_unique(runs)`, `ensure_unique_whole`, `copy_storage_now`, `adopt_storage`, `shared_mapper`, `is_file_backed`, `close` | every class constructor and writer | Plan::place, MemoryMapper, ParallelCopy, StorageUtils | Memory and Data "PersistentObject" |
+| PersistentObject | `core/PersistentObject.hpp/.cpp` | an object's storage handle and view metadata; placement call at creation; the write gate (read-only, order policy, copy on write, version bump); the copy-on-write copy | `initialize_storage`, `ensure_unique(runs)`, `ensure_unique_whole`, `open_write(runs, bytes, whole, cost)`, `adopt_storage`, `shared_mapper`, `is_file_backed`, `close` | every class constructor and writer | Plan::place, MemoryMapper, ParallelCopy, StorageUtils | Memory and Data "PersistentObject" |
 | MemoryMapper | `core/MemoryMapper.hpp/.cpp` | one storage: pool block or mapped file (shared, copy-on-write, section), sizing and disk reserve, the write route taken at map time, read and write handles, freshness, pending storage and its producer, version and derived cache slots, temporaries, fork safety | ctor, `get_data`, `pending`, `ensure`, `produce`, `fulfil`, `bump_version`, `bump_version_whole`, `admit_private_write`, `take_write_handle`, `read_handle`, `flush_for_reads`, `cache_get/put`, `set_temporary`, `require_disk_room`, `require_storage_room` | PersistentObject, the plan (records), readers, the sink, Destination, LazyRecipe producers | Plan::writes, budget::fits, BufferPool, WriteBehind, Closer, IO hints | Memory and Data, Storage Semantics |
 | Closer | `src/core/MemoryMapper.cpp:694-797` | large temporaries unmapped on a thread of their own, at most 4 waiting | `closer().offer`, `drain_closing_temporaries` | `close_file`, disk-room checks, `give_back` | munmap / CloseHandle, `budget::hold(closing)` | Memory and Data "PersistentObject" |
 | BufferPool / PoolScratch | `core/BufferPool.hpp/.cpp` | freed RAM blocks kept for reuse, sizes, limit under the room; aligned I/O buffers | `pool_acquire`, `pool_release`, `pool_acquire_aligned`, `PoolScratch<T>`, `set_pool_limit`, `pool_in_use` | MemoryMapper (RAM storage), kernels' scratch, Cursor, RangeWriter, Stored | mmap / VirtualAlloc, budget::room | Memory and Data "The RAM buffer pool" |
@@ -333,11 +334,12 @@ sequenceDiagram
   (`:422-433`). `count_recipe_read` is per storage (`MemoryMapper.hpp:173`).
 - **Copy on write.** `gate()` copies the storage when it has other holders, is shared across a
   fork, or a loaded file's written pages would not fit (`PersistentObject.cpp:84`), then bumps the
-  version (`:90`; `bump_version_whole` keeps a fresh storage fresh). `copy_storage_now` places the
-  copy by the trivial plan (`Plan::Outside`, `:103-108, 130`) and copies with `ParallelCopy`
-  through the mapping (`:138`). This is a decision, not a slip: `RangeWriter.hpp:118-121` keeps the
-  split on the mapping because the write that split it goes on into its pages at once (written
-  explicitly they were read back).
+  version (`:90`; `bump_version_whole` keeps a fresh storage fresh). The new storage is declared with
+  the write's cost and made by its plan (`PersistentObject::separate`); a write of single elements has
+  no plan of its own, and its storage is the user's (`Plan::Outside`). Where the write covers every
+  stored byte (`open_write`'s `whole`) nothing is copied (catalog 881); else `core::copy_into` copies,
+  through the mapping (`written_next`), because the write that made it goes on into its pages at once
+  (written explicitly they were read back).
 - **`is_file_backed()` is "the name is not `:memory:`"** (`PersistentObject.cpp:45-48`): a loaded
   file that sits whole in the page cache is file-backed. The five route decisions taken from it outside
   core take the file route for it.
@@ -406,7 +408,7 @@ sequenceDiagram
     `Gather.cpp:849-852, 1497, 2290` (row pointers).
   - Element-wise: `Elementwise.cpp:708,734,761` (made rows' inputs and the zip's bit route).
   - Copies and export: `core::copy_into`'s source pointer (`RangeWriter.cpp:130-150`), its callers
-    `Conversions.cpp:246` and `bind_matrix.cpp:857`; `copy_storage_now` (`PersistentObject.cpp:138`);
+    `Conversions.cpp:246`, `bind_matrix.cpp:857` and `PersistentObject::separate`;
     NumPy export of a causal matrix and of values (`bind_matrix.cpp`), `bind_matrix.cpp:809` (bit export),
     `bind_order.cpp:498`, `bind_persistence.cpp:280-281` (edge lists), `:486` (W21's source).
   - The value reader itself reads bit words raw (`Values.hpp:605`) and the bit classes'
@@ -458,8 +460,7 @@ sequenceDiagram
   21. scratch storage placed like a result and written raw: `closure_int_matvec` (`MatVec.cpp:298`), `complex_closure_matvec`'s
       `xv` (`MatVec.cpp:191`), `triangular_gemm`'s `ad`, `bd`, `cd` (`CpuMatmul.cpp:701-703`),
       the bit transpose (`CpuMatmul.cpp:240`).
-  - In place by design (write in part, through `ensure_unique(runs)`): scatters
-    (`Gather.cpp:1836, 1925`), element writes and slice assignment (`matrix_indexing.cpp:781, 800`).
+  - In place by design (write in part, through `ensure_unique(runs)`): element writes and slice assignment (`matrix_indexing.cpp:781, 800`).
   - O(n) or O(1), allowed: vector results (`CpuSolverMatvec.cpp:53,136,218,253,290`,
     `CpuMatvecPacked.cpp:750,773`, `PanelProduct.cpp:318`, `MatVec.cpp:107,201,415,491`,
     `VectorOps.cpp:126,174,182`, `ReduceAccumulators.hpp:1385`, `Reductions.cpp:116`), diagonal
@@ -484,7 +485,7 @@ Columns as in the [[internals/Architecture|engine map]], section 4. "Sink" is `i
 |---|---|---|---|---|---|---|---|---|---|---|
 | new object (`initialize_storage`, `PersistentObject.cpp:143`) | n/a | n/a | n/a | n/a | yes: `Plan::place` under the governing plan, else the budget | n/a | n/a | pool block for RAM | n/a | n/a |
 | new file's write route (`MemoryMapper` ctor, `MemoryMapper.cpp:82`) | n/a | n/a | n/a | n/a | yes: `Plan::writes` | n/a | decides mapped or explicit | n/a | n/a | n/a |
-| copy on write (`gate`, `copy_storage_now`, `PersistentObject.cpp:68-141`) | n/a | n/a | own | mapping (`:138`) | part: trivial plan by design (`Plan::Outside`, `:106`) | n/a | mapping by design (`RangeWriter.hpp:118-121`) | n/a | blocking ParallelCopy | version bumped, cache dropped (`:90`) |
+| copy on write (`open_write`, `gate`, `separate`) | n/a | n/a | `copy_into` | mapping | yes: the write's plan (an element's: outside) | n/a | yes: `copy_into`, in the mapping | n/a | blocking copy; none for a whole write | version bumped, cache dropped (`:90`) |
 | `A.copy()` same class (`Conversions.cpp:246`), unpickle (`bind_matrix.cpp:857`) | given | given | `copy_into` | own: raw source pointer | no (the `pack_as` path has none) | n/a | sink | n/a | ParallelFor ticks | n/a |
 | `full`, `ones`, `fill` (`write_whole`, `fill_whole`, `Stored.hpp:219`) | given | given | own chunks | n/a | no plan of its own (the creating call's) | own: chunk 64 KiB to 8 MiB by size | sink | n/a | ParallelFor | n/a |
 | result filled in row order (`write_rows`, `Stored.hpp:181`) | caller's | caller's | caller's fill | caller's | caller's | own: 4 MiB bands | sink | caller's | ParallelBlocks | n/a |
@@ -516,8 +517,8 @@ Columns as in the [[internals/Architecture|engine map]], section 4. "Sink" is `i
   `ReadFile` into the claimed buffers, or the mapping with read hints.
 - **Writing a result**: `io::Stored` -> `choose_write_route` -> the mapping (accounted by the
   write-behind) or `RangeWriter`'s four writer threads; `copy_into` for whole copies.
-- **The first write to a shared storage**: `PersistentObject::gate` -> `copy_storage_now`
-  (`Plan::Outside`, `ParallelCopy`) -> `bump_version` (drops the derived cache).
+- **The first write to a shared storage**: `PersistentObject::open_write` (or `gate`) -> `separate`
+  (`Plan::make_vector`, then `copy_into` for a write in part) -> `bump_version` (drops the derived cache).
 - **A pending storage read**: any accessor -> `MemoryMapper::ensure` -> `realize` (`before_realize`,
   the runner, `call_once`, the producer under `Plan::Outside` and `Destination::Aside`) -> `adopt`.
 - **Out of room**: `Plan` tries `give_back` (held, then files) before `budget::refuse`.

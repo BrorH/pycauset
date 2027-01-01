@@ -20,13 +20,71 @@ namespace pycauset {
 
 // The lowest n bits set; all of them from n = 64 on.
 inline constexpr uint64_t low_bits(uint64_t n) { return n >= 64 ? ~uint64_t{0} : (uint64_t{1} << n) - 1; }
-// The words that hold n bits.
+// The word bit k lies in; the words that hold n bits.
+inline constexpr uint64_t word_of(uint64_t k) { return k / 64; }
 inline constexpr uint64_t words_of(uint64_t n) { return (n + 63) / 64; }
 PYCAUSET_DOOR(element) inline bool bit_at(const uint64_t* words, uint64_t k) { return ((words[k / 64] >> (k % 64)) & 1u) != 0; }
 PYCAUSET_DOOR(element) inline void set_bit(uint64_t* words, uint64_t k) { words[k / 64] |= uint64_t{1} << (k % 64); }
 PYCAUSET_DOOR(element) inline void put_bit(uint64_t* words, uint64_t k, bool on) {
     const uint64_t bit = uint64_t{1} << (k % 64);
     words[k / 64] = on ? words[k / 64] | bit : words[k / 64] & ~bit;
+}
+
+// Bits [bit, bit + n) of a word array set to x.
+inline void fill_bits(uint64_t* w, uint64_t bit, uint64_t n, bool x) {
+    while (n > 0) {
+        const uint64_t off = bit & 63;
+        if (off == 0 && n >= 64) {  // whole words
+            std::fill_n(w + word_of(bit), n >> 6, x ? ~uint64_t{0} : uint64_t{0});
+            bit += n & ~uint64_t{63}, n &= 63;
+            continue;
+        }
+        const uint64_t take = std::min<uint64_t>(64 - off, n), mask = low_bits(take) << off;
+        uint64_t& word = w[word_of(bit)];
+        word = x ? (word | mask) : (word & ~mask);
+        bit += take;
+        n -= take;
+    }
+}
+// Bits [bit, bit + n) of dst set to bits [sbit, sbit + n) of src.
+inline void copy_bits(uint64_t* dst, uint64_t bit, const uint64_t* src, uint64_t sbit, uint64_t n) {
+    while (n > 0) {
+        const uint64_t off = bit & 63, so = sbit & 63;
+        if (off == 0 && so == 0 && n >= 64) {  // whole words
+            std::memcpy(dst + word_of(bit), src + word_of(sbit), (n >> 6) * 8);
+            bit += n & ~uint64_t{63}, sbit += n & ~uint64_t{63}, n &= 63;
+            continue;
+        }
+        const uint64_t take = std::min<uint64_t>(64 - off, n);
+        uint64_t x = src[word_of(sbit)] >> so;
+        if (so != 0 && so + take > 64) x |= src[word_of(sbit) + 1] << (64 - so);
+        const uint64_t low = low_bits(take);
+        uint64_t& word = dst[word_of(bit)];
+        word = (word & ~(low << off)) | ((x & low) << off);
+        bit += take;
+        sbit += take;
+        n -= take;
+    }
+}
+// Bits at(0), at(1), ... at(n - 1) of dst set to bits x0, x0 + step, ... of src, in order (of places that repeat the last
+// wins); `run`: the places follow one another. The current word stays in a register while the places stay in it: a
+// read-modify-write of memory per bit serialised the loop.
+template <typename At>
+void put_bits(uint64_t* dst, uint64_t n, const At& at, bool run, const uint64_t* src, uint64_t x0, uint64_t step) {
+    if (n == 0) return;
+    if (run && step == 1) return copy_bits(dst, at(0), src, x0, n);
+    if (run && step == 0) return fill_bits(dst, at(0), n, bit_at(src, x0));
+    uint64_t w = word_of(at(0)), acc = dst[w];
+    for (uint64_t k = 0; k < n; ++k) {
+        const uint64_t j = at(k), v = bit_at(src, x0 + k * step) ? 1 : 0;
+        if (word_of(j) != w) {
+            dst[w] = acc;
+            w = word_of(j);
+            acc = dst[w];
+        }
+        acc = (acc & ~(uint64_t{1} << (j % 64))) | (v << (j % 64));
+    }
+    dst[w] = acc;
 }
 
 // Bit storage: bits [b0, b0 + len) of a packed row (64 per word, bit k of word w is element

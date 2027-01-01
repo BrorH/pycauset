@@ -103,4 +103,19 @@ private:
 bool assign(MatrixBase& dest, const MatrixBase& result, const std::shared_ptr<MemoryMapper>& taken);
 bool assign(VectorBase& dest, const VectorBase& result);
 
+// dest = compute(), written over dest's storage where the result can go there. Null: dest holds it; else the result, of
+// another class, dtype or shape than dest's.
+template <typename F>
+std::unique_ptr<MatrixBase> compute_into(MatrixBase& dest, const F& compute) {
+    std::unique_ptr<MatrixBase> result;
+    std::shared_ptr<MemoryMapper> taken;
+    {
+        const Destination into(dest);
+        result = compute();
+        taken = into.taken();
+    }
+    if (assign(dest, *result, taken)) return nullptr;
+    return result;
+}
+
 }  // namespace pycauset::core

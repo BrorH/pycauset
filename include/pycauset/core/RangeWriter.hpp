@@ -50,7 +50,6 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <exception>
 #include <memory>
 #include <mutex>
@@ -112,15 +111,15 @@ struct WriteRoute {
 WriteRoute choose_write_route(MemoryMapper& m, bool whole, bool scattered = false);
 
 // `bytes` from `src` into `m`'s data (from its first byte), through one sink: written whole (all of
-// `m`'s data), a fresh file past the memory takes the explicit route; else the mapping, as
-// ParallelCopy, its bytes reported to the write-behind. A copy into a new storage (a copy of the
+// `m`'s data), a fresh file past the memory takes the explicit route; else the mapping, its bytes
+// reported to the write-behind as they are written. A copy into a new storage (a copy of the
 // same class, an unpickled payload) comes here: through the mapping, a fresh Windows file's first
-// writes cost the zero fill below them (up to 2x its size written: catalog 537). Not the
-// copy-on-write split (PersistentObject::copy_storage_now): the write that split it goes on into
-// its pages at once, and written explicitly they were read back (review of PR 646 on Linux: +13%
-// to disk, 0.95 GiB read back), so it stays a ParallelCopy through the mapping.
-void copy_into(MemoryMapper& m, const void* src, size_t bytes);
-void copy_into(MemoryMapper& m, const MemoryMapper& src);  // (all of m's bytes, from the first of src's)
+// writes cost the zero fill below them (up to 2x its size written: catalog 537). `written_next`: the
+// caller writes on into the copy's pages at once (the storage of its own a write in part makes:
+// PersistentObject::open_write), so it stays in the mapping: written explicitly, those pages were read
+// back (review of PR 646 on Linux: +13% to disk, 0.95 GiB read back).
+void copy_into(MemoryMapper& m, const void* src, size_t bytes, bool written_next = false);
+void copy_into(MemoryMapper& m, const MemoryMapper& src, bool written_next = false);  // (all of m's bytes, from the first of src's)
 
 class RangeWriter {
 public:
@@ -146,6 +145,9 @@ public:
     char* get(uint64_t pos, uint64_t len);
     // The piece get() returned as `p` is written.
     void put(char* p, uint64_t pos, uint64_t len);
+    // The mapped route: `n` values of `unit` bytes, apart, in data bytes [pos, pos + extent) are written. Counted as
+    // what goes to the disk for them: a page each, at most the extent.
+    void wrote(uint64_t pos, uint64_t extent, uint64_t n, uint64_t unit);
     // Data bytes [pos, pos + len) the caller has put (a read_back sink; any thread) into `dst`: from
     // the stripe's buffer while the sink holds it, else from the mapping (written through the cache).
     // A builder that reads its own rows back (a closure's row ORs the rows above it) writes through
@@ -181,7 +183,7 @@ private:
     std::mutex opening_[kOpening];  // opening stripe k: opening_[k % kOpening]
     std::mutex m_;                // the queue
     std::condition_variable cv_, room_;
-    std::deque<Stripe*> queue_;   // the next stripes for the writers
+    std::vector<Stripe*> queue_;  // the next stripes for the writers (a few; no deque: a writer in memory allocates nothing)
     size_t queued_ = 0;
     // The queue's and the writers' stripes in the memory budget (a claim of up to kQueue + kWriters
     // stripes: 288 MB on Linux, beside the open stripes their caller claims, access::bands); the

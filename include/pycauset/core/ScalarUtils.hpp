@@ -166,4 +166,7 @@ namespace pycauset {
 // library (core/ProcessState.cpp), not here: a function-local static of an inline function is
 // one per DLL on Windows, so the bindings switched their own copy and the engine never saw it.
 std::atomic<bool>& lazy_enabled();
+// Whether a call may leave its result pending now: laziness is on and no destination is open (the destination is
+// written now: core/Destination.cpp).
+bool may_defer();
 }  // namespace pycauset
