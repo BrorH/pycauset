@@ -53,7 +53,7 @@ namespace pycauset {
 using namespace cpu_detail;
 
 namespace {
-std::vector<double> to_memory_flat_real_square(const MatrixBase& m) {
+core::PoolScratch<double> to_memory_flat_real_square(const MatrixBase& m) {
     const uint64_t rows = m.rows();
     const uint64_t cols = m.cols();
     if (rows != cols) {
@@ -61,7 +61,7 @@ std::vector<double> to_memory_flat_real_square(const MatrixBase& m) {
     }
 
     const uint64_t n = rows;
-    std::vector<double> mat(n * n);
+    core::PoolScratch<double> mat(n * n);
     pycauset::read_rows(m, 0, n, mat.data());
     return mat;
 }
@@ -129,7 +129,7 @@ std::string tol_str(double tol) {
 }
 
 // LAPACK's skew solve of the dense route (below): mu ascending, -iA's eigenvalues.
-std::vector<double> skew_hermitian_solve(const MatrixBase& a, std::vector<std::complex<double>>& h, bool vectors,
+std::vector<double> skew_hermitian_solve(const MatrixBase& a, core::PoolScratch<std::complex<double>>& h, bool vectors,
                                          const char* op);
 
 // Spectra's init() starts from v = A v0 / ||A v0|| (v0 its fixed-seed random vector) without a
@@ -425,7 +425,7 @@ static void solve_topk(const MatrixBase& a, TopkOut& out, int k, int m, double t
             // conjugate pair, as from the block solver. Not for mu at rounding level (a zero
             // eigenvalue): there u's conjugate can be u itself (a real null vector), and the k
             // vectors were not orthonormal; those take LAPACK's own u_i and u_(n-1-i).
-            std::vector<std::complex<double>> h;
+            core::PoolScratch<std::complex<double>> h;
             const std::vector<double> mu = skew_hermitian_solve(*plain, h, want, op);  // ascending
             const double top = n ? std::max(std::abs(mu.front()), std::abs(mu.back())) : 0.0;
             const double tiny = 64.0 * std::numeric_limits<double>::epsilon() * static_cast<double>(n) * top;
@@ -559,7 +559,7 @@ namespace {
 // accuracy (?geev's eigenvectors are not orthogonal within a repeated eigenvalue, so a
 // Sorkin-Johnston W built from them would be wrong). The row-major buffer of iA,
 // read column-major, is (iA)^T = -iA. `vectors`: also compute u (columns of `h`, column-major).
-std::vector<double> skew_hermitian_solve(const MatrixBase& a, std::vector<std::complex<double>>& h, bool vectors,
+std::vector<double> skew_hermitian_solve(const MatrixBase& a, core::PoolScratch<std::complex<double>>& h, bool vectors,
                                          const char* op) {
     const uint64_t n = a.rows();
     auto data = to_memory_flat_real_square(a);  // folds in the matrix scalar
@@ -567,10 +567,9 @@ std::vector<double> skew_hermitian_solve(const MatrixBase& a, std::vector<std::c
     // no nan: nan != -nan fails the check). NumPy's eigvalsh / eigh raise here.
     if (!std::all_of(data.begin(), data.end(), [](double x) { return std::isfinite(x); }))
         throw linalg_error("Eigenvalues did not converge");
-    h.assign(n * n, {});
+    h = core::PoolScratch<std::complex<double>>(n * n);
     for (uint64_t idx = 0; idx < n * n; ++idx) h[idx] = std::complex<double>(0.0, data[idx]);
-    data.clear();
-    data.shrink_to_fit();
+    data = {};
     std::vector<double> mu(n);
     lapack_int info = blas::heevd(LAPACK_COL_MAJOR, vectors ? 'V' : 'N', 'U', static_cast<lapack_int>(n), h.data(),
                                   static_cast<lapack_int>(n), mu.data());

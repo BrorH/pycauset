@@ -217,9 +217,10 @@ IntervalCounts intervals(const Relation& m, uint64_t kmax, uint64_t layers) {
     // holds j (a column is up to n / 8 bytes at a random place: read once a row, the pairs waited
     // on memory, ~175 ns each at n = 30,000 in 4D).
     constexpr uint64_t kRows = 64;
+    const core::Plan held = scratch_plan<uint64_t>((kRows + 1) * nw, core::Per::Thread);
     ParallelForRange(0, n, [&](size_t i0, size_t i1) {
         InOrderRows rows(*pass, i0, i1, kRows);
-        std::vector<uint64_t> abs(kRows * nw), any(nw);
+        const core::PoolScratch<uint64_t> abs(kRows * nw), any(nw);
         std::vector<uint64_t> hist(kmax + 1, 0);
         std::vector<EdgesBuilder::Range> ranges(layers);
         for (auto& r : ranges) r.i0 = i0;

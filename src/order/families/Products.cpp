@@ -368,7 +368,8 @@ struct ChunkReader {
 template <int W>
 void gather_tables(const BitRows& b, const int64_t* x, int64_t* up) {
     const uint64_t chunks = words_of(b.cols), groups = chunks * 8;
-    std::vector<int64_t> t(groups * 256 * W);
+    const core::Plan held = scratch_plan<int64_t>(groups * 256 * W);
+    const core::PoolScratch<int64_t> t(groups * 256 * W);
     ParallelForRange(0, groups, [&](size_t g0, size_t g1) {
         for (size_t g = g0; g < g1; ++g) {
             int64_t* tg = t.data() + g * 256 * W;
@@ -520,16 +521,17 @@ void lanes_product(const Relation& rel, bool gather, bool scatter, const int64_t
 
 // ---- lifting and lowering ------------------------------------------------------------------------
 // w real columns lifted onto their grids: the lanes block (n x L, L padded) and each column's grid
-// and first lane.
+// and first lane. Its plan also grants the caller's `sums` rows of L lanes.
 struct Lifted {
     std::vector<exact::Grid> grids;
     std::vector<uint64_t> first;  // the first lane of each column
     uint64_t L = 0;               // padded lane count
-    std::vector<int64_t> lanes;   // n x L
+    core::Plan held;              // the lanes' and the sums'
+    core::PoolScratch<int64_t> lanes;  // n x L
 };
 
 template <typename T>
-Lifted lift_block(const T* x, uint64_t n, uint64_t w, uint64_t max_terms, int max_parts) {
+Lifted lift_block(const T* x, uint64_t n, uint64_t w, uint64_t max_terms, int max_parts, uint64_t sums) {
     Lifted f;
     f.grids.resize(w);
     f.first.resize(w);
@@ -540,7 +542,8 @@ Lifted lift_block(const T* x, uint64_t n, uint64_t w, uint64_t max_terms, int ma
         used += static_cast<uint64_t>(f.grids[c].parts);
     }
     f.L = padded_width(std::max<uint64_t>(used, 1));
-    f.lanes.assign(n * f.L, 0);
+    f.held = scratch_plan<int64_t>((n + sums) * f.L);
+    f.lanes = core::PoolScratch<int64_t>(n * f.L, /*zeroed=*/true);
     ParallelBlocks(n, f.L * 4, [&](size_t k0, size_t k1) {
         for (size_t k = k0; k < k1; ++k)
             for (uint64_t c = 0; c < w; ++c) exact::lift(x[k * w + c], f.grids[c], f.lanes.data() + k * f.L + f.first[c]);
@@ -553,8 +556,8 @@ Lifted lift_block(const T* x, uint64_t n, uint64_t w, uint64_t max_terms, int ma
 template <typename T>
 void product(const Relation& rel, bool transposed, const double* x, uint64_t w, T* y, int max_parts) {
     const uint64_t nx = transposed ? rel.rows() : rel.cols(), ny = transposed ? rel.cols() : rel.rows();
-    const Lifted f = lift_block(x, nx, w, std::max<uint64_t>(rel.rows(), rel.cols()), max_parts);
-    std::vector<int64_t> out(ny * f.L);
+    const Lifted f = lift_block(x, nx, w, std::max<uint64_t>(rel.rows(), rel.cols()), max_parts, ny);
+    const core::PoolScratch<int64_t> out(ny * f.L);
     lanes_product(rel, !transposed, transposed, f.lanes.data(), f.L, transposed ? nullptr : out.data(),
                   transposed ? out.data() : nullptr);
     ParallelBlocks(ny, f.L * 16, [&](size_t i0, size_t i1) {
@@ -569,8 +572,8 @@ void closure_product(const Relation& rel, int sign, const double* x, uint64_t w,
     if (rel.rows() != rel.cols()) throw std::logic_error("closure_product: the matrix must be square");
     const uint64_t n = rel.rows();
     // up - down digit by digit: sums of up to 2 n terms
-    const Lifted f = lift_block(x, n, w, 2 * n, max_parts);
-    std::vector<int64_t> up(n * f.L), down(n * f.L);
+    const Lifted f = lift_block(x, n, w, 2 * n, max_parts, 2 * n);
+    const core::PoolScratch<int64_t> up(n * f.L), down(n * f.L);
     lanes_product(rel, true, true, f.lanes.data(), f.L, up.data(), down.data());
     ParallelBlocks(n, f.L * 16, [&](size_t i0, size_t i1) {
         for (size_t i = i0; i < i1; ++i) {
@@ -590,8 +593,8 @@ void closure_product(const Relation& rel, int sign, const double* x, uint64_t w,
 template <typename I>
 void product_int(const Relation& rel, bool transposed, const int64_t* x, I* y) {
     const uint64_t nx = transposed ? rel.rows() : rel.cols(), ny = transposed ? rel.cols() : rel.rows();
-    const Lifted f = lift_block(x, nx, 1, std::max<uint64_t>(rel.rows(), rel.cols()), exact::kMaxParts);
-    std::vector<int64_t> out(ny * f.L);
+    const Lifted f = lift_block(x, nx, 1, std::max<uint64_t>(rel.rows(), rel.cols()), exact::kMaxParts, ny);
+    const core::PoolScratch<int64_t> out(ny * f.L);
     lanes_product(rel, !transposed, transposed, f.lanes.data(), f.L, transposed ? nullptr : out.data(),
                   transposed ? out.data() : nullptr);
     const exact::Grid& g = f.grids[0];

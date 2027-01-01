@@ -230,7 +230,8 @@ bool nonfinite_entries(const MatrixBase& x, const StructuralRule& rule, std::vec
         return true;
     }
     const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 16) / cols);
-    std::vector<W> buf(std::min(block, rows) * cols);
+    const core::Plan held = scratch_plan<W>(std::min(block, rows) * cols);
+    const core::PoolScratch<W> buf(std::min(block, rows) * cols);
     for (uint64_t i0 = 0; i0 < rows; i0 += block) {
         const uint64_t i1 = std::min(rows, i0 + block);
         read_rows(x, i0, i1, buf.data());

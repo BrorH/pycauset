@@ -38,6 +38,9 @@ namespace pycauset::core {
 
 namespace {
 
+// A pass works by slices of this size (flush_view), and a view remembers which of them were written.
+constexpr size_t kSlice = size_t{256} << 20;
+
 struct View {
     void* p;
     size_t n;
@@ -47,6 +50,9 @@ struct View {
     // Bytes the writers reported into this view since a pass last wrote it (write_behind_account):
     // its share of State::pending, taken off when a pass writes the view or the view goes.
     std::shared_ptr<std::atomic<uint64_t>> reported = std::make_shared<std::atomic<uint64_t>>(0);
+    // Whether writers reported bytes into each slice since a pass last wrote it: under pressure only those leave the
+    // page cache (flush_view).
+    std::shared_ptr<std::atomic<bool>[]> written{new std::atomic<bool>[(n + kSlice - 1) / kSlice]()};
     // Raised by write_behind_unregister before it waits for the pass (which holds State::m): the
     // pass leaves the view at its next slice. A pass wrote the whole of a file being freed (a
     // 3.6 GB temporary dropped after Ctrl-C: 1-2 s more in `del`, tens of seconds while the disk
@@ -65,6 +71,7 @@ struct State {
         const char* b;
         size_t n;
         std::shared_ptr<std::atomic<uint64_t>> reported;
+        std::shared_ptr<std::atomic<bool>[]> written;
         std::shared_ptr<std::atomic<bool>> gone;  // the view's (View::gone)
         uint64_t id;  // unique per mapping: a freed file's address range is often the next one's
     };
@@ -138,8 +145,6 @@ State& state() {
 // that returns to it finds it in memory. A copy-on-write mapping (an opened file) has nothing
 // to write: its untouched pages are released to the file cache, its written pages to the
 // page file.
-constexpr size_t kSlice = size_t{256} << 20;
-
 // Writes [p, p + len) of a shared view to its file; false (and the system's error code in
 // `error`) when it was not written. Windows' FlushViewOfFile fails with ERROR_LOCK_VIOLATION
 // while workers are writing the pages: retried `attempts` times, 1 ms apart. One definition for
@@ -176,8 +181,11 @@ bool flush_view(const View& v, bool resident, bool drop, bool release_ok, bool e
         if (v.gone->load(std::memory_order_relaxed)) return false;  // being unmapped (its owner waits): unregister takes its bytes off
         const size_t len = std::min(kSlice, v.n - off);
         unsigned long error = 0;
+        std::atomic<bool>& mark = v.written[off / kSlice];
+        const bool reported = mark.exchange(false);  // (taken before its flush: bytes reported meanwhile mark it again)
         const bool written = !v.writable || flush_range(base + off, len, 50, error);
         all = all && written;
+        if (!written && reported) mark.store(true);
         // Never a range a running call's plan holds resident (Plan::held): only the plan decides
         // what of a call's memory stays. Written, its pages stay where the kernel uses them.
         const bool planned = release_ok && off >= keep && written && Plan::held(base + off, len) != 0;
@@ -197,11 +205,11 @@ bool flush_view(const View& v, bool resident, bool drop, bool release_ok, bool e
         // stay in the page cache, clean and free to reclaim. A copy-on-write mapping (an opened
         // file) is never discarded: its written pages exist nowhere else. Its pages are only
         // marked as the first to reclaim (MADV_COLD, Linux 5.4).
-        // `drop` (the caller's choice: pass_locked): they leave the page cache too (MADV_PAGEOUT, Linux 5.4: written
+        // `drop`, and `evict` for every slice: they leave the page cache too (MADV_PAGEOUT, Linux 5.4: written
         // already, so they are freed at once), and other programs find free memory instead of waiting for the kernel
         // to reclaim it. Only pages still mapped here go: before the unmapping below.
 #ifdef MADV_PAGEOUT
-        if (release && v.writable && drop) madvise(base + off, len, MADV_PAGEOUT);
+        if (release && v.writable && (evict || (drop && reported))) madvise(base + off, len, MADV_PAGEOUT);
 #endif
         if (release && v.writable) madvise(base + off, len, MADV_DONTNEED);
 #ifdef MADV_PAGEOUT
@@ -289,10 +297,10 @@ void pass_locked(State& s, bool drop = false, bool release = true, bool evict = 
     const auto t0 = std::chrono::steady_clock::now();
     for (const View& v : s.views) {
         const uint64_t r = v.reported->load();  // reported before this view's flush: written by it
-        // Under pressure only a view written since its last pass leaves the page cache (drop): a clean one, paged out
-        // under a call that reads it, came back from the disk after every pass, and those stalls held the level up
+        // Under pressure only the slices written since their last pass leave the page cache (drop): a clean one, paged
+        // out under a call that reads it, came back from the disk after every pass, and those stalls held the level up
         // (Out of Core.md). Given back for a call's room (evict), once and before the call, the clean ones leave too.
-        if (!flush_view(v, resident, evict || (drop && r != 0), release, evict)) continue;  // still unwritten: counted, and the speed left alone
+        if (!flush_view(v, resident, drop, release, evict)) continue;  // still unwritten: counted, and the speed left alone
         v.reported->fetch_sub(r);
         take_off_pending(s, r);
         reported += r;
@@ -459,7 +467,7 @@ void write_behind_register(void* view, size_t bytes, bool writable) {
         s.writable_views.fetch_add(1);
         std::lock_guard<std::mutex> rl(s.ranges_m);
         s.ranges.push_back(State::Range{static_cast<const char*>(view), bytes, s.views.back().reported,
-                                         s.views.back().gone, s.next_range_id++});
+                                         s.views.back().written, s.views.back().gone, s.next_range_id++});
     }
     if (!s.started) {
         s.started = true;
@@ -523,7 +531,7 @@ bool write_behind_tracks(const void* p) {
     return false;
 }
 
-void write_behind_account(const void* p, uint64_t bytes) {
+void write_behind_account(const void* p, uint64_t bytes, uint64_t extent) {
     io_ledger::mapped_written(p, bytes);  // (the I/O ledger: bytes written through a file's mapping)
     // Reported in steps per thread: one atomic add per step, not per row. The step is a quarter
     // of the budget shared by the threads (1-32 MB): bytes a thread has not reported yet are
@@ -536,11 +544,20 @@ void write_behind_account(const void* p, uint64_t bytes) {
         size_t n = 0;
         uint64_t bytes = 0;
         uint64_t id = 0;  // the mapping the bytes went into (checked at each step: see Range::id)
+        std::shared_ptr<std::atomic<bool>[]> written;
+        // The slices [q, q + extent) reaches are written (a load each, a store the first time after a pass).
+        void mark(const char* q, uint64_t extent) const {
+            const uint64_t first = static_cast<uint64_t>(q - b), end = std::min<uint64_t>(n, first + extent);
+            for (uint64_t k = first / kSlice; k * kSlice < end; ++k)
+                if (!written[k].load(std::memory_order_relaxed)) written[k].store(true);
+        }
     };
     thread_local Held held;
     const auto* q = static_cast<const char*>(p);
     if (held.b == nullptr || q < held.b || q >= held.b + held.n) held = Held{};
     held.bytes += bytes;
+    extent = std::max(extent, bytes);
+    if (held.b != nullptr) held.mark(q, extent);
     State& s = state();
     const uint64_t threads = std::max<uint64_t>(ThreadPool::get_num_threads(), 1);
     const uint64_t step = std::clamp<uint64_t>(s.budget.load(std::memory_order_relaxed) / (4 * threads), kMiB, 32 * kMiB);
@@ -561,6 +578,8 @@ void write_behind_account(const void* p, uint64_t bytes) {
         held.b = it->b;
         held.n = it->n;
         held.id = it->id;
+        held.written = it->written;
+        held.mark(q, extent);
         if (held.bytes < step) return;
         add = held.bytes;
         held.bytes = 0;

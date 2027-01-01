@@ -1196,7 +1196,8 @@ std::unique_ptr<MatrixBase> closure_block_product(const MatrixBase& a, const Mat
         if (!closure_product_rule(*unit)) return nullptr;
     }
     // X as nx x w (X^T for X @ M), its values.
-    std::vector<Z> xv(nx * w);
+    const core::Plan held_x = scratch_plan<Z>(nx * w);
+    const core::PoolScratch<Z> xv(nx * w);
     if (left) read_rows(x, 0, nx, xv.data());
     else read_rows(*x.transpose(), 0, nx, xv.data());
     bool imag = false;
@@ -1206,9 +1207,10 @@ std::unique_ptr<MatrixBase> closure_block_product(const MatrixBase& a, const Mat
     }
     const uint64_t W = imag ? 2 * w : w;  // [re | im] a row
     constexpr uint64_t kChunk = 16;
-    std::vector<double> y(n * W);
+    const core::Plan held_y = scratch_plan<double>(n * W + (nx + n) * std::min(W, kChunk));
+    const core::PoolScratch<double> y(n * W);
     {
-        std::vector<double> xc(nx * kChunk), yc(n * kChunk);
+        const core::PoolScratch<double> xc(nx * std::min(W, kChunk)), yc(n * std::min(W, kChunk));
         for (uint64_t c0 = 0; c0 < W; c0 += kChunk) {
             const uint64_t cw = std::min(kChunk, W - c0);
             for (uint64_t i = 0; i < nx; ++i)

@@ -120,7 +120,7 @@ typename rules::Rules<T>::Real norm1_estimate(const T* a, int64_t n, int p) {
 template <typename T>
 struct Powers {
     int64_t n;
-    std::vector<T> a, a2, a4, a6;
+    core::PoolScratch<T> a, a2, a4, a6;
 };
 
 // Al-Mohy & Higham's choice of the Pade degree m and the squarings s, as scipy's
@@ -142,7 +142,7 @@ void pick_pade(Powers<T>& p, bool upper, int& m, int& s) {
     for (int i = 0; i < 5; ++i) coeff[i] = static_cast<R>(coeff_d[i] * u_ratio);
     const R max_r = std::numeric_limits<R>::max();
 
-    std::vector<R> absA(static_cast<size_t>(n * n));
+    const core::PoolScratch<R> absA(static_cast<size_t>(n * n));
     each_row(n, [&](int64_t i) {
         for (int64_t j = 0; j < n; ++j) absA[i * n + j] = std::abs(p.a[i * n + j]);
     });
@@ -162,9 +162,7 @@ void pick_pade(Powers<T>& p, bool upper, int& m, int& s) {
     blas::gemv(CblasRowMajor, CblasTrans, n, n, R(1), absA.data(), n, x.data(), 1, R(0), y.data(), 1);
     R normA = largest();
 
-    p.a2.resize(n * n);
-    p.a4.resize(n * n);
-    p.a6.resize(n * n);
+    for (auto* power : {&p.a2, &p.a4, &p.a6}) *power = core::PoolScratch<T>(static_cast<size_t>(n * n));
     product(p.a.data(), p.a.data(), p.a2.data(), n, upper);
     product(p.a2.data(), p.a2.data(), p.a4.data(), n, upper);
     product(p.a4.data(), p.a2.data(), p.a6.data(), n, upper);
@@ -182,10 +180,10 @@ void pick_pade(Powers<T>& p, bool upper, int& m, int& s) {
     spin(2);  // |A|^11
     if (eta1 < theta[1] && largest() / normA / coeff[1] <= R(1)) { m = 5; return; }
 
-    std::vector<T> scratch;
+    core::PoolScratch<T> scratch;
     R d8;
     if (n < 400) {
-        scratch.resize(n * n);
+        scratch = core::PoolScratch<T>(static_cast<size_t>(n * n));
         product(p.a4.data(), p.a4.data(), scratch.data(), n, upper);
         d8 = std::pow(norm1(scratch.data(), n), R(0.125));
     } else {
@@ -283,8 +281,8 @@ void expm_typed(const MatrixBase& in, MatrixBase& out, bool upper, core::Plan& p
     }
     Powers<T> p;
     p.n = n;
-    p.a.reserve(static_cast<size_t>(n * n));
-    io::dense_rows<T>(in, [&](uint64_t r0, uint64_t r1, const T* a) { p.a.insert(p.a.end(), a, a + (r1 - r0) * n); });
+    p.a = core::PoolScratch<T>(static_cast<size_t>(n * n));
+    io::dense_rows<T>(in, [&](uint64_t r0, uint64_t r1, const T* a) { std::copy(a, a + (r1 - r0) * n, p.a.data() + r0 * n); });
     // The original diagonal and superdiagonal (Fragment 2.1 for a triangle).
     std::vector<std::complex<double>> diag(n), super(n > 0 ? n - 1 : 0);
     for (int64_t i = 0; i < n; ++i) diag[i] = rules::Rules<T>::to_complex(p.a[i * n + i]);
@@ -302,7 +300,7 @@ void expm_typed(const MatrixBase& in, MatrixBase& out, bool upper, core::Plan& p
     const T* a4 = p.a4.data();
     const T* a6 = p.a6.data();
     // U = A (sum of the odd coefficients' terms), V = sum of the even ones (scipy's pade_UV_calc).
-    std::vector<T> w(n * n);
+    const core::PoolScratch<T> w(static_cast<size_t>(n * n));
     if (m == 3) {
         const double b[] = {120.0, 60.0, 12.0};
         product(a2, a, u, n, upper);
@@ -338,7 +336,7 @@ void expm_typed(const MatrixBase& in, MatrixBase& out, bool upper, core::Plan& p
     } else if (m == 9) {
         const double b[] = {17643225600.0, 8821612800.0, 2075673600.0, 302702400.0, 30270240.0,
                             2162160.0,     110880.0,     3960.0,       90.0};
-        std::vector<T> a8(n * n);
+        const core::PoolScratch<T> a8(static_cast<size_t>(n * n));
         product(a4, a4, a8.data(), n, upper);
         each_row(n, [&](int64_t i) {
             for (int64_t j = i * n; j < (i + 1) * n; ++j) {
@@ -356,7 +354,7 @@ void expm_typed(const MatrixBase& in, MatrixBase& out, bool upper, core::Plan& p
                             182.0};
         // U = A (A6 (A6 + b11 A4 + b9 A2) + b7 A6 + b5 A4 + b3 A2 + b1 I)
         // V = A6 (b12 A6 + b10 A4 + b8 A2) + b6 A6 + b4 A4 + b2 A2 + b0 I
-        std::vector<T> q(n * n);
+        const core::PoolScratch<T> q(static_cast<size_t>(n * n));
         each_row(n, [&](int64_t i) {
             for (int64_t j = i * n; j < (i + 1) * n; ++j) {
                 const T t1 = a2[j], t2 = a4[j], t3 = a6[j];
@@ -631,8 +629,9 @@ void log_triangular(C* t, int64_t n) {
     const double theta[17] = {0.0,     1.59e-5, 2.31e-3, 1.94e-2, 6.21e-2, 1.28e-1, 2.06e-1, 2.88e-1, 3.67e-1,
                               4.39e-1, 5.03e-1, 5.60e-1, 6.09e-1, 6.52e-1, 6.89e-1, 7.21e-1, 7.49e-1};
     const size_t nn = static_cast<size_t>(n * n);
-    const std::vector<C> t0(t, t + nn);
-    auto at = [&](const std::vector<C>& m, int64_t i, int64_t j) { return Cd(m[j * n + i]); };
+    const core::PoolScratch<C> t0(nn);
+    std::copy(t, t + nn, t0.data());
+    auto at = [&](const core::PoolScratch<C>& m, int64_t i, int64_t j) { return Cd(m[j * n + i]); };
     // s0: the square roots after which the diagonal is within theta[7] of 1.
     int s0 = 0;
     {
@@ -696,7 +695,8 @@ void log_triangular(C* t, int64_t n) {
     }
     // R = T^(1 / 2^s) - I, its diagonal and superdiagonal formed with less cancellation where
     // the principal branch exists at T0 (no diagonal entry on the closed negative real axis).
-    std::vector<C> r(t, t + nn);
+    const core::PoolScratch<C> r(nn);
+    std::copy(t, t + nn, r.data());
     for (int64_t i = 0; i < n; ++i) r[i * n + i] -= C(1);
     bool principal = true;
     for (int64_t i = 0; i < n; ++i) {
@@ -710,7 +710,7 @@ void log_triangular(C* t, int64_t n) {
             r[(j + 1) * n + j] = C(fractional_power_superdiag(at(t0, j, j), at(t0, j + 1, j + 1), at(t0, j, j + 1), pw));
     }
     // U = 2^s sum_k alpha_k (I + beta_k R)^-1 R: the degree-m Gauss-Legendre rule on [0, 1].
-    std::vector<C> u(nn, C(0)), lhs(nn), rhs(nn);
+    const core::PoolScratch<C> u(nn, /*zeroed=*/true), lhs(nn), rhs(nn);
     for (int q = 0; q < m; ++q) {
         core::check_interrupt();
         const double beta = 0.5 + 0.5 * kNodes[m - 1][q], alpha = 0.5 * kWeights[m - 1][q];
@@ -744,7 +744,7 @@ Cd eigenvalue(std::complex<R> w, R) { return Cd(w); }
 // out (row-major) = Z X Z^H for column-major Z, X (the result's dtype).
 template <typename C>
 void back_transform(const C* z, const C* x, C* out, int64_t n) {
-    std::vector<C> y(static_cast<size_t>(n * n));
+    const core::PoolScratch<C> y(static_cast<size_t>(n * n));
     // Read as row-major, a column-major buffer is its matrix's transpose: Z X = op(z) op(x) with
     // both transposed, then (Z X) Z^H = y conj(z).
     gemm_panels<C>(CblasTrans, CblasTrans, n, n, n, z, n, x, n, y.data(), n);
@@ -762,16 +762,16 @@ SchurFunction schur_function_typed(const MatrixBase& in, bool log, bool upper, c
     SchurFunction res;
     debug_trace::set_last(log ? (upper ? "cpu.logm.triangular" : "cpu.logm.schur")
                               : (upper ? "cpu.sqrtm.triangular" : "cpu.sqrtm.schur"));
-    std::vector<T> t(nn);
+    core::PoolScratch<T> t(nn), z;
     io::dense_rows<T>(in, [&](uint64_t r0, uint64_t r1, const T* a) {
         each_row(static_cast<int64_t>(r1 - r0), [&](int64_t i) {
             for (int64_t j = 0; j < n; ++j) t[j * n + static_cast<int64_t>(r0) + i] = a[i * n + j];
         });
     });
-    std::vector<T> z, w(n);
+    std::vector<T> w(n);
     std::vector<R> wi(n, R(0));
     if (!upper) {
-        z.resize(nn);
+        z = core::PoolScratch<T>(nn);
         const lapack_int info =
             blocking(Work::Schur, blas::units<T>(blas::cost::gees(n)), [&] { return blas::gees(LAPACK_COL_MAJOR, n, t.data(), n, w.data(), wi.data(), z.data(), n); });
         if (info < 0) throw std::logic_error(std::string(op) + ": ?gees rejected argument " + std::to_string(-info));
@@ -814,16 +814,16 @@ SchurFunction schur_function_typed(const MatrixBase& in, bool log, bool upper, c
         back_transform(z.data(), t.data(), cls::expect<DenseMatrix<T>>(*res.value).data(PYCAUSET_RAW), n);
         return res;
     }
-    std::vector<C> ct(nn), cz;
+    core::PoolScratch<C> ct(nn), cz;
     for (size_t e = 0; e < nn; ++e) ct[e] = C(t[e]);
     if (!upper) {
-        cz.resize(nn);
+        cz = core::PoolScratch<C>(nn);
         for (size_t e = 0; e < nn; ++e) cz[e] = C(z[e]);
         std::vector<Cd> ev(n);
         for (int64_t i = 0; i < n; ++i) ev[i] = eigenvalue(w[i], wi[i]);
         triangularize_pairs(ct.data(), cz.data(), ev, n);
     }
-    { std::vector<T>().swap(t); std::vector<T>().swap(z); }
+    t = {}, z = {};
     if (log) log_triangular(ct.data(), n);
     else res.ill_conditioned = sqrt_schur(ct.data(), n, n);
     // A real input without an eigenvalue on the closed negative real axis has a real principal
@@ -878,10 +878,12 @@ std::unique_ptr<MatrixBase> expm(const MatrixBase& a, bool upper, core::Plan& pl
 
 // The input, Z, their complex forms and the products' scratch, in complex (a real operand's Schur form is taken in
 // complex: twice its width), and a complex operand's value; a real one's two are declared beside them.
+// Its scratch in memory: at the eigenvalues T and Z beside their complex copies (and the back transform's product); the
+// logarithm's own peak is complex, its T and Z with T0, R, U and the two sides of a solve.
 SchurCost schur_cost(uint64_t n, DataType dt, bool log, bool upper) {
     const double nn = static_cast<double>(n) * static_cast<double>(n) * (rules::element_bits(dt) / 8);
     const bool real = !is_complex_dtype(dt);
-    SchurCost c{lapack_cost(log ? "logm" : "sqrtm", dt, (real ? 10.0 : 6.0) * nn), {}};
+    SchurCost c{lapack_cost(log ? "logm" : "sqrtm", dt, (log ? (real ? 14.0 : 7.0) : real ? 6.0 : 4.0) * nn), {}};
     const Structure st = upper ? Structure::TRIANGULAR : Structure::DENSE;
     c.complex = c.returned("result", {n, n, promotion::resolve_complex(dt), st, upper}, core::How::Once);
     if (real) c.real = c.returned("real result", {n, n, dt, st, upper}, core::How::Once);

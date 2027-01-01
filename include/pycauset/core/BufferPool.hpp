@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <new>
 #include <type_traits>
+#include <utility>
 
 #include "pycauset/core/Keys.hpp"
 
@@ -66,7 +67,8 @@ void grant_give(Grant* grant, size_t bytes);
 
 // A kernel's scratch buffer of `count` T (a tile of rows read out of a structured operand), out of
 // the call's grant: a pool block, returned to both. Not initialized (`zeroed`: all zero), T a plain
-// value type. The C library's heap is the wrong place for these on Windows: it gives back the pages of a freed block of 128 KiB or
+// value type. An array of its elements, as far as one is asked for: empty by default, moved, and given back before
+// its scope ends by `x = {}`. The C library's heap is the wrong place for these on Windows: it gives back the pages of a freed block of 128 KiB or
 // more, so every tile's buffer faulted its pages in again (allocate, write, free: 33 us for
 // 128 KiB against 2.7 us for the write alone, 200 us for 1 MiB), and the same comparison of two
 // 1024 x 1024 float32 triangles took 0.2 to 1 ms. Smaller buffers are plain heap blocks (the
@@ -74,27 +76,40 @@ void grant_give(Grant* grant, size_t bytes);
 template <typename T>
 class PoolScratch {
 public:
+    PoolScratch() = default;
     explicit PoolScratch(size_t count, bool zeroed = false)
-        : bytes_(std::max<size_t>(count, 1) * sizeof(T)), from_(grant_take(bytes_)),
-          p_(static_cast<T*>(pool_acquire(PYCAUSET_SCRATCH, bytes_, zeroed))) {
+        : count_(count), from_(grant_take(bytes())), p_(static_cast<T*>(pool_acquire(PYCAUSET_SCRATCH, bytes(), zeroed))) {
         static_assert(std::is_trivially_copyable_v<T>, "PoolScratch holds plain values");
         if (!p_) {
-            grant_give(from_, bytes_);
+            grant_give(from_, bytes());
             throw std::bad_alloc();
         }
     }
     ~PoolScratch() {
-        pool_release(p_, bytes_);
-        grant_give(from_, bytes_);
+        if (!p_) return;
+        pool_release(p_, bytes());
+        grant_give(from_, bytes());
     }
-    PoolScratch(const PoolScratch&) = delete;
-    PoolScratch& operator=(const PoolScratch&) = delete;
+    PoolScratch(PoolScratch&& o) noexcept
+        : count_(std::exchange(o.count_, 0)), from_(std::exchange(o.from_, nullptr)), p_(std::exchange(o.p_, nullptr)) {}
+    PoolScratch& operator=(PoolScratch&& o) noexcept {
+        PoolScratch old(std::move(*this));
+        count_ = std::exchange(o.count_, 0), from_ = std::exchange(o.from_, nullptr), p_ = std::exchange(o.p_, nullptr);
+        return *this;
+    }
     T* get() const { return p_; }
+    T* data() const { return p_; }
+    size_t size() const { return count_; }
+    bool empty() const { return count_ == 0; }
+    T& operator[](size_t i) const { return p_[i]; }
+    T* begin() const { return p_; }
+    T* end() const { return p_ + count_; }
 
 private:
-    size_t bytes_;
-    Grant* from_;
-    T* p_;
+    size_t bytes() const { return std::max<size_t>(count_, 1) * sizeof(T); }
+    size_t count_ = 0;
+    Grant* from_ = nullptr;
+    T* p_ = nullptr;
 };
 
 }  // namespace pycauset::core

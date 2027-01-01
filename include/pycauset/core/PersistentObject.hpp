@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <complex>
 
@@ -51,7 +52,7 @@ public:
     // The same for a write of these byte runs only (MemoryMapper::WriteRun): a loaded file's
     // write is charged the pages it writes (MemoryMapper::private_charge), and the storage is
     // copied first only when that charge does not fit the memory budget.
-    void ensure_unique(const std::vector<WriteRun>& runs);
+    void ensure_unique(std::span<const WriteRun> runs);
     // The write gate of a call that writes every stored byte, each once, through the sink
     // (core/Stored.hpp's write_whole): as ensure_unique, but a fresh storage stays fresh, so a new
     // result past the memory filled whole (`full`, `ones`) takes the explicit route.
@@ -167,7 +168,7 @@ protected:
                            bool create_new = true);
 
     void copy_storage_now(bool bytes);  // replace the storage by a private copy (RAM or a temp file); !bytes: a new one, not copied (a whole write follows)
-    void gate(const std::vector<WriteRun>& runs, bool whole);  // ensure_unique and its whole form
+    void gate(std::span<const WriteRun> runs, bool whole);  // ensure_unique and its whole form
 
     
     static std::string resolve_backing_file(const std::string& requested,

@@ -406,6 +406,42 @@ def test_a_file_that_is_read_again_and_again_stays_in_the_page_cache_under_press
     assert read <= 3 * 8 * n * n, f"{read / MIB:.0f} MB read back of a {8 * n * n / MIB:.0f} MB file"
 
 
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc (Linux; the only system that pages out)")
+def test_only_the_slices_written_since_a_pass_leave_the_page_cache():
+    # What was written was kept per file: the last bytes of a 293 MB file, written after a pass, pushed all of it out of
+    # the page cache, and the next call read the 256 MB before them back from the disk. It is kept per 256 MB slice.
+    def read_bytes() -> int:
+        return next(int(line.split()[1]) for line in open("/proc/self/io") if line.startswith("read_bytes:"))
+
+    n = 6200
+    threads = pc.get_num_threads()
+    try:
+        with _MappedWrites():
+            unread = pc.zeros((9000, 9000), dtype=pc.float64)  # (mapped and not in memory: the passes release pages)
+            m = pc.zeros((n, n), dtype=pc.float64)
+            assert _in_file(m) and _in_file(unread)
+            v = pc.matrix(np.ones((n, 4)))
+            pc.set_num_threads(1)  # (front to back)
+            native._set_write_budget(20 * MIB)  # a pass every 10 MB: 5 MB are left at the end
+            with _Pressure(1):
+                m.fill(2.5)
+                native._set_io_hints(False, True, False)  # no pass until every page is mapped in
+                to_np(m @ v)
+                passes = native._write_behind_passes()
+                native._set_io_hints(True, True, False)
+                assert _wait_for(lambda: native._write_behind_passes() >= passes + 2, 10)
+                before = read_bytes()
+                got = to_np(m @ v)
+                read = read_bytes() - before
+    finally:
+        native._set_io_hints(True, True, True)
+        native._set_write_budget(0)
+        pc.set_num_threads(threads)
+    assert np.array_equal(got, np.full((n, 4), 2.5 * n))
+    last = 8 * n * n - 256 * MIB
+    assert read <= last + 8 * MIB, f"{read / MIB:.0f} MB read back; {last / MIB:.0f} MB were written last"
+
+
 def test_reported_bytes_of_a_freed_file_do_not_stay_counted():
     """Bytes a writer reported into a file freed before a pass stayed in the
     write-behind's unwritten count: the next file's writers waited on them, and a pause could not

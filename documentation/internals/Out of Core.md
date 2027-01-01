@@ -404,9 +404,9 @@ its writers reported, the resident parts). A background thread reads it every 20
   release them from the process) while the part of the mapped files not yet in memory could fill
   the memory left above the reserve (the resident part is already outside the available figure,
   on every system: MemoryGovernor), while memory is rising or high, and whenever the writers reported half their budget;
-  under pressure on Linux a mapping written since its last pass also leaves the page cache
-  (`MADV_PAGEOUT`), so other programs find free memory instead of waiting for reclaim. One with
-  nothing written since stays there: its pages are clean, and the kernel takes them back by itself.
+  under pressure on Linux the 256 MB slices of a mapping that were written since their last pass also
+  leave the page cache (`MADV_PAGEOUT`), so other programs find free memory instead of waiting for
+  reclaim. A slice with nothing written since stays there, whatever is written beside it: its pages are clean, and the kernel takes them back by itself.
   Paged out too, a file that a call reads again and again came back from the disk after every pass,
   and the stalls of those reads kept the level up after its cause was gone (`eigvals_arnoldi` of a
   72 MB file: 9 s, not done in 55 s). Before a plan refuses a call for memory, the clean ones
