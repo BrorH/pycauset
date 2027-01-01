@@ -91,13 +91,20 @@ inline py::object matrix_bitwise(const MatrixBase& a, const py::object& other, p
     return py::cast(without_gil([](auto& a, auto& b, auto& op) { return std::shared_ptr<MatrixBase>(pycauset::bitwise(a, b, op).release()); }, a, *b, op));
 }
 
-// Construct a structure of a dtype given by name, through the one factory.
+// A zero matrix of structure s and a dtype given by name.
 template <typename StructureBase>
-std::shared_ptr<StructureBase> make_structure(uint64_t rows, uint64_t cols, pycauset::Structure s, const py::object& dtype) {
-    auto obj = pycauset::ObjectFactory::create_matrix(rows, cols, dtype_arg(dtype), s, "");
-    auto& typed = pycauset::cls::expect<StructureBase>(*obj);  // the factory made structure s
-    obj.release();
-    return std::shared_ptr<StructureBase>(&typed);
+std::shared_ptr<StructureBase> make_structure(uint64_t rows, uint64_t cols, pycauset::Structure s, const py::object& dtype,
+                                              bool has_diagonal = false) {
+    const pycauset::core::Shape shape{rows, cols, dtype_arg(dtype), s, has_diagonal};
+    return pycauset::as_class<StructureBase>(pycauset::new_matrix(shape, pycauset::core::How::Placed).out);
+}
+
+// A bool matrix of class M, each entry 1 with probability p.
+template <typename M>
+std::shared_ptr<MatrixBase> random_bits(const pycauset::core::Shape& shape, double p, std::optional<uint64_t> seed) {
+    auto made = pycauset::new_matrix(shape, pycauset::core::How::Placed);
+    pycauset::cls::expect<M>(*made.out).fill_random(p, seed);
+    return std::move(made.out);
 }
 
 inline py::object symmetric_from_triangular(const MatrixBase& source, pycauset::Structure kind) {
@@ -238,7 +245,7 @@ inline std::shared_ptr<MatrixBase> matmul_mm(const MatrixBase& a, const MatrixBa
     // are the engine's own kernels.
     const bool blas = pycauset::is_blas_dtype(a.get_data_type()) || pycauset::is_blas_dtype(b.get_data_type());
     return std::shared_ptr<MatrixBase>(
-        without_gil(GilPolicy{.work = Work::Cubic, .blas = blas}, [](auto& a, auto& b) { return pycauset::dispatch_matmul(a, b); }, a, b).release());
+        without_gil(GilPolicy{.work = ::Work::Cubic, .blas = blas}, [](auto& a, auto& b) { return pycauset::dispatch_matmul(a, b); }, a, b).release());
 }
 
 inline std::shared_ptr<VectorBase> matvec(const MatrixBase& a, const VectorBase& v) {
@@ -691,8 +698,7 @@ void bind_matrix_classes(py::module_& m) {
         .def_static(
             "random",
             [](SizeArg rows, std::optional<SizeArg> cols, double p, std::optional<uint64_t> seed) {
-                auto out = DenseBitMatrix::random(dim_arg(rows), dim_arg(cols.value_or(rows)), p, "", seed);
-                return std::shared_ptr<MatrixBase>(out.release());
+                return random_bits<DenseBitMatrix>(pycauset::core::Shape::of<bool>(dim_arg(rows), dim_arg(cols.value_or(rows))), p, seed);
             },
             py::arg("rows"), py::arg("cols") = std::nullopt, py::arg("p") = 0.5, py::arg("seed") = std::nullopt,
             "Random bit (dtype 'bool') matrix; each entry is 1 with probability p.");
@@ -708,20 +714,15 @@ void bind_matrix_classes(py::module_& m) {
                  if (!exact)
                      throw py::type_error(std::string("TriangularMatrix: has_diagonal must be a bool, not ") +
                                           Py_TYPE(has_diagonal.ptr())->tp_name);
-                 pycauset::MatrixOptions opts;
-                 opts.has_diagonal = has_diagonal.cast<bool>();
-                 auto m = pycauset::make_matrix(pycauset::Structure::TRIANGULAR, dtype_arg(dtype), dim_arg(n), dim_arg(n), "", opts);
-                 auto& typed = cls::expect<TriangularMatrixBase>(*m);
-                 m.release();
-                 return std::shared_ptr<TriangularMatrixBase>(&typed);
+                 return make_structure<TriangularMatrixBase>(dim_arg(n), dim_arg(n), pycauset::Structure::TRIANGULAR, dtype,
+                                                             has_diagonal.cast<bool>());
              }),
              py::arg("n"), py::arg("dtype") = "float64", py::arg("has_diagonal") = py::bool_(false))
         .def_property_readonly("has_diagonal", &TriangularMatrixBase::has_diagonal)
         .def_static(
             "random",
             [](SizeArg n, double p, std::optional<uint64_t> seed) {
-                auto out = TriangularBitMatrix::random(dim_arg(n), p, "", seed);
-                return std::shared_ptr<MatrixBase>(out.release());
+                return random_bits<TriangularBitMatrix>(pycauset::core::Shape::of<bool>(dim_arg(n), dim_arg(n), pycauset::Structure::TRIANGULAR), p, seed);
             },
             py::arg("n"), py::arg("p") = 0.5, py::arg("seed") = std::nullopt,
             "Random strictly upper-triangular bit (dtype 'bool') matrix; each entry is 1 with probability p.");
@@ -840,19 +841,20 @@ void bind_matrix_classes(py::module_& m) {
             const auto bytes = static_cast<uint64_t>(info.size * info.itemsize);
             py::object out;
             std::shared_ptr<MemoryMapper> mp;
+            pycauset::core::Plan plan;  // (the storage's, while it is filled)
             if (s == S::VECTOR) {
-                auto v = pycauset::visit_dtype(dt, [&](auto tag) -> std::shared_ptr<VectorBase> {
-                    return std::make_shared<typename pycauset::DenseVectorOf<typename decltype(tag)::type>::type>(rows, "");
-                });
+                auto made = pycauset::new_vector(rows, dt, pycauset::core::How::Once);
+                plan = std::move(made.plan);
+                std::shared_ptr<VectorBase> v = std::move(made.out);
                 v->set_seed(seed);
                 v->set_scalar(scalar);
                 v->set_transposed(is_transposed);
                 mp = v->shared_mapper();
                 out = py::cast(v);
             } else {
-                pycauset::MatrixOptions opts;
-                opts.has_diagonal = has_diagonal;
-                std::shared_ptr<MatrixBase> mat(pycauset::make_matrix(s, dt, rows, cols, "", opts).release());
+                auto made = pycauset::new_matrix({rows, cols, dt, s, has_diagonal}, pycauset::core::How::Once);
+                plan = std::move(made.plan);
+                std::shared_ptr<MatrixBase> mat = std::move(made.out);
                 mat->set_seed(seed);
                 mat->set_scalar(scalar);
                 mat->set_transposed(is_transposed);

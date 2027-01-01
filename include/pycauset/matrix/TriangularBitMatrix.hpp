@@ -83,12 +83,7 @@ public:
     PYCAUSET_DOOR(raw_read) const uint64_t* data(key::Read) const { return static_cast<const uint64_t*>(require_mapper()->get_data(PYCAUSET_READ)); }
     PYCAUSET_DOOR(raw_write) uint64_t* data(key::Raw) { return static_cast<uint64_t*>(require_mapper()->get_data(PYCAUSET_RAW)); }
 
-    // Factory method for random matrices
-    static std::unique_ptr<TriangularMatrix<bool>> random(uint64_t n, double density,
-                                                const std::string& backing_file = "",
-                                                std::optional<uint64_t> seed = std::nullopt);
-
-private:
+    // Each entry 1 with probability `density`; the seed used is recorded.
     void fill_random(double density, std::optional<uint64_t> seed = std::nullopt);
 };
 

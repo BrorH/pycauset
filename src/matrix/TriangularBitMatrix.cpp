@@ -158,14 +158,6 @@ double TriangularMatrix<bool>::element_as_double(uint64_t i, uint64_t j) const {
     return pycauset::view_value(get(i, j), scalar_, false).real();
 }
 
-std::unique_ptr<TriangularMatrix<bool>> TriangularMatrix<bool>::random(uint64_t n, double density,
-                                                   const std::string& backing_file,
-                                                   std::optional<uint64_t> seed) {
-    auto mat = std::make_unique<TriangularMatrix<bool>>(n, backing_file);
-    mat->fill_random(density, seed);
-    return mat;
-}
-
 std::unique_ptr<MatrixBase> TriangularMatrix<bool>::transpose() const {
     return transposed_clone();
 }

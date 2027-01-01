@@ -366,10 +366,15 @@ write their own routes, the others state their bytes and storages to a shared co
 there by a plan of its own (`made_matrix`, `made_vector`, math/EntryPlan.hpp). Under
 their plans (`Cost::makes_all`) the call's storage is bounded by what it and the plans nested in it declared, and storage of 1 MiB or
 more placed any other way is a breach of the I/O check ("undeclared"). Not yet, and what the `entry_plan` of a
-number of bytes, `Cost::bound_storage` and the match by bytes stay for: the gathers (`gathered`), the payload of
-`save` and `save_npy`, the order layer (the relations' matrices, its row pass, the sprinkler), and the makers outside the
-engine's operations (imports, factories, the order layer: F3); their storage is still matched to their
-plan by its bytes (`Plan::place`), and they clear their memory themselves (`UninitializedStorage`).
+number of bytes, `Cost::bound_storage` and the match by bytes stay for: the payload of `save` and `save_npy`, and the
+order layer (the relations' matrices, its row pass, the sprinkler); their storage is still matched to their plan by
+its bytes (`Plan::place`).
+
+Indexing and the bindings are on it too: every gather (`gathered`, Gather.cpp), NumPy imports, `pc.zeros` and the other
+constructors, the values of an indexed assignment (`new_matrix`, `new_vector`, math/EntryPlan.hpp: one new storage and
+its plan, never the destination's, since an operand is often read in while the call's destination is open). A result
+whose length is not known before is counted first: `positions_of` (nonzero, argwhere, a mask) counts the set bits under
+one plan, then declares its vectors at their exact length in a second. Nothing is sized by a guess.
 
 ### 3.7 The write-behind and the resident part
 MEMORY_SAFETY.md's mechanisms stay. Their inputs come from the budget: the dirty-data budget is a

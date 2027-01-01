@@ -21,7 +21,7 @@
 #include "pycauset/vector/DenseVector.hpp"
 #include "pycauset/vector/VectorBase.hpp"
 
-#include "pycauset/core/ObjectFactory.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 
 #include <cstdint>
 #include <cstring>
@@ -254,30 +254,17 @@ inline NumpyLayout numpy_layout(const py::array& array_in, ImportAs as) {
 
 inline std::shared_ptr<MatrixBase> matrix_from_numpy(const py::array& array) {
     const NumpyLayout l = numpy_layout(array, ImportAs::Matrix);
-    // No RAM check: allocation puts an object the memory budget has no room for in a file.
-    // Every element is written by fill_from_numpy, so RAM storage is not zeroed first (it was
-    // zeroed, then overwritten: pc.matrix(ndarray) 0.8x NumPy's copy). Bool
-    // rows are packed into words that may leave stride padding unwritten: those stay zeroed.
-    std::shared_ptr<MatrixBase> out;
-    {
-        std::optional<pycauset::UninitializedStorage> u;
-        if (l.dt != DataType::BIT) u.emplace();
-        out = pycauset::ObjectFactory::create_matrix(l.rows, l.cols, l.dt, pycauset::Structure::DENSE);
-    }
-    fill_from_numpy(l.data, l.s0, l.s1, l.rows, l.cols, l.dt, *out);
-    return out;
+    // (What the memory has no room for goes to a file, by its plan.)
+    auto made = pycauset::new_matrix({l.rows, l.cols, l.dt}, pycauset::every_value(l.dt));
+    fill_from_numpy(l.data, l.s0, l.s1, l.rows, l.cols, l.dt, *made.out);
+    return std::move(made.out);
 }
 
 inline std::shared_ptr<VectorBase> vector_from_numpy(const py::array& array) {
     const NumpyLayout l = numpy_layout(array, ImportAs::Vector);
-    std::shared_ptr<VectorBase> out;
-    {
-        std::optional<pycauset::UninitializedStorage> u;  // as matrix_from_numpy
-        if (l.dt != DataType::BIT) u.emplace();
-        out = pycauset::ObjectFactory::create_vector(l.cols, l.dt, pycauset::Structure::VECTOR);
-    }
-    fill_from_numpy(l.data, l.s0, l.s1, l.rows, l.cols, l.dt, *out);
-    return out;
+    auto made = pycauset::new_vector(l.cols, l.dt, pycauset::every_value(l.dt));
+    fill_from_numpy(l.data, l.s0, l.s1, l.rows, l.cols, l.dt, *made.out);
+    return std::move(made.out);
 }
 
 }  // namespace pycauset_bindings::numpy_import
