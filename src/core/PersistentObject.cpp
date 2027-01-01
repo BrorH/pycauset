@@ -87,6 +87,15 @@ pycauset::core::Plan PersistentObject::open_write(std::span<const WriteRun> runs
     return plan;
 }
 
+void PersistentObject::block_write(uint64_t count, uint64_t bits, void (*f)(void*), void* g) {
+    const uint64_t size = mapper_->get_data_size();
+    const WriteRun all{0, size, 0, 1};
+    const pycauset::core::Plan plan = open_write({&all, 1}, std::min(size, count * bits / 8), false, pycauset::EntryCost({}));
+    pycauset::core::RangeWriter to(*mapper_, false);
+    f(g);
+    to.wrote(0, size, count, (bits + 7) / 8);
+}
+
 // The write gate's question: whether a write of `runs` must go to a storage of this object's own first.
 bool PersistentObject::shared_before(std::span<const WriteRun> runs) {
     if (policy_ == WritePolicy::ReadOnly)

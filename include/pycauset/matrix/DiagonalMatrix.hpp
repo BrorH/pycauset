@@ -1,5 +1,6 @@
 #pragma once
 
+#include "pycauset/core/Targets.hpp"
 #include "pycauset/core/Doors.hpp"
 #include "pycauset/core/Keys.hpp"
 
@@ -61,14 +62,24 @@ public:
     DiagonalMatrix(uint64_t n, std::shared_ptr<MemoryMapper> mapper)
         : DiagonalMatrixBase(n, std::move(mapper), pycauset::Structure::DIAGONAL, MatrixTraits<T>::data_type) {}
 
-    PYCAUSET_DOOR(element) void set(uint64_t i, uint64_t j, T value, key::Element = PYCAUSET_CALLER_ELEMENT) {
-        ensure_unique();
-        if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
-        if (i != j) {
-            if (value != T(0)) throw std::invalid_argument("Cannot set off-diagonal element to non-zero");
-            return;
-        }
-        data(PYCAUSET_RAW)[i] = value;
+    PYCAUSET_DOOR(element) void set(uint64_t i, uint64_t j, T value, key::Element = PYCAUSET_CALLER_ELEMENT) { set_many(Targets{{&i, 1}, {&j, 1}}, &value, 0); }
+
+    // set() for n elements, all or nothing: every position and value is checked before the first write. Value k is
+    // values[k * step] (step 0: one for all).
+    PYCAUSET_DOOR(element) void set_many(const Targets& targets, const T* values, size_t step) {
+        uint64_t count = 0;
+        targets.each([&](size_t k, uint64_t i, uint64_t j) {
+            if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
+            if (i == j) ++count;
+            else if (values[k * step] != T(0)) throw std::invalid_argument("Cannot set off-diagonal element to non-zero");
+        });
+        if (count == 0) return;
+        write_block(count, 8 * sizeof(T), [&] {
+            T* const d = data(PYCAUSET_RAW);
+            targets.each([&](size_t k, uint64_t i, uint64_t j) {
+                if (i == j) d[i] = values[k * step];
+            });
+        });
     }
 
     T get_diagonal(uint64_t i) const {

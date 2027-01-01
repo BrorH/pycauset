@@ -30,6 +30,12 @@ PYCAUSET_DOOR(element) inline void put_bit(uint64_t* words, uint64_t k, bool on)
     words[k / 64] = on ? words[k / 64] | bit : words[k / 64] & ~bit;
 }
 
+// f(k) for each set bit k of words' first nbits bits, in order (the padding past them is not read).
+template <typename F>
+PYCAUSET_SCALAR_INLINE void for_each_bit(const uint64_t* words, uint64_t nbits, F&& f) {
+    for (uint64_t q = 0; q * 64 < nbits; ++q)
+        for (uint64_t v = words[q] & low_bits(nbits - q * 64); v; v &= v - 1) f(q * 64 + static_cast<uint64_t>(std::countr_zero(v)));
+}
 // Bits [bit, bit + n) of a word array set to x.
 inline void fill_bits(uint64_t* w, uint64_t bit, uint64_t n, bool x) {
     while (n > 0) {
@@ -85,6 +91,23 @@ void put_bits(uint64_t* dst, uint64_t n, const At& at, bool run, const uint64_t*
         acc = (acc & ~(uint64_t{1} << (j % 64))) | (v << (j % 64));
     }
     dst[w] = acc;
+}
+
+// The set bits of a mask's first nbits bits, bit b standing for bit `at` + b of dst: the k-th is set to bit x0 + k * step of
+// src (step 0 or 1). A word of the mask at a time.
+inline void put_masked_bits(uint64_t* dst, uint64_t at, const uint64_t* mask, uint64_t nbits, const uint64_t* src, uint64_t x0, uint64_t step) {
+    const uint64_t sh = at % 64, one = step == 0 && bit_at(src, x0) ? ~uint64_t{0} : 0;
+    uint64_t* const d = dst + word_of(at);
+    for (uint64_t q = 0; q * 64 < nbits; ++q) {
+        const uint64_t m = mask[q] & low_bits(nbits - q * 64);
+        if (m == 0) continue;
+        uint64_t v = one & m;
+        if (step)
+            for (uint64_t left = m; left; left &= left - 1)
+                if (bit_at(src, x0++)) v |= left & (~left + 1);
+        d[q] = (d[q] & ~(m << sh)) | (v << sh);
+        if (sh && (m >> (64 - sh))) d[q + 1] = (d[q + 1] & ~(m >> (64 - sh))) | (v >> (64 - sh));
+    }
 }
 
 // Bit storage: bits [b0, b0 + len) of a packed row (64 per word, bit k of word w is element

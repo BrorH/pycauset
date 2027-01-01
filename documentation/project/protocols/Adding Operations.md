@@ -366,7 +366,7 @@ rest with engine tests, or say in the PR why it does not apply:
 | Which class an operand is (never `dynamic_cast`): `cls::as<C>(m)` (a question, counted), `cls::expect<C>(m)` (the class the caller made or dispatched on; throws otherwise), and the named questions `bit_view`, `closure`, `lazy_closure`, `causal` (a causal matrix as the order layer reads it), `view_bits`, `plain_bits`, `stored_diagonal`, `data<T>`; `cls::with_view<V>(m, f)`: a view over bits as its typed class, whatever its cell type | `cls::` | `core/ClassQuestions.hpp` |
 | A kernel that exists for a few dtypes only: `visit_dtype_in<Ts...>(dtype, f)` (whether `dtype` is one of them) | `visit_dtype_in` | `core/DTypeDispatch.hpp` |
 | A vector as a 1 × n matrix | `as_row_matrix(v)` | `math/VectorOps.hpp` |
-| Gathers, scatters, masks, index results (nonzero, argwhere, A[mask]) | `gather_rows`, `gather_dense`, `scatter_dense`, `index_positions` | `math/Gather.hpp` |
+| Gathers, scatters, masks, index results (nonzero, argwhere, A[mask]) | `gather_rows`, `gather_dense`, `scatter_dense`, `index_positions`; what is selected: `Positions`, `MaskSelection`, `Targets` (`core/Targets.hpp`) | `math/Gather.hpp` |
 | Bit helpers (64 bits at an offset, bytes from bits, 64 × 64 transposes) | `bits64_at`, `transpose_bits64`, ... (`math/RawRows.hpp`); `unpack_bits`, `pack_bytes`, `select_words` | `core/BitWords.hpp` |
 | Scheduling a loop by its work (any loop of few heavy items: `ParallelFor` runs fewer than 32 items on the calling thread) | `ParallelBlocks(n, work_per_item, f)` | `core/ParallelUtils.hpp` |
 | Writing a result's stored values (dense, packed, a vector) through the sink | `io::Stored` (`write` / `done`, typed: `rows<T>()`) | `include/pycauset/core/Stored.hpp` |

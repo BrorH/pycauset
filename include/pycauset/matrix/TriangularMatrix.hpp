@@ -156,12 +156,13 @@ public:
                                               : (has_diagonal_ ? "Upper triangular" : "Strictly upper triangular"));
         });
         if (inside == 0) return;
-        ensure_unique();
-        char* base = static_cast<char*>(require_mapper()->get_data(PYCAUSET_RAW));
-        targets.each([&](size_t k, uint64_t i, uint64_t j) {
-            if (outside(i, j)) return;
-            if (t) std::swap(i, j);
-            reinterpret_cast<T*>(base + get_row_offset(i))[has_diagonal_ ? (j - i) : (j - (i + 1))] = values[k * step];
+        write_block(inside, 8 * sizeof(T), [&] {
+            char* base = static_cast<char*>(require_mapper()->get_data(PYCAUSET_RAW));
+            targets.each([&](size_t k, uint64_t i, uint64_t j) {
+                if (outside(i, j)) return;
+                if (t) std::swap(i, j);
+                reinterpret_cast<T*>(base + get_row_offset(i))[has_diagonal_ ? (j - i) : (j - (i + 1))] = values[k * step];
+            });
         });
     }
 

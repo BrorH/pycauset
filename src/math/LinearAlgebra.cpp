@@ -537,7 +537,7 @@ std::unique_ptr<MatrixBase> pending_product_window(const MatrixBase& mat, Positi
             if (!out) out = zeros({rows.size(), width, dt});
             ScatterValues values;
             values.matrix = piece.get();
-            if (!scatter_dense(*out, Positions::run(a0 - r0, a1 - a0), Positions::run(s0 - c0, s1 - s0), false, values))
+            if (!scatter_dense(*out, {Positions::run(a0 - r0, a1 - a0), Positions::run(s0 - c0, s1 - s0)}, values))
                 throw std::logic_error("pending_product_window: the window is not dense");
         }
     }
@@ -604,7 +604,7 @@ std::unique_ptr<VectorBase> pending_product_diagonal(const MatrixBase& mat, int6
         if (!out) out = zeros({1, n, dt});
         ScatterValues values;
         values.matrix = row.get();
-        if (!scatter_dense(*out, Positions::run(0, 1), Positions::run(b0, b1 - b0), false, values))
+        if (!scatter_dense(*out, {Positions::run(0, 1), Positions::run(b0, b1 - b0)}, values))
             throw std::logic_error("pending_product_diagonal: the result is not dense");
     }
     debug_trace::set_last("lazy.diagonal");

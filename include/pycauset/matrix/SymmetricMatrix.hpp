@@ -161,15 +161,16 @@ public:
         });
         if (targets.size() == 0) return;
         check_pairs(targets, values, step);
-        ensure_unique();
-        uint8_t* base = static_cast<uint8_t*>(this->require_mapper()->get_data(PYCAUSET_RAW));
-        targets.each([&](size_t k, uint64_t i, uint64_t j) {
-            T value = values[k * step];
-            if (i > j) {
-                std::swap(i, j);
-                value = mirror(value);  // the mirror is an involution: storing A(i,j) from A(j,i)
-            }
-            *reinterpret_cast<T*>(base + get_row_offset(i) + (j - i) * sizeof(T)) = value;
+        write_block(targets.size(), 8 * sizeof(T), [&] {
+            uint8_t* base = static_cast<uint8_t*>(this->require_mapper()->get_data(PYCAUSET_RAW));
+            targets.each([&](size_t k, uint64_t i, uint64_t j) {
+                T value = values[k * step];
+                if (i > j) {
+                    std::swap(i, j);
+                    value = mirror(value);  // the mirror is an involution: storing A(i,j) from A(j,i)
+                }
+                *reinterpret_cast<T*>(base + get_row_offset(i) + (j - i) * sizeof(T)) = value;
+            });
         });
     }
 
@@ -294,6 +295,14 @@ private:
                                         std::to_string(j) + ", " + std::to_string(i) + ") values that are not mirrors of each " +
                                         "other in " + kind_name() + " matrix");
         };
+        if (t.mask) {  // (each position once) the pairs with both in the mask
+            t.mask->hold_whole();
+            t.each([&](size_t k, uint64_t i, uint64_t j) {
+                if (i >= j) return;
+                if (const auto other = t.mask->find(j, i)) clash(i, j, k, *other);
+            });
+            return;
+        }
         if (t.paired) {  // (index arrays: few positions) the last write of each
             std::unordered_map<uint64_t, size_t> last;
             t.each([&](size_t k, uint64_t i, uint64_t j) { if (i != j) last[i * rows() + j] = k; });

@@ -186,6 +186,29 @@ std::unique_ptr<MatrixBase> write_out(const MatrixBase& a) {
     return convert(a, a.get_data_type(), Keep::Dense);
 }
 
+void fold_view(MatrixBase& a) {
+    const std::complex<double> s = a.get_scalar();
+    const bool conj = a.is_conjugated();
+    const auto view = [](MatrixBase& m, std::complex<double> factor, bool conjugated) { m.set_scalar(factor), m.set_conjugated(conjugated); };
+    if (s == std::complex<double>(1.0, 0.0) && !(conj && is_complex_dtype(a.get_data_type()))) return a.set_conjugated(false);
+    if (MatrixBase& own = a.written_matrix(); &own != &a) {  // (a view over a causal matrix's bits)
+        view(own, s, conj);
+        fold_view(own);
+        return view(a, 1.0, false);
+    }
+    const auto values = core::compute_into(a, [&] { return convert(a, a.get_data_type(), Keep::Structure); });
+    if (!values) return;
+    // (A window: its values into the storage it shares with its matrix, its own copy from then on.)
+    view(a, 1.0, false);
+    try {
+        if (!scatter_dense(a, {Positions::run(0, a.rows()), Positions::run(0, a.cols())}, {values.get()}))
+            throw std::logic_error("fold_view: a view of this class does not take its values");
+    } catch (...) {
+        view(a, s, conj);
+        throw;
+    }
+}
+
 namespace {
 struct WriteOutRecipe : LazyRecipe {
     std::shared_ptr<const MatrixBase> a;
