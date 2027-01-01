@@ -37,7 +37,7 @@ struct SliceInfo {
     py::ssize_t start;
     py::ssize_t step;
     uint64_t length;
-    IndexList indices;  // (`length` of them)
+    std::unique_ptr<IndexList> indices;  // (`length` of them; a slice pays one pointer)
 };
 
 struct ParsedIndex {

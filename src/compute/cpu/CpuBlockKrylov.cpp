@@ -578,12 +578,15 @@ core::Cost krylov_cost(const MatrixBase& a, double basis, double held, double pa
     return c;
 }
 
+// The block solver's own: a product's two n x w blocks are buffers of the grant, held whatever the room (BlockKrylov::apply;
+// the check's pass is up to 16 columns wide, 8 for a few values).
 KrylovCost block_krylov_cost(const MatrixBase& a, cpu::TopkKind kind, int k, int m, const char* op) {
     const uint64_t n = a.rows(), w = matrix_block_width(a), mcap = block_krylov_subspace(a, k, m, kind);
     // At least the first basis's mcap / w products (each restart more; how many is not known before).
     const double passes = static_cast<double>(mcap / std::max<uint64_t>(w, 1)), mc = static_cast<double>(mcap);
-    const uint64_t ritz_cols = std::min<uint64_t>(mcap, static_cast<uint64_t>(k) + 2 * w) + 4 * w;
+    const uint64_t ritz_cols = std::min<uint64_t>(mcap, static_cast<uint64_t>(k) + 2 * w) + 2 * w;
     KrylovCost c{krylov_cost(a, 0.0, 4.0 * mc * mc + static_cast<double>(n) * static_cast<double>(ritz_cols), passes, op), {}};
+    c.scratch<double>(2 * n * (k > 4 ? std::max<uint64_t>(w, 16) : std::max<uint64_t>(w, 8)));
     c.v = c.temp("krylov V", core::Shape::of<double>(mcap, n), core::How::Placed);
     c.w = c.temp("krylov W", core::Shape::of<double>(mcap, n), core::How::Placed);
     c.routes[0].sweeps = [ops = c.n_operands, passes](int i, uint64_t) {
@@ -592,6 +595,13 @@ KrylovCost block_krylov_cost(const MatrixBase& a, cpu::TopkKind kind, int k, int
         return i == ops ? core::Sweeps{passes, 1} : core::Sweeps{1, 1};  // (V; W)
     };
     return c;
+}
+
+// The vectors' matrix handed over whole, not copied.
+static void keep_vectors(BlockVectors& out, Mat X) {
+    const auto kept = std::make_shared<const Mat>(std::move(X));
+    out.n = static_cast<uint64_t>(kept->rows());
+    out.X = std::shared_ptr<const double[]>(kept, kept->data());
 }
 
 // The top-k eigenvalues of a real operator of the given kind, by |value| descending, each checked
@@ -632,10 +642,8 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, cpu::T
         if (col == n) {
             // The zero matrix: every vector is an eigenvector (of 0); the first k unit vectors.
             if (vectors) {
-                vectors->n = n;
-                vectors->X = core::PoolScratch<double>(n * static_cast<uint64_t>(k), /*zeroed=*/true);
+                keep_vectors(*vectors, Mat::Identity(static_cast<Eigen::Index>(n), k));
                 for (int t = 0; t < k; ++t) {
-                    vectors->X[static_cast<uint64_t>(t) * n + static_cast<uint64_t>(t)] = 1.0;
                     vectors->col.push_back(t);
                     vectors->sign.push_back(0);
                 }
@@ -872,9 +880,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, cpu::T
                         }
                     }
                     if (vectors) {  // X = V Yr: unit Ritz vectors (Re y, Im y of a unit y for a pair)
-                        vectors->n = n;
-                        vectors->X = core::PoolScratch<double>(static_cast<size_t>(X.size()));
-                        std::copy(X.data(), X.data() + X.size(), vectors->X.data());
+                        keep_vectors(*vectors, std::move(X));
                     }
                     return vals;
                 }
