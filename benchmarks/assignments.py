@@ -39,7 +39,8 @@ def _cases(x: np.ndarray, rng) -> list[tuple[str, object, object]]:
         ("M[a:b, c:d] = c", (half, half), one), ("M[a:b, c:d] = V", (half, half), x[half, half]),
         ("M[::2, ::2] = c", (step, step), one), ("M[::2, ::2] = V", (step, step), x[step, step]),
         ("M[rows] = c", some, one), ("M[:, cols] = V", (slice(None), some), x[:, some]), ("M[order] = V", order, x),
-        ("M[i] = c", 1, one), ("M[:, j] = v", (slice(None), 1), x[0].copy()), ("M[i, :] = v", (1, slice(None)), x[0].copy()),
+        ("M[i] = c", 1, one), ("M[:, j] = v", (slice(None), 1), x[0].copy()),
+        ("M[i, :] = v", (1, slice(None)), x[0].copy()),
         ("M[i, j] = c", (2, 3), one), ("M[mask] = c", mask, one), ("M[mask] = v", mask, x[mask]),
         ("M[rows, cols] = c", (some, some), one),
     ]
@@ -51,11 +52,12 @@ def main() -> None:
     ap.add_argument("--dtypes", nargs="*", default=["float64", "int8", "bool"])
     ap.add_argument("--only", default="", help="the cases whose name holds this")
     ap.add_argument("--budget", type=float, default=0.1, help="seconds a case")
-    ap.add_argument("--commit", default="", help="the commit of the build on PYTHONPATH, where it lies outside a checkout")
+    ap.add_argument("--commit", default="", help="the commit of a build that lies outside a checkout")
     add_arguments(ap)
     args = ap.parse_args()
     package = Path(pc.__file__).resolve().parents[1]  # (an older build on PYTHONPATH: its commit is the one measured)
-    rev = args.commit or subprocess.run(["git", "-C", str(package), "rev-parse", "--short=8", "HEAD"], capture_output=True, text=True).stdout.strip()
+    head = ["git", "-C", str(package), "rev-parse", "--short=8", "HEAD"]
+    rev = args.commit or subprocess.run(head, capture_output=True, text=True).stdout.strip()
     rec = Run("assignments", args, settings={"threads": pc.get_num_threads(), "measured_commit": rev or "unknown"})
     for n in args.n:
         for dt in args.dtypes:
@@ -86,7 +88,7 @@ def main() -> None:
 
             for name, value, theirs in (("M[...] = c", x[0, 0].item(), x[0, 0].item()), ("M[...] = V", V, x)):
                 run(name, "shared", lambda value=value: ours(value), lambda theirs=theirs: a.__setitem__(..., theirs))
-            if dt.startswith("float"):  # (a small integer sum that would overflow takes a wider dtype, and `out` refuses it)
+            if dt.startswith("float"):  # (a sum of small integers may take a wider dtype: `out` refuses it)
                 m, V, out = pc.matrix(x), pc.matrix(x), pc.matrix(x)
                 a, o = x.copy(), x.copy()
                 run("M += V", "matrix", lambda: m.__iadd__(V), lambda: a.__iadd__(x))

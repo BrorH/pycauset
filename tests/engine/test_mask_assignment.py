@@ -1,9 +1,9 @@
 """M[mask] = value and v[mask] = value: the mask's own bits walked as the values are written, NumPy the oracle."""
 
+import pycauset as pc
+
 import numpy as np
 import pytest
-
-import pycauset as pc
 
 from tests.conftest import pinned_room
 
@@ -62,7 +62,8 @@ def _strict_upper(x):
 
 
 CLASSES = {
-    "diagonal": (lambda x: pc.diag(np.diag(x).copy()), lambda x: np.diag(np.diag(x)), lambda m: m & np.eye(N, dtype=bool)),
+    "diagonal": (lambda x: pc.diag(np.diag(x).copy()), lambda x: np.diag(np.diag(x)),
+                 lambda m: m & np.eye(N, dtype=bool)),
     "triangular": (lambda x: pc.triu(pc.matrix(x)), np.triu, np.triu),
     "causal": (lambda x: pc.causal_matrix(_strict_upper(x != 0)), lambda x: _strict_upper(x != 0), _strict_upper),
     "symmetric": (lambda x: (lambda a: a + a.T)(pc.matrix(x)), lambda x: x + x.T, lambda m: m | m.T),

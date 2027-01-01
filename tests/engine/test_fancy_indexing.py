@@ -611,7 +611,8 @@ def test_slices_reach_the_kernels_without_a_list(dtype, transposed):
 
 
 @pytest.mark.parametrize("turned", [False, True])
-@pytest.mark.parametrize("dtype", ["bool", "int8", "uint8", "int16", "uint16", "int32", "uint32", "int64", "uint64", "float16",
+@pytest.mark.parametrize("dtype", ["bool", "int8", "uint8", "int16", "uint16", "int32", "uint32", "int64", "uint64",
+                                   "float16",
                                    "float32", "float64", "complex64", "complex128"])
 def test_every_dtype_writes_every_kind_of_grid(dtype, turned):
     """One walk of the storage's lines for both orientations and every selection of an axis (a uint64's values have the
@@ -626,7 +627,8 @@ def test_every_dtype_writes_every_kind_of_grid(dtype, turned):
             grid = np.ix_(np.arange(want.shape[0])[rows], np.arange(want.shape[1])[cols])
             key = (rows, cols) if isinstance(rows, slice) or isinstance(cols, slice) else grid
             shape = want[grid].shape
-            for value in (np.ones((), dtype)[()], rng.integers(0, 2, shape).astype(dtype), rng.integers(0, 2, (shape[0], 1)).astype(dtype)):
+            column = (shape[0], 1)
+            for value in (np.ones((), dtype)[()], *(rng.integers(0, 2, s).astype(dtype) for s in (shape, column))):
                 m[key] = value
                 want[grid] = value
                 np.testing.assert_array_equal(np.asarray(m), want, err_msg=f"{rows}, {cols}")
