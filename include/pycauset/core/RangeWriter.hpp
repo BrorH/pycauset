@@ -115,12 +115,12 @@ WriteRoute choose_write_route(MemoryMapper& m, bool whole, bool scattered = fals
 // `m`'s data), a fresh file past the memory takes the explicit route; else the mapping, its bytes
 // reported to the write-behind as they are written. A copy into a new storage (a copy of the
 // same class, an unpickled payload) comes here: through the mapping, a fresh Windows file's first
-// writes cost the zero fill below them (up to 2x its size written: catalog 537). `written_next`: the
-// caller writes on into the copy's pages at once (the storage of its own a write in part makes:
-// PersistentObject::open_write), so it stays in the mapping: written explicitly, those pages were read
-// back (review of PR 646 on Linux: +13% to disk, 0.95 GiB read back).
-void copy_into(MemoryMapper& m, const void* src, size_t bytes, bool written_next = false);
-void copy_into(MemoryMapper& m, const MemoryMapper& src, bool written_next = false);  // (all of m's bytes, from the first of src's)
+// writes cost the zero fill below them (up to 2x its size written: catalog 537). So does the storage of its own
+// that a write in part makes (PersistentObject::separate): left in the mapping for the write after it, a 23 GB copy
+// read 37 GB and wrote 40 on Windows.
+void copy_into(MemoryMapper& m, const void* src, size_t bytes);
+// (All of m's bytes, from the first of src's, read as the stored-rows source reads a storage once.)
+void copy_into(MemoryMapper& m, const MemoryMapper& src);
 
 class RangeWriter {
 public:

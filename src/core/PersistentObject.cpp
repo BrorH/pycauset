@@ -13,6 +13,7 @@
 #include "pycauset/core/StorageUtils.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/RangeWriter.hpp"
+#include "pycauset/core/StoredRows.hpp"
 #include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 
@@ -124,10 +125,14 @@ pycauset::core::Plan PersistentObject::separate(bool whole, pycauset::EntryCost 
     const auto id = cost.returned("the written matrix's own storage", pycauset::core::Shape::vector<uint8_t>(size),
                                   pycauset::core::How::Once);
     const pycauset::core::Operand left{mapper_.get(), size};
-    if (!whole) cost.storages = {&left, 1};
+    if (!whole) {  // (the copy reads a file by pieces, the next one read while this one is written)
+        cost.storages = {&left, 1};
+        if (!mapper_->is_heap() && cost.work == 0)
+            cost.work = std::min(size / 4, 2 * pycauset::io::kStreamPieceBytes), cost.need = pycauset::Work::wanted;
+    }
     pycauset::core::Plan plan = pycauset::entry_plan(cost);
     const auto own = plan.make_vector(id)->shared_mapper();
-    if (!whole) pycauset::core::copy_into(*own, *mapper_, /*written_next=*/true);
+    if (!whole) pycauset::core::copy_into(*own, *mapper_);
     adopt_storage(own);
     return plan;
 }

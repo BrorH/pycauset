@@ -18,6 +18,7 @@
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/ReadRoute.hpp"
+#include "pycauset/core/StoredRows.hpp"
 #include "pycauset/core/WriteBehind.hpp"
 
 #ifdef _WIN32
@@ -138,40 +139,40 @@ WriteRoute choose_write_route(MemoryMapper& m, bool whole, bool scattered) {
     return r;
 }
 
-void copy_into(MemoryMapper& m, const MemoryMapper& src, bool written_next) {
-    copy_into(m, src.get_data(PYCAUSET_READ), m.get_data_size(), written_next);
-}
-
-void copy_into(MemoryMapper& m, const void* src, size_t bytes, bool written_next) {
+// m's bytes [0, bytes) from `from`, up the file a piece at a time on the pool's threads (a new Windows file's first
+// write far up fills the file below it with zeros, which are written, read back and written again). `src`: the storage
+// `from` is the first byte of, none for memory of no storage: its pieces come from the stored-rows source, on its read route.
+static void copy_pieces(MemoryMapper& m, const char* from, size_t bytes, const MemoryMapper* src) {
     if (bytes == 0) return;
-    RangeWriter w(m, !written_next && bytes == m.get_data_size());
-    const char* from = static_cast<const char*>(src);
-    if (!w.explicit_route()) {
-        // Up the file, a segment at a time on the pool's threads: a new Windows file's first write far up fills the file
-        // below it with zeros, which are written, read back and written again (pieces handed out over the whole
-        // file: a 23 GB copy read 37 GB and wrote 40).
-        constexpr uint64_t kSegment = uint64_t{64} << 20;
-        for (uint64_t at = 0; at < bytes; at += kSegment) {
-            if (at != 0) check_interrupt();
-            const uint64_t n = std::min<uint64_t>(kSegment, bytes - at);
-            char* to = w.get(at, n);
-            ParallelCopy(to, from + at, n);
-            w.put(to, at, n);
+    RangeWriter w(m, bytes == m.get_data_size());
+    const bool file = src && !src->is_heap();
+    const ReadRoute route = file ? choose_read_route(*src) : ReadRoute{};
+    const access::Layout L = io::pitched_rows(from, bytes, 1, file);
+    const uint64_t a = w.route().file_offset;
+    io::StoredRows(L, io::pieces_by_bytes(L, 0, bytes, 1, io::kStreamPieceBytes), io::Passes::once, {},
+                   route.explicit_route() ? &route : nullptr).for_each([&](const io::RowPiece& q) {
+        if (!w.explicit_route()) {
+            char* const to = w.get(q.r0, q.r1 - q.r0);
+            ParallelCopy(to, q.data, q.r1 - q.r0);
+            return w.put(to, q.r0, q.r1 - q.r0);
         }
-        return;
-    }
-    // A piece per stripe of the file (none across two: no buffer of its own), on the pool's threads.
-    const uint64_t a = w.route().file_offset, k0 = a / RangeWriter::kStripe;
-    const uint64_t count = (a + bytes - 1) / RangeWriter::kStripe - k0 + 1;
-    ParallelFor(0, static_cast<size_t>(count), [&](size_t k) {
-        const uint64_t lo = std::max(a, (k0 + k) * RangeWriter::kStripe) - a;
-        const uint64_t hi = std::min<uint64_t>(a + bytes, (k0 + k + 1) * RangeWriter::kStripe) - a;
-        char* p = w.get(lo, hi - lo);
-        std::memcpy(p, from + lo, static_cast<size_t>(hi - lo));
-        w.put(p, lo, hi - lo);
+        // A part per stripe of the file (none across two: no buffer of its own).
+        const uint64_t k0 = (a + q.r0) / RangeWriter::kStripe;
+        ParallelForFew(static_cast<size_t>((a + q.r1 - 1) / RangeWriter::kStripe - k0 + 1), [&](size_t k) {
+            const uint64_t lo = std::max(a + q.r0, (k0 + k) * RangeWriter::kStripe) - a;
+            const uint64_t hi = std::min(a + q.r1, (k0 + k + 1) * RangeWriter::kStripe) - a;
+            char* const p = w.get(lo, hi - lo);
+            std::memcpy(p, q.data + (lo - q.r0), static_cast<size_t>(hi - lo));
+            w.put(p, lo, hi - lo);
+        });
     });
     w.finish();
 }
+
+void copy_into(MemoryMapper& m, const MemoryMapper& src) {
+    copy_pieces(m, static_cast<const char*>(src.get_data(PYCAUSET_READ)), m.get_data_size(), &src);
+}
+void copy_into(MemoryMapper& m, const void* src, size_t bytes) { copy_pieces(m, static_cast<const char*>(src), bytes, nullptr); }
 
 struct RangeWriter::Stripe {
     char* p = nullptr;          // file bytes [s * kStripe, ...) of the stripe

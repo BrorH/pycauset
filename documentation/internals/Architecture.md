@@ -1242,7 +1242,7 @@ date.
 - `src/math/StructureChecks.cpp`
 - `src/math/VectorOps.cpp`
 
-**`read.access`**: the access planner: where a logical element is stored (math/Access); 27 files outside its own.
+**`read.access`**: the access planner: where a logical element is stored (math/Access); 28 files outside its own.
 
 - `include/pycauset/core/Stored.hpp`
 - `include/pycauset/core/StoredRows.hpp`
@@ -1258,6 +1258,7 @@ date.
 - `src/compute/cpu/CpuSolverMatvec.cpp`
 - `src/compute/ooc/SlabLu.cpp`
 - `src/compute/ooc/TiledGemm.cpp`
+- `src/core/RangeWriter.cpp`
 - `src/core/ReadRoute.cpp`
 - `src/core/Stored.cpp`
 - `src/core/StoredRows.cpp`
@@ -1293,9 +1294,10 @@ date.
 - `src/math/Values.hpp`
 - `src/order/StoredBits.cpp`
 
-**`read.route_direct`**: the read route asked directly, beside the source (core/ReadRoute); 4 files outside its own.
+**`read.route_direct`**: the read route asked directly, beside the source (core/ReadRoute); 5 files outside its own.
 
 - `src/bindings/bind_persistence.cpp`
+- `src/core/RangeWriter.cpp`
 - `src/math/Elementwise.cpp`
 - `src/math/ReduceFamily.hpp`
 - `src/order/StoredBits.cpp`
@@ -1477,7 +1479,7 @@ date.
 - `src/order/families/Products.cpp`
 - `src/order/families/Sweeps.cpp`
 
-**`run.long`**: Ctrl-C and progress inside a routine (core/LongRun); 28 files outside its own.
+**`run.long`**: Ctrl-C and progress inside a routine (core/LongRun); 27 files outside its own.
 
 - `include/pycauset/compute/cpu/WorkEstimate.hpp`
 - `include/pycauset/core/ParallelUtils.hpp`
@@ -1498,7 +1500,6 @@ date.
 - `src/compute/ooc/TiledGemm.cpp`
 - `src/compute/ooc/TiledGemm.hpp`
 - `src/core/ParallelUtils.cpp`
-- `src/core/RangeWriter.cpp`
 - `src/core/ReadRoute.cpp`
 - `src/core/WriteBehind.cpp`
 - `src/math/StreamFamily.hpp`
