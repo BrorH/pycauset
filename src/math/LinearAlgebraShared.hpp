@@ -7,6 +7,7 @@
 #include "pycauset/math/Compare.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/DerivedCache.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/ExactSum.hpp"
 #include <cstdio>
 #include "pycauset/math/ScalarOps.hpp"

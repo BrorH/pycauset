@@ -76,17 +76,14 @@ Sizes sizes(const MatrixBase& a, const MatrixBase& b, uint64_t f, uint64_t kc_ma
     return s;
 }
 
-// The panel product's route for the entry's plan (cpu::int_panel_route, cpu::panel_route): its
+// The panel product's working memory for the entry's plan (cpu::int_panel_bytes, cpu::panel_bytes): its
 // buffers wanted a panel each. Its least is kLeastBytes of them, held whatever the plan grants (as
 // the bands' first 64 MB, math/Access.hpp, and the writer's least band, Stored::held_rows): one
 // row each was the least a plan could claim, and with no room (a 300 MB cgroup holding A and B)
 // it granted none: 6,000 x 6,037 one-row ?gemm calls, 10 minutes for 2 s of work.
-core::Route route(const MatrixBase& a, const MatrixBase& b, uint64_t f, uint64_t kc_max, bool exact) {
+uint64_t wanted(const MatrixBase& a, const MatrixBase& b, uint64_t f, uint64_t kc_max, bool exact) {
     const uint64_t n = std::max<uint64_t>(b.cols(), 1);
-    core::Route r;
-    r.name = "ram.panels";
-    r.work_want = f * elems(n, sizes(a, b, f, kc_max, exact, std::numeric_limits<uint64_t>::max()));
-    return r;
+    return f * elems(n, sizes(a, b, f, kc_max, exact, std::numeric_limits<uint64_t>::max()));
 }
 
 template <typename F, typename R>
@@ -184,25 +181,25 @@ std::optional<Exact> exact_panel(uint64_t k, int128 A, int128 B) {
 }
 }  // namespace
 
-std::optional<core::Route> cpu::int_panel_route(const MatrixBase& a, const MatrixBase& b, int128 A, int128 B) {
+std::optional<uint64_t> cpu::int_panel_bytes(const MatrixBase& a, const MatrixBase& b, int128 A, int128 B) {
     const auto e = exact_panel(a.cols(), A, B);
     if (!e) return std::nullopt;
-    return route(a, b, e->f32 ? sizeof(float) : sizeof(double), e->kc, true);
+    return wanted(a, b, e->f32 ? sizeof(float) : sizeof(double), e->kc, true);
 }
 
-core::Route cpu::panel_route(const MatrixBase& a, const MatrixBase& b, DataType t) {
+uint64_t cpu::panel_bytes(const MatrixBase& a, const MatrixBase& b, DataType t) {
     uint64_t f = 0;
     visit_dtype(t, [&](auto tag) {
         if constexpr (rules::is_blas_v<typename decltype(tag)::type>) f = sizeof(typename decltype(tag)::type);
     });
-    if (!f) throw std::logic_error("panel_route: a BLAS dtype");
-    return route(a, b, f, a.cols(), false);
+    if (!f) throw std::logic_error("panel_bytes: a BLAS dtype");
+    return wanted(a, b, f, a.cols(), false);
 }
 
 // Kernel contract: a and b any classes and views whose values are integers (integer or bool
 // dtypes), |a| <= A and |b| <= B (the value bounds, exact integers); result a DenseMatrix<R> of an
 // integer dtype, a.rows() x b.cols(), plain, that holds every partial sum (k A B within R); `work`
-// the bytes of the entry plan's route (int_panel_route; Plan::working). False (nothing written)
+// the bytes the entry's plan grants (of int_panel_bytes; Plan::working). False (nothing written)
 // outside exact_panel's panels. Then the caller's exact kernels decide.
 bool cpu::int_product_panels(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, int128 A, int128 B,
                              uint64_t work) {
@@ -233,7 +230,7 @@ bool cpu::int_product_panels(const MatrixBase& a, const MatrixBase& b, MatrixBas
 // the full K (B's k-panels when B is wide: a panel each), never written out whole; one ?gemm a
 // block. For a thin product of an operand not stored in T (catalog 556: an int32 file times a
 // float64 X of 4 columns was written out whole as float64, 16 GB, then read back): one pass.
-// Its panels are the shape's alone (sizes()): the entry's plan (panel_route) claims them.
+// Its panels are the shape's alone (sizes()): the entry's plan claims them (panel_bytes).
 void cpu::product_panels(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {
     if (b.rows() != a.cols() || result.rows() != a.rows() || result.cols() != b.cols() || result.is_subview() ||
         result.is_transposed() || result.get_structure() != Structure::DENSE)

@@ -247,30 +247,6 @@ TEST(MemoryBudget, AClaimsTakenBuffersAreCountedOnce) {
     g.set_pressure_override(-1);
 }
 
-// keep_resident leaves out a claim made for the range's own pages (a plan's RAM route over a
-// file: matvec_cost), and counts any other claim against them (a 128 MB file in a 346 MB
-// container was let go at every pass while its own route's claim was counted).
-TEST(MemoryBudget, AClaimForTheRangeIsNotCountedAgainstKeepingIt) {
-    namespace b = pycauset::core::budget;
-    MemoryGovernor& g = MemoryGovernor::instance();
-    const uint64_t mb = uint64_t{1} << 20, want = 64 * mb, bytes = 128 * mb;
-    if (b::room() < 4 * want) GTEST_SKIP() << "too little free memory";
-    const std::unique_ptr<char[]> range(new char[bytes]);  // (untouched: none of it resident)
-    g.set_available_override(g.get_safety_margin() + want + 32 * mb);  // room for part of the range
-    uint64_t other = 0, own = 0;
-    {
-        const b::Claim c(want, want);
-        other = b::keep_resident(range.get(), bytes, 0);
-    }
-    {
-        const b::Claim c(want, want, b::Pages{range.get(), bytes});
-        own = b::keep_resident(range.get(), bytes, 0);
-    }
-    g.set_available_override(0);
-    EXPECT_LT(own, bytes);
-    EXPECT_GE(own, other + want - mb);
-}
-
 #ifndef _WIN32
 // Another file's held pages already in memory (the write-behind's resident part, Windows) are
 // outside the available figure: they are not counted against keeping a range again. Counted

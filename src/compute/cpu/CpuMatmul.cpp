@@ -5,6 +5,7 @@
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/Access.hpp"
 #include "pycauset/math/DtypeRules.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/compute/cpu/CpuSolver.hpp"
@@ -28,7 +29,6 @@
 #include <stdexcept>
 #include <algorithm>
 #include <cmath>
-#include <deque>
 #include <bit>
 #include <type_traits>
 #include <vector>
@@ -235,9 +235,14 @@ namespace {
     }
 
     // B^T as packed rows (n x k bits). B is plain (the caller writes views out).
-    std::unique_ptr<DenseBitMatrix> bit_transpose_rows(const DenseMatrix<bool>& b) {
-        auto bt = std::make_unique<DenseBitMatrix>(b.cols(), b.rows(), "");
-        values::bit_words(*b.transposed_clone(), *bt);
+    // (Known here, below the call's entry: a plan of its own, inside the call's.)
+    std::unique_ptr<MatrixBase> bit_transpose_rows(const DenseMatrix<bool>& b) {
+        const MatrixBase* in[] = {&b};
+        EntryCost cost(in);
+        const core::StoreId id = cost.temp("B^T's bits", core::Shape::of<bool>(b.cols(), b.rows()), core::How::Placed);
+        core::Plan plan = entry_plan(cost);
+        auto bt = plan.make(id);
+        values::bit_words(*b.transposed_clone(), cls::expect<DenseMatrix<bool>>(*bt));
         return bt;
     }
 
@@ -245,7 +250,8 @@ namespace {
     inline void bit_popcount_matmul(const DenseMatrix<bool>& a, const DenseMatrix<bool>& b,
                                     DenseMatrix<int32_t>& c) {
         const uint64_t wpr = a.stride_bytes() / 8;
-        const auto bt = bit_transpose_rows(b);
+        const auto held = bit_transpose_rows(b);
+        const auto* bt = &cls::expect<DenseMatrix<bool>>(*held);
         if (bt->stride_bytes() / 8 != wpr) throw std::logic_error("bit matmul: row strides differ");
         bit_rows_product(a.data(PYCAUSET_READ), bt->data(PYCAUSET_READ), a.rows(), b.cols(), wpr, a.cols(), false, c);
     }
@@ -439,50 +445,25 @@ namespace {
 // The digits of k terms whose operands' magnitudes have at most `bits` bits: width w with
 // k 2^(2w - 2) < 2^53, p of them (one spare: balanced digits reach 2^(wp - 1)); p 0 when no width
 // is exact (w < 2).
-struct SplitDigits {
-    int w = 0, p = 0;
-};
-SplitDigits split_digits(uint64_t k, int bits) {
+cpu::IntDigits split_digits(uint64_t k, int bits) {
     const int w = (55 - std::bit_width(k)) / 2;  // bit_width(k) + 2w - 2 <= 53
     if (w < 2) return {};
-    return {w, (bits + w - 1) / w + 1};
+    return {w, (bits + w - 1) / w + 1, {}, {}, {}, {}};
 }
 
 template <typename R>
-bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b, DenseMatrix<R>& c) {
+bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b, DenseMatrix<R>& c, const cpu::IntDigits& digits, core::Plan& plan) {
     const uint64_t m = a.rows(), k = a.cols(), n = b.cols();
-    if (m == 0 || n == 0 || k == 0) return false;
     if (a.get_scalar() != std::complex<double>(1.0, 0.0) || b.get_scalar() != std::complex<double>(1.0, 0.0)) return false;
     if (c.is_transposed() || c.is_subview() || c.rows() != c.base_rows() || c.cols() != c.base_cols()) return false;
-    if (split_digits(k, 0).p == 0) return false;
-    // The digit count from the largest magnitude, one spare (balanced digits reach 2^(wp - 1)).
-    auto magnitude = [](const DenseMatrix<R>& x) {
-        const R* d = x.data(PYCAUSET_READ);
-        const uint64_t len = x.base_rows() * x.base_cols();
-        uint64_t mx = 0;
-        for (uint64_t q = 0; q < len; ++q) {
-            const R v = d[q];
-            uint64_t u;
-            if constexpr (rules::Rules<R>::kind == rules::Kind::Signed) u = v < 0 ? uint64_t(0) - static_cast<uint64_t>(v) : static_cast<uint64_t>(v);
-            else u = static_cast<uint64_t>(v);
-            mx = std::max(mx, u);
-        }
-        return mx;
-    };
-    const SplitDigits digits = split_digits(k, std::max(std::bit_width(magnitude(a)), std::bit_width(magnitude(b))));
     const int w = digits.w, p = digits.p;
     // (No RAM check: its buffers are storage, on disk past RAM. Declining here ran the 128-bit loop,
     // hours instead of minutes, on the memory state of the moment.)
-    // Digit matrices, row-major m x k and k x n; flags: which digits are not all zero.
-    auto split = [&](const DenseMatrix<R>& x, uint64_t rows, uint64_t cols, std::vector<std::unique_ptr<DenseMatrix<double>>>& out,
-                     std::vector<char>& nonzero) {
-        out.resize(p);
-        {
-            UninitializedStorage u;  // every digit is written below
-            for (int t = 0; t < p; ++t) out[t] = std::make_unique<DenseMatrix<double>>(rows, cols, std::string());
-        }
-        std::deque<io::Stored> dst;
-        for (int t = 0; t < p; ++t) dst.emplace_back(*out[t], /*whole=*/true);
+    // The digits of an operand (rows x cols) in one storage, its row i the row i of digit 0, of digit 1, ...: digit t
+    // is the matrix from column t cols on, `p cols` apart. Flags: which digits are not all zero.
+    auto split = [&](const DenseMatrix<R>& x, uint64_t rows, uint64_t cols, MatrixBase& out, std::vector<char>& nonzero) {
+        io::Stored dst(out, /*whole=*/true);
+        auto put = dst.rows<double>();
         const R* src = x.data(PYCAUSET_READ) + x.row_offset() * x.base_cols() + x.col_offset();
         const uint64_t ld = x.base_cols();
         const bool tr = x.is_transposed();
@@ -492,49 +473,42 @@ bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b
         for (auto& f : nz) f.store(0, std::memory_order_relaxed);
         ParallelFor(0, rows, [&](size_t i) {
             std::vector<char> local(p, 0);
-            std::vector<double*> row(p);
-            for (int t = 0; t < p; ++t) row[t] = dst[t].rows<double>().span(i, cols);
+            double* const row = put.span(i, p * cols);
             for (uint64_t j = 0; j < cols; ++j) {
                 int128 v = int128(tr ? src[j * ld + i] : src[i * ld + j]);
                 for (int t = 0; t < p; ++t) {
                     const int64_t d = static_cast<int64_t>((v + int128(half)) & mask) - half;
-                    row[t][j] = static_cast<double>(d);
+                    row[t * cols + j] = static_cast<double>(d);
                     local[t] |= d != 0;
                     v = (v - int128(d)) >> w;
                 }
             }
-            for (int t = 0; t < p; ++t) {
-                dst[t].rows<double>().put_span(row[t], i, cols);
+            put.put_span(row, i, p * cols);
+            for (int t = 0; t < p; ++t)
                 if (local[t]) nz[t].store(1, std::memory_order_relaxed);
-            }
         });
-        for (io::Stored& d : dst) d.finish();
+        dst.finish();
         nonzero.resize(p);
         for (int t = 0; t < p; ++t) nonzero[t] = nz[t].load();
     };
-    std::vector<std::unique_ptr<DenseMatrix<double>>> ad, bd;
+    const auto ad = plan.make(digits.a), bd = plan.make(digits.b);
     std::vector<char> anz, bnz;
-    split(a, m, k, ad, anz);
-    split(b, k, n, bd, bnz);
-    std::unique_ptr<DenseMatrix<double>> cbuf;
-    {
-        UninitializedStorage u;
-        cbuf = std::make_unique<DenseMatrix<double>>(m, n, std::string());
-    }
-    // The 128-bit accumulator is storage too (16 bytes a result element, 40 GB at n = 50,000: as
-    // a heap vector it took the RAM outside every plan): two int64 words an element, zeroed,
-    // in a file past the budget's room (page-aligned there, 64-byte aligned in RAM).
-    const auto accbuf = std::make_unique<DenseMatrix<int64_t>>(m, 2 * n, std::string());
-    int128* const acc = reinterpret_cast<int128*>(accbuf->data(PYCAUSET_RAW));
-    const double* cd = cbuf->data(PYCAUSET_READ);
+    split(a, m, k, *ad, anz);
+    split(b, k, n, *bd, bnz);
+    const double* const as = cls::expect<DenseMatrix<double>>(*ad).data(PYCAUSET_READ);
+    const double* const bs = cls::expect<DenseMatrix<double>>(*bd).data(PYCAUSET_READ);
+    const auto product = plan.make_block<double>(digits.product);
+    const auto sums = plan.make_block<int128>(digits.sums);  // (zeros)
+    double* const cd = product.data();
+    int128* const acc = sums.data();
     std::atomic<bool> wide{false};
     for (int s = 0; s < p; ++s) {
         if (!anz[s]) continue;
         for (int t = 0; t < p; ++t) {
             if (!bnz[t]) continue;
             gemm_watched<double>(CblasNoTrans, CblasNoTrans, static_cast<blas_int>(m), static_cast<blas_int>(n),
-                                 static_cast<blas_int>(k), ad[s]->data(PYCAUSET_READ), static_cast<blas_int>(k), bd[t]->data(PYCAUSET_READ),
-                                 static_cast<blas_int>(n), {cbuf->data(PYCAUSET_RAW), static_cast<blas_int>(n)});
+                                 static_cast<blas_int>(k), as + s * k, static_cast<blas_int>(p * k), bs + t * n,
+                                 static_cast<blas_int>(p * n), {cd, static_cast<blas_int>(n)});
             const int sh = w * (s + t);
             if (sh >= 126) {  // any non-zero term leaves 128 bits
                 bool any = false;
@@ -571,15 +545,31 @@ bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b
 
 }  // namespace
 
-// The storage int_matmul_via_split_dgemm makes beside its result (the entry plan's temporaries,
-// matmul_cost): the digit copies of A and B (float64), one digit product (float64) and the 128-bit
-// accumulator, for operands of magnitudes at most A and B. Catalog 696: undeclared, the plan's
-// bound refused it under any memory limit ("more than its plan declared ... please report").
-uint64_t cpu::int_split_storage_bytes(uint64_t m, uint64_t k, uint64_t n, int128 A, int128 B) {
+// The digits of A, of B, one digit product and the 128-bit sums (16 bytes a result element). The digits are
+// written once and read once for every digit of the other operand; the last two are rewritten for every pair.
+cpu::IntDigits cpu::declare_int_digits(core::Cost& cost, uint64_t m, uint64_t k, uint64_t n, int128 A, int128 B) {
     int bits = 0;
     for (int128 x = std::max(A, B); x > 0; x >>= 1) ++bits;
-    const SplitDigits d = split_digits(k, bits);
-    return d.p == 0 ? 0 : static_cast<uint64_t>(d.p) * (m * k + k * n) * 8 + m * n * (8 + 16);
+    IntDigits d = split_digits(k, bits);
+    if (m == 0 || n == 0 || k == 0) d.p = 0;
+    if (d.p == 0) return d;
+    const double p = d.p;
+    d.a = cost.temp("A's digits", core::Shape::of<double>(m, d.p * k), core::How::Once, {p, 1});
+    d.b = cost.temp("B's digits", core::Shape::of<double>(k, d.p * n), core::How::Once, {p, 1});
+    d.product = cost.block<double>("a digit product", m, n, core::How::Once, {p * p, p * p});
+    d.sums = cost.block<int128>("128-bit sums", m, n, core::How::Placed, {p * p, p * p});
+    return d;
+}
+
+bool cpu::int_product_digits(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, const IntDigits& digits, core::Plan& plan) {
+    bool done = false;
+    visit_dtype(result.get_data_type(), [&](auto tag) {
+        using R = typename decltype(tag)::type;
+        if constexpr (rules::Rules<R>::is_int)
+            done = int_matmul_via_split_dgemm<R>(cls::expect<DenseMatrix<R>>(a), cls::expect<DenseMatrix<R>>(b), cls::expect<DenseMatrix<R>>(result), digits, plan);
+    });
+    if (done) debug_trace::set_last("cpu.matmul.int_split_dgemm");
+    return done;
 }
 
 namespace {
@@ -617,14 +607,8 @@ void dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, 
         }
     }
     auto* C = &cls::expect<DenseMatrix<T>>(result);
-    if constexpr (!rules::Rules<T>::is_float) {
-        // (Values whose products fit an exact float64 panel took cpu::int_product_panels: the
-        // entry's R5i. These are larger: digits, then the 128-bit loop.)
-        if (int_matmul_via_split_dgemm<T>(*A, *B, *C)) {
-            debug_trace::set_last("cpu.matmul.int_split_dgemm");
-            return;
-        }
-    }
+    // (An integer product comes here where neither exact float64 panels, cpu::int_product_panels, nor
+    // digits, cpu::int_product_digits, held it: the 128-bit loop.)
     // cpu.matmul.f64, .c64 (complex128: its parts' width), .i8, .u32, ...
     using Rl = rules::Rules<T>;
     const char kind = Rl::is_complex ? 'c' : Rl::is_real ? 'f' : Rl::kind == rules::Kind::Signed ? 'i' : 'u';
@@ -924,7 +908,8 @@ void bit_x_bit_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& resu
         if (!A->is_transposed()) {  // A A^T: A's own rows
             bit_rows_product(plain.data(PYCAUSET_READ), plain.data(PYCAUSET_READ), A->rows(), A->rows(), plain.stride_bytes() / 8, A->cols(), true, *C);
         } else {                    // B^T B with B plain: B's columns, as rows
-            const auto t = bit_transpose_rows(plain);
+            const auto held = bit_transpose_rows(plain);
+            const auto* t = &cls::expect<DenseMatrix<bool>>(*held);
             bit_rows_product(t->data(PYCAUSET_READ), t->data(PYCAUSET_READ), A->rows(), A->rows(), t->stride_bytes() / 8, A->cols(), true, *C);
         }
         C->set_scalar(compose_factors(A->get_scalar(), B->get_scalar()));

@@ -368,6 +368,7 @@ struct Store_ {
     bool anon = false;      // the route's undeclared temporaries (its temp_bytes: a bound)
     bool into = false;      // a result in the destination's storage: written, no new storage
     int made = -1;          // its index in the cost's Stores
+    Sweeps past{1, 1};      // (a temporary's: Stores::Declared::past)
 };
 
 struct Model {
@@ -382,12 +383,12 @@ struct Model {
 
 double passes_of(const Route& r, uint64_t w) { return r.passes_at ? r.passes_at(w) : r.passes; }
 
-// A part's route's traffic past the memory of its storage `i` of `n` (its result the last), a storage of `kind` to
+// A part's route's traffic past the memory of its storage `i` of `n` (its result the last), which is `st` of
 // the whole cost (Route::sweeps, or the defaults).
-Sweeps sweeps_of(const Cost& k, const Route& r, int i, int n, Store kind, uint64_t w) {
+Sweeps sweeps_of(const Cost& k, const Route& r, int i, int n, const Store_& st, uint64_t w) {
     if (r.sweeps) return r.sweeps(i, w);
     if (i < k.n_operands) return {passes_of(r, w), 0};
-    if (i + 1 < n && (i < k.n_operands + k.n_temps || kind == Store::Temp)) return {1, 1};
+    if (i + 1 < n && (i < k.n_operands + k.n_temps || st.kind == Store::Temp)) return st.past;
     return {0, 1};
 }
 
@@ -435,6 +436,7 @@ Model model_of(const Cost& c, const Figures& f) {
         st.keepable = !d.into && keepable(d.bytes);
         st.into = d.into;
         st.made = i;
+        st.past = d.past;
         return st;
     };
     int result = -1;  // (the first made one; a later one is a storage of its own, written once)
@@ -536,7 +538,7 @@ Candidate evaluate(const Model& m, const Figures& f, const std::vector<int>& rs,
             const int to = m.parts[p].map[i];
             if (to < 0) continue;
             const Store_& st = m.stores[static_cast<size_t>(to)];
-            const Sweeps sw_i = st.anon ? Sweeps{} : sweeps_of(k, r, static_cast<int>(i), static_cast<int>(m.parts[p].map.size()), st.kind, wp);
+            const Sweeps sw_i = st.anon ? Sweeps{} : sweeps_of(k, r, static_cast<int>(i), static_cast<int>(m.parts[p].map.size()), st, wp);
             sr[static_cast<size_t>(to)] += sw_i.reads;
             sw[static_cast<size_t>(to)] += sw_i.writes;
         }
@@ -908,8 +910,7 @@ Plan::Plan(const Cost& cost, Handed handed) : s_(std::make_unique<State>()), sto
         for (size_t p = 0; p < model.parts.size(); ++p)
             work_min = std::max(work_min, model.parts[p].cost->routes[pick.routes[p]].work_min);
         const uint64_t min = std::min(work_min, room);  // (a nested plan's rest is its caller's)
-        const Route& r = model.parts[0].cost->routes[pick.routes[0]];
-        s.claim = std::make_unique<budget::Claim>(min, wanted(), budget::Pages{r.pages, r.pages_bytes});
+        s.claim = std::make_unique<budget::Claim>(min, wanted());
         // Granted less than the decision needs (the machine's free memory fell since it was read):
         // decided again within the grant, which is the call's now. The work is grown to fill the
         // room, so any fall, however small, left a kept storage uncovered: it went to a file while
@@ -1218,6 +1219,12 @@ std::unique_ptr<VectorBase> Plan::make_vector(StoreId id, DataType as) {
     return making(id, [&] { return stores_.build_vector(id, as); });
 }
 
+std::shared_ptr<MatrixBase> Plan::make_words(StoreId id, void*& data) {
+    std::shared_ptr<MatrixBase> storage = make(id);
+    data = storage->require_mapper()->get_data(PYCAUSET_RAW);
+    return storage;
+}
+
 Writes Plan::writes(uint64_t bytes, std::shared_ptr<void>& share) {
     const State* const s = t_governing;
     if (!s) return budget::fits(bytes) ? Writes::Mapped : Writes::Explicit;
@@ -1280,7 +1287,7 @@ Plan Plan::step(const char*, uint64_t min, uint64_t useful, uint64_t want) {
     if (min <= useful) min = 0;
     const uint64_t more = std::min(want, budget::room() / 2);
     if (more <= useful && !min) return p;
-    auto claim = std::make_unique<budget::Claim>(min, more > useful ? more : min, budget::Pages{}, budget::Min::overdraft);
+    auto claim = std::make_unique<budget::Claim>(min, more > useful ? more : min, budget::Min::overdraft);
     if (claim->bytes() <= useful && !min) return p;
     if (State* gov = t_governing) {
         const std::lock_guard<std::mutex> lock(gov->records_m);

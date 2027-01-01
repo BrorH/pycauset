@@ -72,11 +72,18 @@ core::Plan entry_plan(const EntryCost& c) {
     return core::Plan(cost);
 }
 
-std::unique_ptr<MatrixBase> zeros(const core::Shape& shape) {
+std::unique_ptr<MatrixBase> made_matrix(const core::Shape& shape, core::How how) {
     EntryCost cost({});
-    const core::StoreId id = cost.result(shape, core::How::Placed, {});
+    const core::StoreId id = cost.result(shape, how, {});
     core::Plan plan = entry_plan(cost);
     return plan.make(id);
+}
+
+std::unique_ptr<VectorBase> made_vector(uint64_t n, DataType dtype, core::How how) {
+    EntryCost cost({});
+    const core::StoreId id = cost.result(core::Shape::vector(n, dtype), how, {});
+    core::Plan plan = entry_plan(cost);
+    return plan.make_vector(id);
 }
 
 core::Plan entry_plan(std::span<const MatrixBase* const> in, uint64_t result, bool result_file,

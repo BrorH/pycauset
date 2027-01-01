@@ -168,16 +168,16 @@ def test_a_dense_window_times_a_vector_reads_the_base(operands):
     assert np.array_equal(y, np.asarray(ram[: N_DENSE // 2, 100 : 100 + N_DENSE // 2] @ pc.vector(v)))
 
 
-def test_the_matvec_plan_names_the_out_of_core_route(operands):
+def test_the_matvec_plan_reads_its_file_once_in_memory_and_past_it(operands):
     mats, _, _ = operands
     v = pc.vector(np.ones(N_DENSE))
     before, old = pc.set_io_trace(True), pc.get_memory_limit()
     try:
-        pc.matmul(mats["dense"][1], v)
-        assert pc.last_io_trace("matmul")["plan"]["route"] == "ram.matvec"
-        pc.set_memory_limit(1)  # no room: the file is read by panels
-        pc.matmul(mats["dense"][1], v)
-        assert pc.last_io_trace("matmul")["plan"]["route"] == "ooc.panel_product"
+        for limit in (old, 1):  # (1: no room)
+            pc.set_memory_limit(limit)
+            pc.matmul(mats["dense"][1], v)
+            plan = pc.last_io_trace("matmul")["plan"]
+            assert (plan["route"], plan["passes"]) == ("rows", 1.0)
     finally:
         pc.set_memory_limit(old)
         pc.set_io_trace(before)

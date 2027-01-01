@@ -63,7 +63,7 @@ bool Destination::open() { return g_open > 0; }
 
 std::shared_ptr<MemoryMapper> Destination::taken() const { return g_taken ? view_->shared_mapper() : nullptr; }
 
-MemoryMapper* Destination::claim(const Shape& shape, How how, std::span<const MatrixBase* const> operands) {
+MemoryMapper* Destination::claim(const Shape& shape, How how, std::span<const MatrixBase* const> operands, Reads reads) {
     const auto [rows, cols, dtype, structure, has_diagonal] = shape;
     MatrixBase* d = g_dest;
     // (Values placed among zeros go into a fresh destination, which is zeros, not over the values of another.)
@@ -92,9 +92,9 @@ MemoryMapper* Destination::claim(const Shape& shape, How how, std::span<const Ma
     });
     bool read_here = false;  // an operand reads the storage the result is written over (A += x)
     for (const MatrixBase* m : operands) {
-        // An operand over the same storage reads it where the result writes, or not at all.
+        // An operand over the same storage reads it where the result writes, or not at all (read whole: never).
         const bool over_bits = cls::bit_view(*m) && cls::bit_view(*m)->bits().shared_mapper() == storage;
-        if (over_bits || (m->shared_mapper() == storage && ((packed && !word_for_word) || m->is_subview() ||
+        if (over_bits || (m->shared_mapper() == storage && (reads == Reads::Whole || (packed && !word_for_word) || m->is_subview() ||
                                                             m->is_transposed() || m->rows() != rows || m->cols() != cols)))
             return nullptr;
         read_here = read_here || m->shared_mapper() == storage;
@@ -136,39 +136,16 @@ Destination::Aside::~Aside() {
     g_fresh = held_fresh_;
 }
 
-std::unique_ptr<MatrixBase> Destination::Aside::take(uint64_t rows, uint64_t cols, DataType dtype, Structure structure,
-                                                     bool has_diagonal, bool written_whole,
-                                                     std::span<const MatrixBase* const> operands) {
-    if (!held_ || held_taken_) return nullptr;
-    const auto storage = held_->shared_mapper();
-    for (const MatrixBase* m : operands) {  // (read whole: any operand over the storage refuses)
-        if (m->shared_mapper() == storage || (cls::bit_view(*m) && cls::bit_view(*m)->bits().shared_mapper() == storage))
-            return nullptr;
-    }
-    MatrixBase* inner = g_dest;
-    const bool inner_taken = g_taken, inner_fresh = g_fresh;
-    g_dest = held_;
-    g_taken = false;
-    g_fresh = held_fresh_;
-    std::unique_ptr<MatrixBase> out;
-    if (claim({rows, cols, dtype, structure, has_diagonal}, written_whole ? How::Once : How::Placed, {})) out = result();
-    held_taken_ = g_taken;
-    g_dest = inner;
-    g_taken = inner_taken;
-    g_fresh = inner_fresh;
-    return out;
-}
-
-StoreId Stores::add(const Shape& shape, How how, Store kind, const char* name) {
+StoreId Stores::add(const Shape& shape, How how, Store kind, const char* name, Sweeps past) {
     if (n_ == kMost) throw std::logic_error("core::Stores: more storages declared than a cost holds");
-    at_[n_] = {shape, ObjectFactory::storage_bytes(shape), name, kind, how, false, false, false, -1};
+    at_[n_] = {shape, ObjectFactory::storage_bytes(shape), name, kind, how, false, false, false, -1, past};
     return {n_++};
 }
 
-StoreId Stores::result(const Shape& shape, How how, std::span<const MatrixBase* const> reads) {
-    const StoreId id = add(shape, how, Store::Result, "result");
+StoreId Stores::result(const Shape& shape, How how, std::span<const MatrixBase* const> reads, Reads as) {
+    const StoreId id = add(shape, how, Store::Result, "result", {});
     if (Destination::open())
-        if (const MemoryMapper* into = Destination::claim(shape, how, reads)) {
+        if (const MemoryMapper* into = Destination::claim(shape, how, reads, as)) {
             at_[id.at].into = true, at_[id.at].into_ram = into->is_heap();
             return id;
         }
@@ -176,7 +153,9 @@ StoreId Stores::result(const Shape& shape, How how, std::span<const MatrixBase* 
     return id;
 }
 
-StoreId Stores::temp(const char* name, const Shape& shape, How how) { return add(shape, how, Store::Temp, name); }
+StoreId Stores::temp(const char* name, const Shape& shape, How how, Sweeps past) {
+    return add(shape, how, Store::Temp, name, past);
+}
 
 [[noreturn]] static PYCAUSET_NOINLINE void refuse_making(const char* made) {
     if (!made) throw std::logic_error("Plan::make: a storage its cost did not declare");

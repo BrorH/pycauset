@@ -22,6 +22,7 @@
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/Gather.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/ScalarOps.hpp"

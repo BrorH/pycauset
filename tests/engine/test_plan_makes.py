@@ -5,6 +5,7 @@ make is a breach ("undeclared"), and tests/conftest.py fails any test that cause
 writes whole comes filled with a pattern in every test (conftest too), so a value or a padding byte left out shows.
 """
 
+import os
 import re
 
 import pycauset as pc
@@ -147,6 +148,80 @@ def _past_memory_cases():
     }
 
 
+def _product_cases():
+    """Every way a product makes storage: its result, an operand's copy, digits, 128-bit sums, bits by columns."""
+    n = 1301
+    rng = np.random.default_rng(6)
+    d = rng.random((n, n))
+    e = rng.integers(-(1 << 25), 1 << 25, (n, n))  # (sums past 2^53: the digits)
+    i = rng.integers(-9, 9, (n, n), dtype="int32")
+    b = rng.random((n, n)) < 0.5
+    c = np.triu(b, 1)
+    s = b | b.T
+    h = rng.integers(0, 8, (n, n)).astype("float16")
+    v = rng.random(n)
+    g = rng.integers(0, 5, n)
+    D, E, I, B, C, S, H, V, G = (pc.matrix(d), pc.matrix(e), pc.matrix(i), pc.matrix(b), pc.causal_matrix(c),
+                                 pc.symmetric(s),
+                                 pc.matrix(h), pc.vector(v), pc.vector(g))
+    T = pc.triu(D)
+    # 1301^2 of 2^25-sized values: exact in Python's integers through two halves.
+    lo, hi = e & 0xFFFF, e >> 16
+    ee = (hi.astype("float64") @ e).astype("int64") * 65536 + (lo.astype("float64") @ e).astype("int64")
+    w, small = rng.random((37, 41)), rng.random((40, 30))
+    return {
+        "A.T @ A": (lambda: D.T @ D, d.T @ d),
+        "digits": (lambda: E @ E, ee),
+        "integer panels": (lambda: I @ I, i.astype("int64") @ i),
+        "integer with float": (lambda: I @ D, i @ d),
+        "bits": (lambda: B @ B, b.astype("int64") @ b),
+        "causal bits": (lambda: C @ C, c.astype("int64") @ c),
+        "bits with float": (lambda: B @ D, b.astype("float64") @ d),
+        "half precision": (lambda: H @ H, (h.astype("float32") @ h.astype("float32")).astype("float16")),
+        "triangles": (lambda: T @ T, np.triu(d) @ np.triu(d)),
+        "thin": (lambda: I @ pc.matrix(d[:, :4]), i @ d[:, :4]),
+        "vector": (lambda: I @ V, i @ v),
+        "bool symmetric vector": (lambda: S @ G, s.astype("int64") @ g),
+        "closure vector": (lambda: (C + C.T) @ G, (c | c.T).astype("int64") @ g),
+        "closure block": (lambda: (C - C.T) @ pc.matrix(d[:, :9]), (c.astype("float64") - c.T) @ d[:, :9]),
+        "kron": (lambda: pc.kron(pc.matrix(w), pc.matrix(small)), np.kron(w, small)),
+        "trace": (lambda: pc.trace(D @ D), np.trace(d @ d)),
+        "power": (lambda: pc.matrix_power(D, 3), d @ d @ d),
+    }
+
+
+@pytest.mark.parametrize("mib", [1, 20, None])
+def test_a_product_declares_what_it_makes(mib):
+    """In memory and past it: nothing refused, and (the I/O check) nothing made beside the plans."""
+    cases = _product_cases()
+    limit = pc.get_memory_limit()
+    if mib is not None:
+        del cases["triangles"]  # (its three dense blocks are working memory: refused where they do not fit)
+        if os.environ.get("PYCAUSET_LAZY") == "0":
+            # Eager, its powers go to files past the shared writer, before this test too (the bug list, 31 December).
+            del cases["power"]
+    for call, (fn, want) in cases.items():
+        if mib is not None:
+            pc.set_memory_limit(mib << 20)
+        try:
+            got = pc.materialize(fn()) if call != "trace" else fn()
+        finally:
+            pc.set_memory_limit(limit)
+        rtol = 1e-3 if call == "half precision" else 1e-10
+        np.testing.assert_allclose(np.asarray(got), want, rtol=rtol, err_msg=call)
+
+
+@pytest.mark.parametrize("right", ["another", "itself", "its transpose"])
+def test_a_product_is_never_written_over_its_operand(right):
+    """X @= Y: X is read whole while the result is written."""
+    rng = np.random.default_rng(8)
+    x, y = rng.random((300, 300)), rng.random((300, 300))
+    X, Y = pc.matrix(x), pc.matrix(y)
+    by, want = {"another": (Y, x @ y), "itself": (X, x @ x), "its transpose": (X.T, x @ x.T)}[right]
+    X @= by
+    assert np.allclose(np.asarray(X), want, rtol=1e-12)
+
+
 @pytest.mark.parametrize("call", ["multiply", "cumsum", "or", "xor", "triu", "in place", "sum of a product"])
 @pytest.mark.parametrize("mib", [1, 4, 20])
 def test_a_step_that_writes_its_own_temporary_is_not_refused_past_the_memory(call, mib):
@@ -158,3 +233,34 @@ def test_a_step_that_writes_its_own_temporary_is_not_refused_past_the_memory(cal
     finally:
         pc.set_memory_limit(limit)
     np.testing.assert_allclose(np.asarray(got), want, rtol=1e-12)
+
+
+@pytest.mark.parametrize("room", [40, 100, 200, 346])
+def test_a_file_multiplied_again_and_again_is_not_read_again_while_it_fits(tmp_path, room):
+    """A 128 MB file times a vector and times four columns, over and over: each call reads it at most once (its plan's
+    pass), and where the room holds the file it stays in memory. (Its own plan's claim once counted against it: it was
+    read back at every call with 200 MB of room, or let go at every pass in a 346 MB container.)"""
+    n, calls, native = 4096, 5, pc._native
+    a = np.random.default_rng(1).random((n, n))
+    np.save(tmp_path / "a.npy", a)
+    m = pc.load_npy(tmp_path / "a.npy")
+    limit = pc.get_memory_limit()
+    native._set_pressure_override(0)  # (the room is what is tested, not the machine's other programs)
+    try:
+        for x in (np.ones(n), np.ones((n, 4))):
+            v = pc.vector(x) if x.ndim == 1 else pc.matrix(x)
+            held = native._memory_pressure()
+            pc.set_memory_limit(held["process_private"] + held["process_file_resident"] + (room << 20))
+            pc.materialize(m @ v)  # (the first read)
+            slot = native._io_ledger_start()
+            for _ in range(calls):
+                got = pc.materialize(m @ v)
+            read = sum(e["read"] for e in native._io_ledger_stop(slot) if e["size"] >= a.nbytes)
+            pc.set_memory_limit(limit)
+            np.testing.assert_allclose(np.asarray(got), a @ x, rtol=1e-12)
+            assert read <= 1.02 * calls * a.nbytes, (x.shape, read / a.nbytes)  # (whole pages at the bands' edges)
+            if room << 20 > a.nbytes:
+                assert read == 0, (x.shape, read / a.nbytes)
+    finally:
+        pc.set_memory_limit(limit)
+        native._set_pressure_override(-1)

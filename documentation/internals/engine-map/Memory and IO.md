@@ -185,16 +185,15 @@ sequenceDiagram
 | Cost (file:line) | op | Routes: name (work_min / work_want, temp_bytes, passes) | Other fields | Read back |
 |---|---|---|---|---|
 | `entry_plan`, `EntryPlan.cpp` | caller's | `rows` (0 / the walk's, 0, 1) | operands declared, and every storage the call makes (`EntryCost`); by result bytes alone for the routines not on `Plan::make` (`bound_storage` false; `result_file`) | no working memory to read; bands claim their own through `Plan::step` (`Access.hpp:248`, `Gather.cpp:223`) |
-| `panel_cost`, `LinearAlgebra.cpp:1149` with `int_panel_route` (`CpuProductPanels.cpp:197`) | matmul | `ram.panels` (0 / panels' want, `kPanelBytes`, 1) | | yes: `panel_work` (`LinearAlgebra.cpp:1163, 1192`) into `int_product_panels` |
-| `panel_cost` with `panel_route` (`CpuProductPanels.cpp:203`), `LinearAlgebra.cpp:1602` | matmul (thin float) | `ram.panels` (0 / want, 64 MB, 1) | | no: `cpu::product_panels(a, b, *res)` takes no work (`:1604`); sizes its own |
-| `matmul_cost`, `LinearAlgebra.cpp:1213` (`:1608`, `:1644`) | matmul | `ram.gemm` (0 or `want` when thin and file / file bytes read, operand copies and int split buffers, strips formula); `ooc.panel_product` (0 / 128 MB, temps, 1) when thin over a file; `ooc.tiled_gemm` (`tiled_gemm_min` / want + 128 MB, temps, `passes_at`) | no operands | part: `tiled_work` reads the route name and `claimed()` (`:1282-1285`) for the held strip only; the RAM route's grid is `gemm_grid` from shape; the thin route is chosen by shape, not by the route |
-| `matvec_cost`, `MatVec.cpp:710` (`:987`, `:1376`) | matrix @ vector, vector @ matrix | `ram.matvec` (file / file, twice the operands + 64 MB, 1, `pages`); `ooc.panel_product` (0 / 2 panels, same, 1) | no operands | no: kernels size 16 / 64 MB pieces; StoredRows claims its own buffers |
+| `product_step`, `LinearAlgebra.cpp` (`EntryCost`) | matmul: integer and thin float panels, bits, triangles, diagonals, `int_matmul_exact` | `rows` (0 / the panels' or the kernel's scratch, 0, 1) | operands and result declared | integer panels: `plan.working()` into `int_product_panels`; the float ones size their own |
+| `matmul_cost`, `LinearAlgebra.cpp` | matmul | `ram.gemm` (0 / a walk's bands of A's file when thin, else 0; operand copies, a cast, the digits; strips formula); `ooc.tiled_gemm` (`tiled_gemm_min` / copies and files + 128 MB, the same, `passes_at`) | operands, result and the integer digits declared (`makes_all`) | part: `tiled_work` reads the route and `claimed()` for the held strip only; the RAM route's grid is `gemm_grid` from shape |
+| `matvec_plan`, `MatVec.cpp` (`EntryCost`) | matrix @ vector, vector @ matrix | `rows` (0 / a walk's bands of the file, 0, 1) | the matrix declared; results by the rules' own plans (`made_vector`) | no: kernels size 16 / 64 MB pieces; StoredRows claims its own buffers |
 | `lapack_cost`, `CpuLinalg.cpp:148` | eigvalsh ... qr (table `:226`) | `ram.lapack` (need / need, 0, 1); `work_writing` for eigen, qr, svd | `bound_storage` false, why, hint | n/a (one route, in RAM); callers: `Decompositions.cpp:90, 523, 577, 633, 725, 833, 1464`, `MatrixFunctions.cpp:128`, `CpuIterative.cpp:401` |
 | `slab_lu_cost`, `SlabLu.cpp` (`Decompositions.cpp`: lu_factor, lu_factor_u, lu, solve, inv) | lu_factor (lu, solve, inv's factor part) | `ram.slab_lu` (reader / reader, temps, 1, `result_in_ram`); `ooc.slab_lu` (one slab group / half the slabs, temps, 3) | operands: A (solve past one slab: A and B, each with its columns: a slab's run of each past the memory, its rows once in memory); lu: `temps_written` | part: `plan.working()` sizes the slab group; route label from `f->is_file_backed()` |
 | `slab_cholesky_cost`, `SlabLu.cpp:106` (`Decompositions.cpp:197`) | cholesky | `ram.slab_cholesky` (work / work, 0, 1 + slabs / 3); `ooc.slab_cholesky` (work / half the slabs, 0, 2) | | part: `plan.claimed()` (`Decompositions.cpp:207`); route label from `lt->is_file_backed()` (`:200-201`) |
 | `slab_solve_cost`, `SlabLu.cpp:122` (via `solve_plan`, `Decompositions.cpp:575-577`; `:603, 625, 688, 827`) | lu_solve, cho_solve, solve, inv | `ram.slab_solve` (work / work, temps, 1); `ooc.slab_solve` (work / work, temps, 1 + blocks) | | no: column blocks from `slab_columns(n, nrhs)`; slab or LAPACK chosen by `ooc::slabbed()` before the plan |
 | `krylov_cost`, `CpuBlockKrylov.cpp` | caller's (eigh, eigvalsh, eig with k) | `block_krylov` (work / same, 0, mcap / w); Spectra's: its basis + work in RAM | `bound_storage` false, why, hint; `result_bytes` 0; the block solver's V and W declared temps (`krylov_bases`, sweeps V {passes, 1}, W {1, 1}) | V then W are placed by `Plan::place` (their temp slots) when their `DenseMatrix` is made |
-| trace blocks, `Reductions.cpp:228` | trace | `blocks` (0 / threads x scratch, 0, 1) | `bound_storage` false | part: scratch count from `plan.claimed()` (`:235`); block size constant |
+| trace blocks, `Reductions.cpp` (`EntryCost`) | trace | `rows` (0 / 0, 0, 1) | both operands declared; a block's product by its own plan | no: block size constant |
 | order product, `Products.cpp:251` | the order layer's product | `order.rows_pass` (0 / 1 or 4 GiB, 0, 1) | `bound_storage` false | yes: waves from `plan.working()` (`:256`) |
 | `Plan::step`, `MemoryPlan.cpp:304` | `access.bands`, `gather.transposed_bands`, `io.stored: held rows` | a claim of min (overdraft) to want, at most half the room | never governs | yes: `Access.hpp:249-250`, `Gather.cpp:224`, `Stored.cpp:114` |
 
@@ -214,10 +213,8 @@ sequenceDiagram
 ### The plan (`core::Plan`, `MemoryPlan.hpp/.cpp`)
 
 - **Only `entry_plan` declares operands.** `Cost::operands` is set in exactly one place,
-  `src/math/EntryPlan.cpp:53`. `matmul_cost` (`LinearAlgebra.cpp:1213`), `panel_cost` (`:1149`),
-  `matvec_cost` (`MatVec.cpp:710`), `lapack_cost` (`CpuLinalg.cpp:148`), the three slab costs
-  (`SlabLu.cpp:85,106,122`), `krylov_cost` (`CpuBlockKrylov.cpp:434`), the trace blocks
-  (`Reductions.cpp:228`) and the order product (`Products.cpp:251`) declare none. Their operands get
+  `src/math/EntryPlan.cpp:53`. `matmul_cost` (`LinearAlgebra.cpp`), `lapack_cost` (`CpuLinalg.cpp:148`), the three slab costs
+  (`SlabLu.cpp:85,106,122`), `krylov_cost` (`CpuBlockKrylov.cpp:434`), and the order product (`Products.cpp:251`) declare none. Their operands get
   a `Plan::of` record only on the first ask during the call (`MemoryPlan.cpp:82-90`), against
   whatever room is left by then, not against the room the plan read. So for the linear algebra the plan decides residency lazily, not once at the entry. `lapack_cost`'s `written` list (`CpuLinalg.cpp:149, 226-230`) is the converted copies'
   bytes added to the work, not operand records.
@@ -237,8 +234,7 @@ sequenceDiagram
   operand records classified against less room each time.
 - **Which Cost fields have users.** `passes_at`: only `matmul_cost`'s tiled route
   (`LinearAlgebra.cpp:1270`). `result_in_ram`: only `ram.slab_lu` (`SlabLu.cpp:94`).
-  `work_writing`: only `lapack_cost` (`CpuLinalg.cpp:249`). `Route::pages`: only `ram.matvec`
-  (`MatVec.cpp:723`). `temps_written`: only `lu` (`Decompositions.cpp:291`). `result_file = false`:
+  `work_writing`: only `lapack_cost` (`CpuLinalg.cpp:249`). `temps_written`: only `lu` (`Decompositions.cpp:291`). `result_file = false`:
   only save and `save_npy` (`bind_persistence.cpp:427,475`).
 - **The E6d disk check is skipped by any Destination.** `if (!outer && cost.result_file &&
   !Destination::open())` (`MemoryPlan.cpp:188`). `Destination::open()` is true while any
@@ -474,7 +470,7 @@ sequenceDiagram
 ### Destination
 
 - **Destination is thread-local** (`Destination.cpp:14-16`) and taken on the calling thread
-  (`zip::run`, `map::made`, scan, matmul's `Aside::take`, grid sums, save sections). A taken
+  (`zip::run`, `map::made`, scan, the products, grid sums, save sections). A taken
   destination that an operand reads ends its freshness (`Destination.cpp:91`), so it is written
   through the mapping; one no operand reads stays fresh and can take the explicit route.
 - **`Destination.cpp` includes `matrix/BlockMatrix.hpp`** (`:6`) for `assign`'s grid case (`:149`):

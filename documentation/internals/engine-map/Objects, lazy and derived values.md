@@ -467,9 +467,8 @@ classDiagram
 ### Destinations
 
 - **Every taker**: `ZipEntry.hpp:178` (zip family), `MapFamily.hpp` (map family), `StreamFamily.hpp` (`stream::run`)
-  (scans), `mm_dense_result` through `Destination::Aside::take` (`LinearAlgebra.cpp:73-82`, `:1293`),
-  `BlockOps.cpp:119` (grid sums), `sum_of_product_blocks`, which uses a `Destination` to recycle its
-  per-block scratch matrices (`Reductions.cpp:257-262`), the save sections (`bind_persistence.cpp:431`,
+  (scans), the dense product (`product_now`, `LinearAlgebra.cpp`),
+  `BlockOps.cpp:119` (grid sums), the save sections (`bind_persistence.cpp:431`,
   `:480`) and Python's `_Destination` (`bind_matrix.cpp:536-550`, used by `inplace.into`,
   `_internal/api/inplace.py:42`). `Aside` holders (nothing inside takes the destination):
   `ZipEntry.hpp:117`, `convert_operand` (`Conversions.cpp:138`), `BinaryFunctions.cpp:200`,
