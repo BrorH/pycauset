@@ -679,7 +679,7 @@ class TestAnAssignmentsStorage:
     def test_a_windows_plan_and_report_are_the_pages_it_writes(self, key, dtype, rows):
         """One figure (WriteRun::disk_bytes): a narrow window was reported as a page a value (`A[:, :10]` as the whole
         file) and planned as its values (a column as 1/512 of its pages).
-        481 rows: 30 pieces of 16 and a last one of one row, whose pages were counted as its bytes (512 on 20 threads)."""
+        481 rows: 30 pieces of 16 and a last one of one row, whose pages were counted as its bytes."""
         shape = (rows, 4096) if dtype == "float64" else (rows, 32768)
         bits = {"float64": 64, "int8": 8, "bool": 1}[dtype]
         places = np.arange(shape[0] * shape[1]).reshape(shape)[key].ravel()
