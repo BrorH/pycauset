@@ -8,7 +8,7 @@
     "src/compute/ooc/SlabLu.cpp": 2,
     "src/core/MemoryMapper.cpp": 2,
     "src/core/ParallelUtils.cpp": 1,
-    "src/math/Gather.cpp": 10,
+    "src/math/Gather.cpp": 9,
     "src/math/Kron.cpp": 3,
     "src/math/LinearAlgebra.cpp": 1,
     "src/math/StructureChecks.cpp": 3,

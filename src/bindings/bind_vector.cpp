@@ -92,22 +92,11 @@ inline void vector_fold_value_view(VectorBase& v) {
         v.set_conjugated(false);  // conj of real values is a no-op flag
         return;
     }
-    v.ensure_unique();  // first: a refused copy half way through the loop left half the values scaled
-    pycauset::visit_dense_vector(v, [&](auto& typed) {
-        using E = pycauset::element_t<decltype(typed)>;
-        if constexpr (pycauset::rules::Rules<E>::is_bool) {
-            throw std::logic_error("bool vector carries a scale factor");  // never made (as_vector)
-        } else if constexpr (pycauset::rules::Rules<E>::is_int) {
-            // The integer factor folded in with NumPy's wrapping (the one view rule's integer case).
-            const int64_t k = static_cast<int64_t>(s.real());
-            for (uint64_t i = 0; i < typed.size(); ++i) typed.set(i, pycauset::scalar::wrap_scale(typed.get(i), k));
-        } else {
-            for (uint64_t i = 0; i < typed.size(); ++i) {
-                // The one view rule, cast as NumPy casts.
-                typed.set(i, pycauset::rules::Rules<E>::from_complex(pycauset::view_value(typed.get(i), s, conj)));
-            }
-        }
-    });
+    const bool alone = v.holds_storage_alone();  // (before the row holds it too)
+    auto row = pycauset::as_row_matrix(v);
+    if (alone) row->hold_storage_uncounted();  // written in place, v the only holder
+    pycauset::fold_view(*row);
+    if (row->shared_mapper() != v.shared_mapper()) v.adopt_storage(row->shared_mapper());
     v.set_scalar(1.0);
     v.set_conjugated(false);
 }
@@ -168,13 +157,14 @@ inline void vector_setitem(VectorBase& v, const py::object& key, const py::objec
     using namespace pycauset_bindings::indexing;
     pycauset_bindings::refuse_time_values(value);
     // (One element through the row: copy on write would copy the vector.)
-    if (const SliceInfo s = vector_key(v, key); s.is_scalar) return vector_element_set(v, s.index, value);
+    const py::object own = PyLong_Check(key.ptr()) ? key : vector_row_key(key);
+    if (const auto i = integer_key(own, v.size())) return vector_element_set(v, *i, value);
     vector_fold_value_view(v);  // a unit vector: read-only
     const bool alone = v.holds_storage_alone();  // (before the row holds it too)
     auto row = pycauset::as_row_matrix(v);
     if (alone) row->hold_storage_uncounted();  // written in place, v the only holder
     // The vector's own key (`...` stands for no axis) as the row's column key.
-    matrixbase_setitem_dispatch(*row, py::make_tuple(0, vector_row_key(key)), value);
+    if (!assign_row_masked(*row, own, value)) matrixbase_setitem_dispatch(*row, py::make_tuple(0, own), value);
     if (row->shared_mapper() != v.shared_mapper()) v.adopt_storage(row->shared_mapper());
 }
 

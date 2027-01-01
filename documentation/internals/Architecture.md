@@ -370,7 +370,7 @@ progress ticks), **Lazy** (deferred or cached).
 | whole reductions (EW) | yes | n/a | reduce | yes (flat route through StoredRows) | yes (`"reduce"`) | own | n/a | yes | `sum`, `trace` cached; others not |
 | axis reductions (EW) | yes | n/a | reduce (`each_row`, `each_column`: the once-through loop's `line_totals`) | yes (band walk on the row parts) | **no** | own | yes (`Plan::make`) | yes | pending product: Python `ones @ A` |
 | scans (EW) | part: `dtype=` by NumPy in Python | yes | scan | yes (band walk) | yes | own (4 MB bands) | yes (`Plan::make`) | yes | no |
-| gathers, shapes, `triu` / `tril` (EW) | a's dtype | no: dense; `triu` / `tril` triangular by a Python rule | own loops | own row reader, Layout, StoredRows | yes, results made by it (`gathered`; `positions_of` counts first); scatters by `open_write` | part: private `Plan::step` copy | part: band zeroing raw | yes | selections pending |
+| gathers, shapes, `triu` / `tril` (EW) | a's dtype | no: dense; `triu` / `tril` triangular by a Python rule | own loops | own row reader, Layout, StoredRows | yes, results made by it (`gathered`; a mask is counted first, `MaskSelection`); scatters by `open_write` | part: private `Plan::step` copy | part: band zeroing raw | yes | a selection is a slice, a list or a mask (`core/Targets.hpp`) |
 | structure checks, `kron`, `outer`, `dot`, `cross`, `diagonal` (EW) | part: `kron_dtype`, local mixed rules | no: dense | own | `read_rows` | structure checks, `kron`, `outer` yes; `dot` **no** | own | raw (`kron`, `outer`), `make_unique` (`dot`) | part | no cache |
 | dense `A @ B` (RAM, tiled, thin) ([[internals/engine-map/Linear algebra|LA]]) | yes | yes | `gemm_watched`, `tiled_gemm`, `panel_gemm` | mapping; StoredRows on the tiled route | yes (`matmul_cost`; result and digits by `Plan::make`) | part: `tiled_work` only on `ooc.tiled_gemm` | private writer; the digits' sums raw | yes | pending product |
 | integer products (LA) | yes + bounds | yes | `int_product_panels` | yes | yes | **yes** (`working()`) | yes | yes | yes |
@@ -1242,7 +1242,7 @@ date.
 - `src/math/StructureChecks.cpp`
 - `src/math/VectorOps.cpp`
 
-**`read.access`**: the access planner: where a logical element is stored (math/Access); 27 files outside its own.
+**`read.access`**: the access planner: where a logical element is stored (math/Access); 28 files outside its own.
 
 - `include/pycauset/core/Stored.hpp`
 - `include/pycauset/core/StoredRows.hpp`
@@ -1258,6 +1258,7 @@ date.
 - `src/compute/cpu/CpuSolverMatvec.cpp`
 - `src/compute/ooc/SlabLu.cpp`
 - `src/compute/ooc/TiledGemm.cpp`
+- `src/core/RangeWriter.cpp`
 - `src/core/ReadRoute.cpp`
 - `src/core/Stored.cpp`
 - `src/core/StoredRows.cpp`
@@ -1293,9 +1294,10 @@ date.
 - `src/math/Values.hpp`
 - `src/order/StoredBits.cpp`
 
-**`read.route_direct`**: the read route asked directly, beside the source (core/ReadRoute); 4 files outside its own.
+**`read.route_direct`**: the read route asked directly, beside the source (core/ReadRoute); 5 files outside its own.
 
 - `src/bindings/bind_persistence.cpp`
+- `src/core/RangeWriter.cpp`
 - `src/math/Elementwise.cpp`
 - `src/math/ReduceFamily.hpp`
 - `src/order/StoredBits.cpp`
@@ -1729,9 +1731,7 @@ its line (and the matching cell of its chapter's adoption table).
 - **Always dense.** Gathers, `reshape`, `kron` / `outer` (`Kron.cpp:158-161`) and `imag` of a real
   matrix (`ElementwiseMath.cpp:487-490`, also for a diagonal or triangle).
 - **Structure rules in the bindings.** `principal_window` decides which class a window keeps
-  (`matrix_indexing.cpp:1193-1219`); `fold_value_view_for_write` has its own stored-position table
-  and an r x c loop with the GIL held (`matrix_indexing.cpp:710-788`), copied in
-  `vector_fold_value_view` (`bind_vector.cpp:89-115`) and `_debug_fill`
+  (`matrix_indexing.cpp:1193-1219`); `_debug_fill` has its own stored-position table
   (`bind_matrix.cpp:960-965`); `huge_int_compare` builds its bool result itself
   (`operand.hpp:136-149`). `check_dispatch.py`'s `structure_tests` (`:120`) does not see a switch
   on a local copy of `get_structure()`.

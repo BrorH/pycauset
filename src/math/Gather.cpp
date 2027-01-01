@@ -1505,9 +1505,9 @@ void nonzero_words(const MatrixBase& a, const RowSource<read_t<T>>& src, uint64_
     });
 }
 
-// A mask's rows as bit words, a band of rows at a time. Row i holds columns [first(i), first(i) +
-// bits(i)) from bit 0 of row(i) (clear past them); prepare(i0, i1) on the calling thread makes
-// rows [i0, i1) readable, then row(i) is read from any thread. Plain dense bits and a plain bit
+// A mask's rows as bit words, a band of rows at a time, each row in pieces of kPieceBits columns (one long row, a
+// vector's mask, is shared by the threads too). Bit 0 of a piece is its first column; prepare(p0, p1) on the calling
+// thread makes pieces [p0, p1) readable, then piece(p) is read from any thread. Plain dense bits and a plain bit
 // triangle (a causal matrix) are their own storage, all rows at once; any other operand is
 // written into a band tile: a bool one through values::bit_words (every class and view), a
 // non-bool one as `!= 0` of its logical rows, a NumPy mask's bytes packed. The tile holds at most
@@ -1515,8 +1515,9 @@ void nonzero_words(const MatrixBase& a, const RowSource<read_t<T>>& src, uint64_
 class MaskBits {
 public:
     static constexpr uint64_t kBandBytes = uint64_t{32} << 20;
+    static constexpr uint64_t kPieceBits = uint64_t{1} << 17;
 
-    explicit MaskBits(const MatrixBase& a) : a_(&a), rows_(a.rows()), cols_(a.cols()), nw_(words_of(cols_)) {
+    explicit MaskBits(const MatrixBase& a) : rows_(a.rows()), cols_(a.cols()), nw_(words_of(cols_)) {
         pin_ = a.shared_mapper();
         if (rows_ == 0 || cols_ == 0) return;  // (no row holds a bit)
         if (a.get_data_type() == DataType::BIT && is_plain(a)) {
@@ -1531,6 +1532,9 @@ public:
                 return;
             }
         }
+        // (Read again at every band, when a may be gone: a view of its own. A turned mask of 17,000 x 17,000, two bands, was
+        // read through the view its binding had let go.)
+        view_ = a.view_clone(), a_ = view_.get();
         tile_rows();
         alloc_tile();
         if (a.get_data_type() == DataType::BIT) {
@@ -1566,26 +1570,39 @@ public:
 
     uint64_t rows() const { return rows_; }
     uint64_t cols() const { return cols_; }
-    uint64_t band() const { return fill_ ? band_ : std::max<uint64_t>(rows_, 1); }
+    uint64_t per_row() const { return std::max<uint64_t>((cols_ + kPieceBits - 1) / kPieceBits, 1); }
+    uint64_t pieces() const { return rows_ * per_row(); }
+    // Whether no two pieces lie in one word of a bit row (a triangle's rows begin anywhere in one).
+    bool own_words() const { return per_row() == 1 || !has_tri_; }
+    uint64_t band() const { return (fill_ ? band_ : std::max<uint64_t>(rows_, 1)) * per_row(); }
     const char* trace() const { return trace_; }
 
-    void prepare(uint64_t i0, uint64_t i1) {
+    void prepare(uint64_t p0, uint64_t p1) {
+        const uint64_t i0 = p0 / per_row(), i1 = (p1 + per_row() - 1) / per_row();
         if (!fill_ || (i0 == ready0_ && i1 == ready1_)) return;
         fill_(i0, i1);
         ready0_ = i0, ready1_ = i1;
     }
+    // Every row readable at once, whatever the band (find()'s reads anywhere): the mask's bits.
+    void hold_whole() {
+        if (!fill_ || band_ >= rows_) return prepare(0, pieces());
+        band_ = rows_, ready0_ = ~uint64_t{0};
+        alloc_tile();
+        prepare(0, pieces());
+    }
 
-    struct Row {
-        const uint64_t* w;
-        uint64_t first, bits;
-    };
-    Row row(uint64_t i) const {
+    MaskSelection::Piece piece(uint64_t p) const {
+        const uint64_t i = p / per_row(), c = (p % per_row()) * kPieceBits;
+        const uint64_t* w = nullptr;
+        uint64_t first = 0, bits = cols_;
         if (has_tri_) {
             const access::Layout::Row x = tri_.stored_row(i);
-            return {reinterpret_cast<const uint64_t*>(x.ptr), x.first, x.first < x.last ? x.last - x.first : 0};
+            w = reinterpret_cast<const uint64_t*>(x.ptr), first = x.first, bits = x.first < x.last ? x.last - x.first : 0;
+        } else {
+            w = words_ + (fill_ ? i - ready0_ : i) * stride_;
         }
-        if (fill_) return {words_ + (i - ready0_) * stride_, 0, cols_};
-        return {words_ + i * stride_, 0, cols_};
+        if (c >= bits) return {w, i, first, 0, 0};
+        return {w + words_of(c), i, first + c, std::min(bits - c, kPieceBits), 0};
     }
 
 private:
@@ -1604,6 +1621,7 @@ private:
         words_ = tile_->get(), stride_ = nw_;
     }
 
+    std::unique_ptr<const MatrixBase> view_;  // (read by the bands after the first)
     const MatrixBase* a_ = nullptr;
     std::shared_ptr<MemoryMapper> pin_;
     uint64_t rows_, cols_, nw_, band_ = 0;
@@ -1618,42 +1636,39 @@ private:
     const char* trace_ = "index";
 };
 
-// Each set bit of a row, in order, given to put(k, i, j): position k of the result is (i, j). The
-// sink (what a position becomes: its indices by form, or the value there) is a template argument
-// of the row loop only.
-template <class Put>
-void fill_row(const MaskBits::Row& r, uint64_t i, uint64_t k, const Put& put) {
-    for_each_bit(r.w, r.bits, [&](uint64_t b) { put(k++, i, r.first + b); });
-}
-
-// Every mask row's set bits, by rows: row(q0, q1, fill) for each row, its set bits the result's
-// values [q0, q1); fill(put) calls put(q, i, j) for each (the q-th set bit, (i, j)). A writer
-// opens the row's slice of the result around it.
-template <class Row>
-void fill_rows_by(MaskBits& src, const uint64_t* off, const Row& row) {
-    const uint64_t nr = src.rows(), band = src.band();
-    for (uint64_t i0 = 0; i0 < nr; i0 += band) {
-        const uint64_t i1 = std::min(nr, i0 + band);
-        src.prepare(i0, i1);
-        ParallelBlocks(i1 - i0, src.cols() / 8 + 1, [&](size_t r0, size_t r1) {
-            for (size_t r = r0; r < r1; ++r) {
-                const uint64_t i = i0 + r;
-                row(off[i], off[i + 1], [&](const auto& put) { fill_row(src.row(i), i, off[i], put); });
+// Every mask piece's set bits, by pieces in parallel (`in_order`: on this thread): part(x, q0, q1, fill) for each piece
+// x, its set bits the selection's positions [q0, q1); fill(put) calls put(q, i, j) for each (the q-th set bit, (i, j)).
+// A writer opens the piece's slice of the result around it. (What a position becomes is a template argument of the bit
+// loop only.)
+template <class Part>
+void fill_pieces(MaskBits& src, const uint64_t* off, const Part& part, bool in_order = false) {
+    for (uint64_t p0 = 0, n = src.pieces(), band = src.band(); p0 < n; p0 += band) {
+        const uint64_t p1 = std::min(n, p0 + band);
+        src.prepare(p0, p1);
+        const auto body = [&](size_t a, size_t b) {
+            for (size_t p = p0 + a; p < p0 + b; ++p) {
+                if (off[p] == off[p + 1]) continue;
+                const MaskSelection::Piece x = src.piece(p);
+                part(x, off[p], off[p + 1], [&](const auto& put) {
+                    uint64_t k = off[p];
+                    for_each_bit(x.w, x.bits, [&](uint64_t bit) { put(k++, x.i, x.first + bit); });
+                });
             }
-        });
+        };
+        if (in_order) body(0, p1 - p0);
+        else ParallelBlocks(p1 - p0, src.cols() / src.per_row() / 8 + 1, body);
     }
 }
 
 // Every set bit's position into its place in a result of `Width` numbers a position (`second`: the
-// pair's other half, or null), each mask row's slice through the shared writer: value(i, j, p, p2)
+// pair's other half, or null), each mask piece's slice through the shared writer: value(i, j, p, p2)
 // writes one.
 template <uint64_t Width, class Out, class Value>
 void write_positions(MaskBits& src, const uint64_t* off, Out& first, VectorBase* second, const Value& value) {
     io::Stored a(first, /*whole=*/true);
     std::optional<io::Stored> b;
     if (second) b.emplace(*second, /*whole=*/true);
-    fill_rows_by(src, off, [&](uint64_t q0, uint64_t q1, const auto& fill) {
-        if (q1 == q0) return;
+    fill_pieces(src, off, [&](const MaskSelection::Piece&, uint64_t q0, uint64_t q1, const auto& fill) {
         const uint64_t at = q0 * Width, len = (q1 - q0) * Width;
         int64_t* const p = a.rows<int64_t>().flat(at, len);
         int64_t* const p2 = b ? b->rows<int64_t>().flat(at, len) : p;
@@ -1665,28 +1680,30 @@ void write_positions(MaskBits& src, const uint64_t* off, Out& first, VectorBase*
     if (b) b->finish();
 }
 
-// Pass 1 of every mask result: a popcount per row, then the prefix sum (each row's first
-// position) into off[0 .. rows]; the count is off[rows].
-void row_offsets(MaskBits& src, uint64_t* off) {
-    const uint64_t nr = src.rows(), band = src.band();
-    work::add(double(nr) * double(src.cols()), work::Route::gather);  // (the mask's elements: core/WorkCount.hpp)
+// Pass 1 of every mask's use: a popcount per piece, then the prefix sum (each piece's first
+// position) into off[0 .. pieces]; the count is off[pieces].
+void piece_offsets(MaskBits& src, uint64_t* off) {
+    const uint64_t n = src.pieces(), band = src.band();
+    work::add(double(src.rows()) * double(src.cols()), work::Route::gather);  // (the mask's elements: core/WorkCount.hpp)
     off[0] = 0;
-    for (uint64_t i0 = 0; i0 < nr; i0 += band) {
-        const uint64_t i1 = std::min(nr, i0 + band);
-        src.prepare(i0, i1);
-        ParallelBlocks(i1 - i0, src.cols() / 64 + 1, [&](size_t r0, size_t r1) {
-            for (size_t r = r0; r < r1; ++r) {
-                const MaskBits::Row row = src.row(i0 + r);
-                off[i0 + r + 1] = row.bits ? mask_row_count(row.w, row.bits) : 0;
+    for (uint64_t p0 = 0; p0 < n; p0 += band) {
+        const uint64_t p1 = std::min(n, p0 + band);
+        src.prepare(p0, p1);
+        ParallelBlocks(p1 - p0, words_of(src.cols() / src.per_row()) + 1, [&](size_t a, size_t b) {
+            for (size_t p = p0 + a; p < p0 + b; ++p) {
+                const MaskSelection::Piece x = src.piece(p);
+                off[p + 1] = x.bits ? mask_row_count(x.w, x.bits) : 0;
             }
         });
     }
-    for (uint64_t i = 0; i < nr; ++i) off[i + 1] += off[i];
+    for (uint64_t p = 0; p < n; ++p) off[p + 1] += off[p];
 }
 
-// The first step of every mask result: the set bits of `mask` (a matrix, or a NumPy mask's bytes) counted under a
-// plan of their own. The second declares its results at their exact length, and the mask again: it is read twice.
-struct CountedMask {
+}  // namespace
+
+// The first step of every mask's use: the set bits of `mask` (a matrix, or a NumPy mask's bytes) counted under a
+// plan of their own. The second step declares its results at their exact length, and the mask again: it is read twice.
+struct MaskSelection::Counted {
     const MatrixBase* matrix = nullptr;  // (null: a NumPy mask)
     std::optional<core::Plan> plan;
     MaskBits src;
@@ -1696,22 +1713,52 @@ struct CountedMask {
     uint64_t count = 0;
 
     template <class Mask>
-    explicit CountedMask(const Mask& mask)
+    explicit Counted(const Mask& mask)
         : matrix(storage_of(mask)), plan(entry_plan(EntryCost(std::span(&matrix, 1)))), src(mask),
-          held(scratch_plan<uint64_t>(src.rows() + 1)), offsets(src.rows() + 1) {
+          held(scratch_plan<uint64_t>(src.pieces() + 1)), offsets(src.pieces() + 1) {
         debug_trace::set_last(src.trace());  // (how the mask is read)
-        row_offsets(src, offsets.get());
-        count = off[src.rows()];
+        piece_offsets(src, offsets.get());
+        count = off[src.pieces()];
         plan.reset();
     }
     static const MatrixBase* storage_of(const MatrixBase& mask) { return &mask; }
     static const MatrixBase* storage_of(const MaskRows&) { return nullptr; }
 };
 
+MaskSelection::MaskSelection(const MatrixBase& mask) : at_(std::make_unique<Counted>(mask)) {}
+MaskSelection::MaskSelection(const MaskRows& mask) : at_(std::make_unique<Counted>(mask)) {}
+MaskSelection::MaskSelection(MaskSelection&&) noexcept = default;
+MaskSelection::~MaskSelection() = default;
+uint64_t MaskSelection::rows() const { return at_->src.rows(); }
+uint64_t MaskSelection::cols() const { return at_->src.cols(); }
+uint64_t MaskSelection::count() const { return at_->count; }
+uint64_t MaskSelection::pieces() const { return at_->src.pieces(); }
+uint64_t MaskSelection::band() const { return at_->src.band(); }
+void MaskSelection::prepare(uint64_t p0, uint64_t p1) { at_->src.prepare(p0, p1); }
+MaskSelection::Piece MaskSelection::piece(uint64_t p) const {
+    Piece x = at_->src.piece(p);
+    x.k = at_->off[p];
+    return x;
+}
+void MaskSelection::hold_whole() { at_->src.hold_whole(); }
+std::optional<uint64_t> MaskSelection::find(uint64_t i, uint64_t j) const {
+    const MaskBits& src = at_->src;
+    for (uint64_t p = i * src.per_row(), end = p + src.per_row(); p < end; ++p) {
+        const Piece x = piece(p);
+        if (j < x.first || j >= x.first + x.bits) continue;
+        const uint64_t before = mask_row_count(x.w, j - x.first);
+        if (mask_row_count(x.w, j - x.first + 1) == before) return std::nullopt;  // (not set)
+        return x.k + before;
+    }
+    return std::nullopt;
+}
+
+namespace {
+
 // The positions of the set bits of `mask`.
 template <class Mask>
 IndexResult positions_of(const Mask& mask, IndexForm form) {
-    CountedMask counted(mask);
+    MaskSelection::Counted counted(mask);
     MaskBits& src = counted.src;
     const uint64_t* const off = counted.off;
     IndexResult out;
@@ -1757,7 +1804,7 @@ IndexResult positions_of(const Mask& mask, IndexForm form) {
 // cost two int64 vectors and a check of every position: B[B > 0] of 2000 x 2000 took 7.2 ms
 // against NumPy's 2.3).
 template <typename T>
-std::unique_ptr<VectorBase> masked_dense(const DenseMatrix<T>& a, CountedMask& counted) {
+std::unique_ptr<VectorBase> masked_dense(const DenseMatrix<T>& a, MaskSelection::Counted& counted) {
     MaskBits& src = counted.src;
     const uint64_t* const off = counted.off;
     const uint64_t count = counted.count;
@@ -1768,12 +1815,11 @@ std::unique_ptr<VectorBase> masked_dense(const DenseMatrix<T>& a, CountedMask& c
     const auto pin = a.shared_mapper();
     const access::Layout L = access::layout_of(a);  // (the window's rows and columns)
     const auto at = [&](uint64_t i, uint64_t j) { return *reinterpret_cast<const T*>(L.at(i, j)); };
-    // Each mask row's values into its slice of the result, through the shared writer (past the
+    // Each mask piece's values into its slice of the result, through the shared writer (past the
     // memory each stripe one explicit write).
     io::Stored s(out, /*whole=*/true);
     auto w = s.rows<T>();
-    fill_rows_by(src, off, [&](uint64_t q0, uint64_t q1, const auto& fill) {
-        if (q1 == q0) return;
+    fill_pieces(src, off, [&](const MaskSelection::Piece&, uint64_t q0, uint64_t q1, const auto& fill) {
         T* const p = w.flat(q0, q1 - q0);
         T* const d = p - q0;
         if (k == 1) fill([&](uint64_t q, uint64_t i, uint64_t j) { d[q] = at(i, j); });
@@ -1796,7 +1842,7 @@ std::unique_ptr<VectorBase> masked(const MatrixBase& a, const Mask& mask, uint64
         using R = std::conditional_t<std::is_same_v<T, float16_t>, wide_t<T>, T>;
         if constexpr (!rules::Rules<T>::is_bool) {
             if (d.is_transposed() || reads_by_tiles<R>(a)) return;
-            CountedMask counted(mask);
+            MaskSelection::Counted counted(mask);
             debug_trace::set_last("gather_dense_masked");
             out = masked_dense<T>(d, counted);
         }
@@ -1819,24 +1865,35 @@ WriteRun lines_run(const DenseMatrix<T>& d, uint64_t lo, uint64_t hi, uint64_t n
     uint64_t line, l0 = 0;
     if constexpr (rules::Rules<T>::is_bool) line = d.stride_bytes();
     else line = d.base_cols() * sizeof(T), l0 = d.row_offset();
-    return {(l0 + lo) * line + part.first, part.second - part.first, n > 1 ? (hi - lo) * line / (n - 1) : 0, n};
+    return {(l0 + lo) * line + part.first, part.second - part.first, n > 1 ? (hi - lo) * line / (n - 1) : std::max(line, part.second - part.first), n};
 }
 
 // The plan of a scatter into d, its write gate opened under it (PersistentObject::open_write), for the bytes it
 // changes: `lines` the storage's rows it writes (the target's rows, or the columns of a transposed one), `at` the
 // places in each. A loaded file is charged the pages it writes, so there the runs are said: a grid's lines from their
-// first to their last written place (evenly spaced ones one strided run), pairs a run of one element each (past 2^20
-// of them the whole storage); an upper bound of the pages, never less. `whole`: every stored element.
+// first to their last written place (evenly spaced ones one strided run), pairs and a mask's positions a run of one element
+// each (past 2^20 of them the whole storage); an upper bound of the pages, never less. `whole`: every stored element.
 template <typename T>
-core::Plan open_scatter(DenseMatrix<T>& d, Positions lines, Positions at, bool paired, uint64_t count, bool whole, EntryCost cost) {
+core::Plan open_scatter(DenseMatrix<T>& d, const Targets& to, Positions lines, Positions at, uint64_t count, bool whole, EntryCost cost,
+                        PersistentObject::Left& left) {
     const WriteRun all{0, d.require_mapper()->get_data_size(), 0, 1};
     const uint64_t nl = lines.size(), na = at.size();
     uint64_t bytes = whole ? all.bytes : rules::Rules<T>::is_bool ? count / 8 : count * sizeof(T);
     if (!whole && !d.require_mapper()->is_heap()) {  // (a file's: what scatter_t reports as written)
-        const auto [l0, l1] = paired ? std::pair<uint64_t, uint64_t>{0, 0} : ends(lines);
-        bytes = paired ? all.disk_bytes(count) : lines_run(d, l0, l1, nl, line_part(d, at)).disk_bytes(na);
+        if (to.mask && !d.is_transposed()) {
+            const MaskSelection::Counted& m = to.mask->counted();
+            const auto part = line_part(d, Positions::run(0, d.cols()));
+            bytes = 0;
+            for (uint64_t i = 0, per = m.src.per_row(); i < d.rows(); ++i)
+                bytes += lines_run(d, i, i, 1, part).disk_bytes(m.off[(i + 1) * per] - m.off[i * per]);
+        } else if (to.mask || to.paired) {
+            bytes = all.disk_bytes(count);
+        } else {
+            const auto [l0, l1] = ends(lines);
+            bytes = lines_run(d, l0, l1, nl, line_part(d, at)).disk_bytes(na);
+        }
     }
-    if (whole || !d.require_mapper()->is_private()) return d.open_write({&all, 1}, bytes, whole, cost);
+    if (whole || !d.require_mapper()->is_private()) return d.open_write({&all, 1}, bytes, whole, cost, &left);
     // In bits: an element, a storage line, and storage element (0, 0) of the view.
     uint64_t es, line, origin;
     if constexpr (rules::Rules<T>::is_bool) {
@@ -1848,19 +1905,17 @@ core::Plan open_scatter(DenseMatrix<T>& d, Positions lines, Positions at, bool p
         const uint64_t a = origin + l * line + lo * es, b = origin + l * line + (hi + 1) * es;
         return WriteRun{a / 8, (b + 7) / 8 - a / 8, 0, 1};
     };
-    const auto many = [&](uint64_t n, const auto& run) {
+    const auto many = [&](uint64_t n, const auto& fill) {
         const core::Plan held = scratch_plan<WriteRun>(n);
         const core::PoolScratch<WriteRun> runs(n);
-        for (uint64_t k = 0; k < n; ++k) runs[k] = run(k);
+        fill(runs.data());
         return d.open_write({runs.data(), n}, bytes, false, cost);
     };
-    if (paired) {
+    if (to.mask || to.paired) {
         if (count > (uint64_t{1} << 20)) return d.open_write({&all, 1}, bytes, false, cost);
-        const uint64_t* const lp = lines.pair_axis();
-        const uint64_t* const ap = at.pair_axis();
-        return many(count, [&](uint64_t k) {
-            const uint64_t j = ap[na == 1 ? 0 : k];
-            return run_of(lp[nl == 1 ? 0 : k], j, j);
+        const bool t = d.is_transposed();
+        return many(count, [&](WriteRun* runs) {
+            to.each([&](size_t k, uint64_t i, uint64_t j) { runs[k] = t ? run_of(j, i, i) : run_of(i, j, j); });
         });
     }
     const auto [lo, hi] = ends(at);
@@ -1872,7 +1927,9 @@ core::Plan open_scatter(DenseMatrix<T>& d, Positions lines, Positions at, bool p
         r.stride = step * line / 8, r.count = nl;
         return d.open_write({&r, 1}, bytes, false, cost);
     }
-    return many(nl, [&](uint64_t k) { return run_of(lines[k], lo, hi); });
+    return many(nl, [&](WriteRun* runs) {
+        for (uint64_t k = 0; k < nl; ++k) runs[k] = run_of(lines[k], lo, hi);
+    });
 }
 
 // The values of a scatter as its loops read them: element (line l, place p) of the target takes value l * line + p * place
@@ -1906,7 +1963,7 @@ void put_line(T* line, const Positions& at, bool run, const T* x, uint64_t x0, u
 bool covers(Positions p, uint64_t dim) { return p.size() == dim && (run_step(p) == 1 || run_step(p) == -1); }
 
 template <typename T>
-bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const ScatterValues& values) {
+bool scatter_t(MatrixBase& a, const Targets& to, const ScatterValues& values) {
     constexpr bool kBits = rules::Rules<T>::is_bool;
     using W = std::conditional_t<kBits, uint64_t, T>;  // what the storage and the values are made of
     auto* d = &cls::expect<DenseMatrix<T>>(a);  // scatter_dense checked the structure
@@ -1921,9 +1978,13 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
     } else if (!values.scalar) {
         throw std::logic_error("scatter_dense: no values");
     }
-    const uint64_t nr = rows.size(), nc = cols.size();
-    const uint64_t count = paired ? (nr == 0 || nc == 0 ? 0 : std::max(nr, nc)) : nr * nc;
+    const uint64_t count = to.size();
     if (count == 0) return true;
+    const bool mask = to.mask != nullptr, paired = to.paired;
+    const Positions rows = mask ? Positions::run(0, to.mask->rows()) : to.rows;
+    const Positions cols = mask ? Positions::run(0, to.mask->cols()) : to.cols;
+    const uint64_t nr = rows.size(), nc = cols.size();
+    if (mask && (nr != d->rows() || nc != d->cols())) throw std::invalid_argument("scatter_dense: the mask's shape");
     if (paired && nr != nc && nr != 1 && nc != 1) throw std::invalid_argument("scatter_dense: positions do not pair");
     check_positions(rows, d->rows(), "scatter_dense");
     check_positions(cols, d->cols(), "scatter_dense");
@@ -1932,10 +1993,7 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
     Positions lines = t ? cols : rows, at = t ? rows : cols;
     uint64_t nl = lines.size(), na = at.size();
     // (Written whole, the storage a view shares is left and not copied: then the values are not the target itself.)
-    const bool whole = !paired && v != d && !d->is_subview() && covers(lines, d->base_rows()) && covers(at, d->base_cols());
-
-    const MatrixBase* const read[] = {v};
-    const core::Plan plan = open_scatter(*d, lines, at, paired, count, whole, EntryCost(std::span(read, v ? 1 : 0)));
+    const bool whole = !mask && !paired && v != d && !d->is_subview() && covers(lines, d->base_rows()) && covers(at, d->base_cols());
 
     // A 1 x n value of a column target runs down it (as_column).
     uint64_t value_row;  // from a row of the values to the next, in elements (bits)
@@ -1947,6 +2005,11 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
     } else {
         x = v ? v->data(PYCAUSET_READ) : static_cast<const T*>(values.scalar), value_row = v ? v->cols() : 0;
     }
+    // (Opened after the values are read: a pending one is computed there, and stopped by Ctrl-C it leaves the target as it was.)
+    const MatrixBase* const read[] = {v};
+    PersistentObject::Left left;
+    const core::Plan plan = open_scatter(*d, to, lines, at, count, whole, EntryCost(std::span(read, v ? 1 : 0)), left);
+
     const uint64_t vr = v ? v->rows() : 1, vc = v ? v->cols() : 1;
     const uint64_t down = values.as_column ? (vc == 1 ? 0 : 1) : (vr == 1 ? 0 : value_row);
     const uint64_t across = values.as_column || vc == 1 ? 0 : 1;
@@ -1966,32 +2029,53 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
         else return out.rows<T>();
     }();
 
-    if (paired) {
+    if (mask || paired) {  // element (l, j) of the storage's lines takes value k
+        const uint64_t step = across;
+        W* const base = cells.flat(0, 0) + l0 * width + a0;
+        const auto put = [=](uint64_t k, uint64_t l, uint64_t j) {  // (by value: no reload beside the writes)
+            if constexpr (kBits) put_bit(base + l * width, j, bit(k * step));
+            else base[l * width + j] = x[k * step];
+        };
+        // Values [k0, k1) written in bytes `part` of lines [lo, hi). Anywhere in the storage (a transposed target's) a page
+        // is counted once, not again for each of its values: their share of the storage's pages.
+        const auto reach = [&](uint64_t lo, uint64_t hi, uint64_t k0, uint64_t k1, std::pair<uint64_t, uint64_t> part, bool anywhere) {
+            const double pages = static_cast<double>(d->require_mapper()->get_data_size()) / 4096 + 1;
+            const double share = anywhere ? std::min(1.0, pages / static_cast<double>(count)) : 1.0;
+            const auto places = [&](uint64_t k) { return share < 1.0 ? static_cast<uint64_t>(static_cast<double>(k) * share) : k; };
+            WriteRun r = lines_run(*d, lo, lo, 1, part);
+            r.bytes += (hi - 1 - lo) * width * sizeof(W), r.stride = 0;  // (one run over the lines)
+            out.wrote(r, places(k1) - places(k0));
+        };
+        const auto line_of = line_part(*d, Positions::run(0, t ? d->rows() : d->cols()));
+        const uint64_t all = t ? d->cols() : d->rows();
+        if (mask) {  // its set bits in order, rows in parallel (but bits where two pieces share a word: a transposed target's)
+            MaskSelection::Counted& m = to.mask->counted();
+            fill_pieces(m.src, m.off, [&](const MaskSelection::Piece& p, uint64_t q0, uint64_t q1, const auto& fill) {
+                if (t) {
+                    fill([=](uint64_t k, uint64_t i, uint64_t j) { put(k, j, i); });
+                    return reach(0, all, q0, q1, line_of, true);
+                }
+                W* const line = base + p.i * width;
+                if constexpr (kBits) put_masked_bits(line, p.first, p.w, p.bits, x, q0 * step, step);
+                else fill([=](uint64_t k, uint64_t, uint64_t j) { line[j] = x[k * step]; });
+                reach(p.i, p.i + 1, q0, q1, line_part(*d, Positions::run(p.first, p.bits)), false);
+            }, /*in_order=*/kBits && (t || !m.src.own_words()));
+            return true;
+        }
         const uint64_t* const lp = lines.pair_axis();
         const uint64_t* const ap = at.pair_axis();
-        const uint64_t step = across;
-        W* const base = cells.flat(0, 0);
-        const auto body = [=](size_t k0, size_t k1) {  // (by value: no reload beside the writes)
-            for (size_t k = k0; k < k1; ++k) {
-                const uint64_t l = lp[nl == 1 ? 0 : k], j = ap[na == 1 ? 0 : k];
-                if constexpr (kBits) put_bit(base + l * width, j, bit(k * step));
-                else base[(l0 + l) * width + a0 + j] = x[k * step];
-            }
+        const auto body = [=](size_t k0, size_t k1) {
+            for (size_t k = k0; k < k1; ++k) put(k, lp[nl == 1 ? 0 : k], ap[na == 1 ? 0 : k]);
         };
-        // Increasing pairs (a mask's positions) do not repeat: written in parallel. Else in order (the last of repeated
-        // positions wins, as NumPy). Bits on one thread: pairs share words.
-        // (Which lines pairs in no order reach is not asked: a pass over their list. Somewhere in the window.)
-        const uint64_t last = (t ? d->cols() : d->rows()) - 1;
-        const auto reach = [&](uint64_t lo, uint64_t hi, uint64_t n) {
-            out.wrote({(l0 + lo) * width * sizeof(W), (hi + 1 - lo) * width * sizeof(W)}, n);
-        };
+        // Increasing pairs do not repeat: written in parallel. Else in order (the last of repeated positions wins, as
+        // NumPy). Bits on one thread: pairs share words. (Which lines they reach is not asked: a pass over their list.)
         if (!kBits && nr == nc && increasing(rows.pair_axis(), cols.pair_axis(), count))
             ParallelBlocks(count, 1, [&](size_t k0, size_t k1) {
                 body(k0, k1);
-                if (t) reach(0, last, k1 - k0);
-                else reach(lp[k0], lp[k1 - 1], k1 - k0);
+                if (t) reach(0, all, k0, k1, line_of, true);
+                else reach(lp[k0], lp[k1 - 1] + 1, k0, k1, line_of, false);
             });
-        else body(0, count), reach(0, last, count);
+        else body(0, count), reach(0, all, 0, count, line_of, true);
         return true;
     }
 
@@ -2088,9 +2172,14 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
         out.wrote(lines_run(*d, lo, hi, parts == 1 ? q1 - q0 : 1, {w0 * sizeof(W), w1 * sizeof(W)}), p1 - p0);
     };
     const uint64_t a_part = parts == 1 ? na : kPiece;  // (a run of bits is written a word at a time)
-    if (nl == 1 || whole || increasing(lines)) ParallelBlocks(nl * parts, kBits && run && spread.place <= 1 ? words_of(a_part) : a_part, work);
+    // (A part of a file that does not stay in memory waits for its pages, however few its places: one column of 54,000 rows
+    // took 17 s on one thread, ten took 2.3 s on all.)
+    const MemoryMapper& stored = *d->require_mapper();
+    const uint64_t waits = !stored.is_heap() && stored.get_data_size() >= core::explicit_read_min_bytes() ? 4096 / sizeof(W) : 0;
+    if (nl == 1 || whole || increasing(lines))
+        ParallelBlocks(nl * parts, std::max(waits, kBits && run && spread.place <= 1 ? words_of(a_part) : a_part), work);
     else work(0, nl * parts);
-    out.finish();
+    out.finish(), left.done();
     return true;
 }
 
@@ -2240,11 +2329,11 @@ std::unique_ptr<VectorBase> gather_dense_masked(const MatrixBase& a, const MaskR
     return masked(a, mask, mask.rows, mask.cols);
 }
 
-bool scatter_dense(MatrixBase& a, Positions rows, Positions cols, bool paired, const ScatterValues& values) {
+bool scatter_dense(MatrixBase& a, const Targets& to, const ScatterValues& values) {
     bool done = false;
     dense_typed(a, [&](auto tag) {
         debug_trace::set_last("scatter_dense");
-        done = scatter_t<typename decltype(tag)::type>(a, rows, cols, paired, values);
+        done = scatter_t<typename decltype(tag)::type>(a, to, values);
     });
     return done;
 }

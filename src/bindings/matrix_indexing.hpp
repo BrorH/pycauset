@@ -52,9 +52,9 @@ struct ParsedIndex {
 // A subscript: an integer, a slice or an index array along an axis of `dim`; the (rows, cols)
 // pair of a matrix key.
 SliceInfo slice_from_object(const py::handle& obj, uint64_t dim);
+std::optional<uint64_t> integer_key(const py::handle& obj, uint64_t dim);
 SliceInfo make_scalar_index(py::ssize_t idx, uint64_t dim);
 ParsedIndex parse_matrix_subscript(const py::handle& key, uint64_t rows, uint64_t cols);
-std::vector<uint64_t> slice_positions(const SliceInfo& s);
 
 // Elements through every view (the class's element rules; element_set_checked refuses a non-finite
 // value where the class cannot hold it).
@@ -68,6 +68,7 @@ std::optional<py::object> pending_product_value(const MatrixBase& mat, uint64_t 
 py::object matrixbase_getitem_dispatch(const MatrixBase& mat, const py::object& key);
 py::object matrixbase_getitem_parsed(const MatrixBase& mat, const ParsedIndex& parsed);  // (a key already read)
 void matrixbase_setitem_dispatch(MatrixBase& mat, const py::object& key, const py::object& value);
+bool assign_row_masked(MatrixBase& row, const py::object& key, const py::object& value);  // (a vector's v[mask] = value)
 
 // Python value -> element type, NumPy assignment semantics: integers must fit (OverflowError
 // otherwise, as NumPy 2); floats assigned to integer dtypes truncate toward zero; complex
