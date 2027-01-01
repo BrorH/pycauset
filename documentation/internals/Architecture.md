@@ -1437,7 +1437,7 @@ date.
 - `src/math/Reductions.cpp`
 - `src/math/StreamWalks.hpp`
 
-**`run.scratch`**: per-tile scratch from the buffer pool (core/BufferPool); 43 files outside its own.
+**`run.scratch`**: per-tile scratch from the buffer pool (core/BufferPool); 42 files outside its own.
 
 - `include/pycauset/core/StoredRows.hpp`
 - `include/pycauset/math/RawRows.hpp`
@@ -1447,7 +1447,6 @@ date.
 - `src/causet/Sprinkler.cpp`
 - `src/compute/cpu/CpuBlockKrylov.cpp`
 - `src/compute/cpu/CpuIterative.cpp`
-- `src/compute/cpu/CpuKernelsCommon.hpp`
 - `src/compute/cpu/CpuLinalg.cpp`
 - `src/compute/cpu/CpuMatmul.cpp`
 - `src/compute/cpu/CpuMatrixFunctions.cpp`
