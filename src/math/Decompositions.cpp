@@ -14,6 +14,7 @@
 #include "pycauset/math/Bitwise.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/Load.hpp"
+#include <span>
 #include <utility>
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
@@ -528,7 +529,7 @@ struct Solving {
 // columns written whole: ooc::slab_lu_solve). No interchanges
 // (piv empty): lu is a Cholesky factor L, A = L L^H (cho_solve).
 // `own_order`: lu's L in its slabs' order (lu_factor_u's; slab_lu_solve).
-static std::unique_ptr<MatrixBase> slab_solve_with(const MatrixBase& lu, const std::vector<int64_t>& piv,
+static std::unique_ptr<MatrixBase> slab_solve_with(const MatrixBase& lu, std::span<const int64_t> piv,
                                                    const MatrixBase* b, DataType dt, int trans, bool singular_raises,
                                                    Solving& solving, bool own_order = false) {
     const uint64_t n = lu.rows(), nrhs = b ? b->cols() : n;
@@ -564,7 +565,7 @@ static Solving solve_plan(uint64_t n, uint64_t nrhs, DataType dt, uint64_t temps
     return {entry_plan(reads, std::move(cost), part), cost.x};
 }
 
-static std::unique_ptr<MatrixBase> lu_solve_with(const MatrixBase& lu, const std::vector<int64_t>& piv,
+static std::unique_ptr<MatrixBase> lu_solve_with(const MatrixBase& lu, std::span<const int64_t> piv,
                                                  const MatrixBase& b, int trans, bool singular_raises,
                                                  Solving& solving) {
     const DataType dt = promotion::resolve_linalg(lu.get_data_type(), b.get_data_type());
@@ -1200,7 +1201,8 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_skew(con
 
 static std::vector<double> singular_values(const MatrixBase& a) {
     auto s = std::get<1>(svd(a, false, false));
-    return vector_values<double>(*s);
+    const auto x = vector_values<double>(*s);
+    return {x.begin(), x.end()};
 }
 
 // NumPy's matrix norms: 'fro', 'nuc', 2 / -2 (largest / smallest singular value), 1 / -1
@@ -1257,12 +1259,8 @@ static double matrix_norm_compute(const MatrixBase& a, const std::string& ord) {
     }
     // The 1-norms of the columns (ord 1 / -1) or rows (inf / -inf): the reduce family's line sums
     // (a diagonal's lines its n values, a triangle's zeros counted, not read).
-    const std::vector<double> sums = vector_norms(a, 1.0, cols ? 0 : 1);
-    const bool largest = ord == "1" || ord == "inf";
-    // NumPy's max / min propagate nan (std::max_element skipped it unless it came first: the
-    // 1-norm of a matrix with a nan column was finite; found by the composition sweep).
-    if (std::any_of(sums.begin(), sums.end(), [](double x) { return std::isnan(x); })) return std::nan("");
-    return largest ? *std::max_element(sums.begin(), sums.end()) : *std::min_element(sums.begin(), sums.end());
+    const auto [least, largest] = line_norm_range(a, cols ? 0 : 1);
+    return ord == "1" || ord == "inf" ? largest : least;
 }
 
 double matrix_norm(const MatrixBase& a, const std::string& ord) {
@@ -1280,9 +1278,9 @@ double matrix_norm(const MatrixBase& a, const std::string& ord) {
     });
 }
 
-// NumPy's vector norms: the reduce family's vector_norms of the vector's 1 x n row.
+// NumPy's vector norms: the reduce family's vector_norm of the vector's 1 x n row.
 double vector_norm(const VectorBase& v, double p) {
-    return vector_norms(*as_row_matrix(v), p, -1)[0];
+    return vector_norm(*as_row_matrix(v), p);
 }
 
 // NumPy's matrix_rank: singular values above tol; tol < 0 means NumPy's default

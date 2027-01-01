@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <span>
 #include <vector>
 
 namespace pycauset {
@@ -143,7 +144,7 @@ SolutionCost lstsq_cost(uint64_t m, uint64_t n, uint64_t nrhs, DataType dt, std:
 void qr(const MatrixBase& in, DataType dt, MatrixBase& Q, MatrixBase& R);
 // X = op(A)^-1 B from lu_factor's F (square) and piv: trans 0 A, 1 A^T, 2 A^H.
 // `singular_raises`: an exact zero pivot raises LinAlgError.
-void lu_solve(const MatrixBase& F, const std::vector<int64_t>& piv, const MatrixBase& B, DataType dt, MatrixBase& X, int trans,
+void lu_solve(const MatrixBase& F, std::span<const int64_t> piv, const MatrixBase& B, DataType dt, MatrixBase& X, int trans,
               bool singular_raises);
 // X = A^-1 B for A = L L^H (`lower`: C's lower triangle is L) or U^H U (C's upper triangle is U).
 void cho_solve(const MatrixBase& C, bool lower, const MatrixBase& B, DataType dt, MatrixBase& X);

@@ -81,13 +81,12 @@ static std::unique_ptr<VectorBase> bit_int_halves_matvec(const MatrixBase& m0, c
     // x = hi 2^32 + lo (hi: the floor)
     const auto lo = vector_of<int64_t>(n, [&](uint64_t j) { return x[j] & int64_t{0xFFFFFFFF}; });
     const auto hi = vector_of<int64_t>(n, [&](uint64_t j) { return ux ? static_cast<int64_t>(static_cast<uint64_t>(x[j]) >> 32) : (x[j] >> 32); });
-    auto pass = [&](const VectorBase& part) -> std::vector<int64_t> {
+    auto pass = [&](const VectorBase& part) {
         auto y = bit_matvec_rule(m0, part, part.get_data_type());
         if (!y) throw std::logic_error("matmul: the bit kernel declined a bit matrix");
-        auto out = vector_values<int64_t>(*y);
-        return out;
+        return vector_values<int64_t>(*y);
     };
-    const std::vector<int64_t> ylo = pass(*lo), yhi = pass(*hi);
+    const auto ylo = pass(*lo), yhi = pass(*hi);
     const uint64_t rows = ylo.size();
     auto out = int_vector_of(target, rows, [&](uint64_t i) {
         const int128 value = int128{yhi[i]} * (int128{1} << 32) + int128{ylo[i]};
@@ -173,7 +172,7 @@ static std::unique_ptr<VectorBase> complex_closure_matvec(const MatrixBase& m, c
     const auto yr = pass([](Z z) { return z.real(); });
     bool imag = false;
     for (const Z& z : x) imag |= z.imag() != 0.0;
-    const auto yi = imag ? pass([](Z z) { return z.imag(); }) : std::vector<double>();
+    const auto yi = imag ? pass([](Z z) { return z.imag(); }) : VectorValues<double>(0);
     auto out = vector_of<Z>(n, [&](uint64_t i) { return scalar::multiply(L, Z(yr[i], imag ? yi[i] : 0.0)); });
     debug_trace::set_last("cpu.matvec.complex_closure");
     return out;
@@ -230,8 +229,8 @@ static std::unique_ptr<VectorBase> bit_split_product(const MatrixBase& m, const 
     std::unique_ptr<VectorBase> yi;
     if (imag && !(yi = pass(*vector_of<double>(n, [&](uint64_t i) { return vz[i].imag(); })))) return nullptr;
     const uint64_t len = yr->size();
-    const auto re = cplx ? vector_values<double>(*yr) : std::vector<double>();
-    const auto im = yi ? vector_values<double>(*yi) : std::vector<double>();
+    const auto re = cplx ? vector_values<double>(*yr) : VectorValues<double>(0);
+    const auto im = yi ? vector_values<double>(*yi) : VectorValues<double>(0);
     auto row = as_row_matrix(cplx ? *vector_of<std::complex<double>>(len, [&](uint64_t i) {
         return std::complex<double>(re[i], yi ? im[i] : 0.0);
     }) : *yr);

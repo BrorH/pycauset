@@ -106,6 +106,7 @@ public:
     DenseVector(uint64_t n, std::shared_ptr<MemoryMapper> mapper);
 
     PYCAUSET_DOOR(element) void set(uint64_t i, bool value, key::Element = PYCAUSET_CALLER_ELEMENT);
+    // (f: the value of each place, or all of them, a byte each.)
     template <typename F>
     void fill(const F& f) {
         ensure_unique();
@@ -113,8 +114,12 @@ public:
         bool x[64];
         for (uint64_t q = 0; q < words_of(n_); ++q) {
             const uint64_t m = std::min<uint64_t>(64, n_ - 64 * q);
-            for (uint64_t k = 0; k < m; ++k) x[k] = f(64 * q + k);
-            w[q] = pack_bytes(x, m);
+            if constexpr (std::is_convertible_v<F, const bool*>) {
+                w[q] = pack_bytes(f + 64 * q, m);
+            } else {
+                for (uint64_t k = 0; k < m; ++k) x[k] = f(64 * q + k);
+                w[q] = pack_bytes(x, m);
+            }
         }
     }
     PYCAUSET_DOOR(element) bool get(uint64_t i, key::Element = PYCAUSET_CALLER_ELEMENT) const;

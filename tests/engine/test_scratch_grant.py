@@ -109,6 +109,73 @@ def test_a_long_pending_row_takes_what_its_plan_granted(long_rows, call, threads
     assert r["over"] == 0, r
 
 
+LINES = 700_000
+
+
+def many_lines() -> dict:
+    """label -> a call (no argument) on a matrix of many short rows, or of few long ones: what is small for one line of
+    it is not for all of them. (The operation table's operands are square, and its reductions take no axis.)"""
+    rng = np.random.default_rng(3)
+    x = rng.random((LINES, 2)).astype("float32")
+    i = rng.integers(-9, 9, (LINES, 2), dtype="int32")
+    at = rng.permutation(LINES)
+    cases = {}
+    for shape, t in {"tall": lambda z: z, "wide": lambda z: z.T}.items():
+        m, k, b, z = (pc.matrix(np.ascontiguousarray(t(y))) for y in (x, i, x < 0.5, x * 1j))
+        by = {"tall": (slice(None), 0), "wide": (0, slice(None))}[shape]
+        two, lines = pc.matrix(np.eye(2, dtype="float32")), pc.vector(np.ones(LINES, "float32"))
+        whole = pc.vector(np.ones(LINES, "int32"))
+        calls = {
+            "lazy sum": lambda axis, m=m: pc.sum(m + m, axis=axis),
+            "int sum": lambda axis, k=k: pc.sum(k, axis=axis), "int prod": lambda axis, k=k: pc.prod(k, axis=axis),
+            "complex sum": lambda axis, z=z: pc.sum(z, axis=axis),
+            "complex max": lambda axis, z=z: pc.max(z, axis=axis),
+            "any": lambda axis, b=b: b.any(axis=axis), "all": lambda axis, b=b: b.all(axis=axis),
+            "bool sum": lambda axis, b=b: pc.sum(b, axis=axis),
+            **{f"norm {p}": lambda axis, p=p, m=m: pc.norm(m, p, axis=axis) for p in (0, 1, 2, 3, np.inf)},
+            **{n: lambda axis, n=n, m=m: getattr(pc, n)(m, axis=axis) for n in (
+                "sum", "nansum", "prod", "mean", "nanmean", "var", "std", "min", "max", "nanmin", "nanmax", "ptp",
+                "argmin", "argmax", "count_nonzero", "cumsum", "cumprod", "diff", "flip")},
+        }
+        cases |= {f"{n}, {shape}, axis {axis}": lambda f=f, axis=axis: f(axis)
+                  for n, f in calls.items() for axis in (0, 1)}
+        cases |= {f"{n}, {shape}": f for n, f in {
+            "norm inf": lambda m=m: pc.norm(m, np.inf), "norm 1": lambda m=m: pc.norm(m, 1),
+            "one line": lambda m=m, by=by: m[by], "copy of the transpose": lambda m=m: m.T.copy(),
+            "flatten": lambda m=m: m.flatten(), "astype": lambda k=k: k.astype("float64"), "add": lambda m=m: m + 1,
+            "comparison": lambda m=m: m < 0.5, "where": lambda b=b, m=m: pc.where(b, m, 0.0),
+            "nonzero": lambda b=b: pc.nonzero(b), "masked": lambda b=b, m=m: m[b],
+            "by two": lambda m=m, s=shape, two=two: m @ two if s == "tall" else two @ m,
+            "by a vector": lambda m=m, s=shape, u=lines: u @ m if s == "tall" else m @ u,
+            "bool by a vector": lambda b=b, s=shape, u=lines: u @ b if s == "tall" else b @ u,
+            "int by ints": lambda k=k, s=shape, u=whole: u @ k if s == "tall" else k @ u,
+            "dot": lambda u=whole: pc.dot(u, u), "complex dot": lambda u=lines: pc.dot(u * 1j, u),
+            "gram": lambda m=m, s=shape: m.T @ m if s == "tall" else m @ m.T,
+            "picked": lambda m=m, s=shape: m[at] if s == "tall" else m[:, at],
+        }.items()}
+    return cases
+
+
+@pytest.fixture(scope="module")
+def line_calls():
+    return many_lines()
+
+
+@pytest.mark.parametrize("room", [None, 8 * MB], ids=["room for all", "8 MB of room"])
+@pytest.mark.parametrize("threads", [1, None, 20], ids=lambda t: f"{t or 'all'} threads")
+def test_many_lines_take_what_their_plan_granted(line_calls, threads, room):
+    late = {}
+    with _threads(threads or pc.get_num_threads()), pinned_room(room) if room else contextlib.nullcontext():
+        for label, call in line_calls.items():
+            nat._plan_scratch(True)
+            with eager(), contextlib.suppress(MemoryError if room else ()):
+                call()
+            if past := nat._plan_scratch(False)["over"]:
+                late[label] = past
+    nat._io_ledger_breaches()  # (the same ones, by name: reported here)
+    assert not late
+
+
 def test_a_buffer_no_plan_was_asked_for_is_a_breach():
     """(The check itself, on a planted buffer of 4 MB.)"""
     nat._io_ledger_breaches()

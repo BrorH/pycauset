@@ -421,6 +421,10 @@ No working buffer of rows x columns is on the C library's heap: a counter under 
 that the engine takes there in any operation (`tests/engine/test_heap_blocks.py`). What a call makes and keeps (a set's
 points, an `Edges` object's lists) is not scratch. A list whose length is known only once it is made (the links a sweep
 finds) is granted a stated bound while it grows, a block at a time, and what it holds past that once it is made.
+Nor is one of a value a line: a reduction along the rows holds 256 rows' running values a thread and writes their
+results as they are known (`stream::LineSink`), where it held every row's (320 MB for 20,000,000 x 2, in no plan). Down
+the columns, and for the packed kinds and diagonals, every line stays open to the last row, so those walks hold a value a
+line, and count it. Both tests (a counter under `malloc`, the late buffers) run on 700,000 lines too.
 The block eigenvalue solver works in Eigen's own matrices, which no grant hands out: its plan states them, and the same
 test compares what the solver holds at one time with that claim.
 

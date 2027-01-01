@@ -368,7 +368,7 @@ progress ticks), **Lazy** (deferred or cached).
 | comparisons, bitwise, binary functions, `where`, `clip` (EW) | part: the binary functions' rule table; `where`, `clip`: yes (`promotion::common`) | part | zip | yes (band walk) | yes | own | yes | yes | no |
 | element-wise math, scalar ops, powers, `astype` (EW) | yes (+ bounds) | part: local `algebra_of`, `imag` of real dense | map | yes (band walk; tiles path still the mapping) | yes (`"map"`); none for bool casts, `pack_as` to bits | own | yes (bool casts, `pack_as` bits raw) | yes | `abs`, casts pending; factor views |
 | whole reductions (EW) | yes | n/a | reduce | yes (flat route through StoredRows) | yes (`"reduce"`) | own | n/a | yes | `sum`, `trace` cached; others not |
-| axis reductions (EW) | yes | n/a | reduce (`each_row`, `each_column`: the once-through loop's `line_totals`) | yes (band walk on the row parts) | **no** | own | yes (`Plan::make`) | yes | pending product: Python `ones @ A` |
+| axis reductions (EW) | yes | n/a | reduce (`each_line`: the once-through loop's `line_totals`, each block of lines put straight into the result) | yes (band walk on the row parts) | yes (`entry_plan`) | own | yes (`Plan::make`) | yes | pending product: Python `ones @ A` |
 | scans (EW) | part: `dtype=` by NumPy in Python | yes | scan | yes (band walk) | yes | own (4 MB bands) | yes (`Plan::make`) | yes | no |
 | gathers, shapes, `triu` / `tril` (EW) | a's dtype | no: dense; `triu` / `tril` triangular by a Python rule | own loops | own row reader, Layout, StoredRows | yes, results made by it (`gathered`; a mask is counted first, `MaskSelection`); scatters by `open_write` | part: private `Plan::step` copy | part: band zeroing raw | yes | a selection is a slice, a list or a mask (`core/Targets.hpp`) |
 | structure checks, `kron`, `outer`, `dot`, `cross`, `diagonal` (EW) | part: `kron_dtype`, local mixed rules | no: dense | own | `read_rows` | structure checks, `kron`, `outer` yes; `dot` **no** | own | raw (`kron`, `outer`), `make_unique` (`dot`) | part | no cache |
@@ -1305,7 +1305,7 @@ date.
 - `src/math/ReduceFamily.hpp`
 - `src/order/StoredBits.cpp`
 
-**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 29 files outside its own.
+**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 30 files outside its own.
 
 - `include/pycauset/core/PersistentObject.hpp`
 - `include/pycauset/math/ViewRead.hpp`
@@ -1314,6 +1314,7 @@ date.
 - `src/causet/Sprinkler.cpp`
 - `src/compute/cpu/CpuIterative.cpp`
 - `src/compute/cpu/CpuMatmul.cpp`
+- `src/compute/cpu/CpuMatvecPacked.cpp`
 - `src/compute/cpu/CpuSolver.cpp`
 - `src/compute/cpu/WorkEstimate.cpp`
 - `src/core/PersistentObject.cpp`
@@ -1367,7 +1368,7 @@ date.
 - `src/math/Values.hpp`
 - `src/order/RelationMatrix.cpp`
 
-**`write.sink`**: results written through the one sink (core/Stored, core/RangeWriter); 30 files outside its own.
+**`write.sink`**: results written through the one sink (core/Stored, core/RangeWriter); 31 files outside its own.
 
 - `include/pycauset/core/InMemory.hpp`
 - `src/bindings/bind_diagnostics.cpp`
@@ -1390,6 +1391,7 @@ date.
 - `src/math/Gather.cpp`
 - `src/math/Kron.cpp`
 - `src/math/LinearAlgebra.cpp`
+- `src/math/ReduceAccumulators.hpp`
 - `src/math/StreamFamily.hpp`
 - `src/math/StreamWalks.hpp`
 - `src/math/VectorOps.cpp`
@@ -1439,13 +1441,14 @@ date.
 - `src/math/Reductions.cpp`
 - `src/math/StreamWalks.hpp`
 
-**`run.scratch`**: per-tile scratch from the buffer pool (core/BufferPool); 45 files outside its own.
+**`run.scratch`**: per-tile scratch from the buffer pool (core/BufferPool); 48 files outside its own.
 
 - `include/pycauset/core/InMemory.hpp`
 - `include/pycauset/core/Ram.hpp`
 - `include/pycauset/core/StoredRows.hpp`
 - `include/pycauset/math/Load.hpp`
 - `include/pycauset/math/RawRows.hpp`
+- `include/pycauset/math/ViewRead.hpp`
 - `src/bindings/bind_diagnostics.cpp`
 - `src/bindings/matrix_indexing.cpp`
 - `src/bindings/matrix_indexing.hpp`
@@ -1473,6 +1476,8 @@ date.
 - `src/math/LinearAlgebra.cpp`
 - `src/math/LinearAlgebraShared.hpp`
 - `src/math/MatVec.cpp`
+- `src/math/ReduceAccumulators.hpp`
+- `src/math/ReductionsAxis.cpp`
 - `src/math/StreamFamily.hpp`
 - `src/math/StreamWalks.hpp`
 - `src/math/StructureChecks.cpp`
