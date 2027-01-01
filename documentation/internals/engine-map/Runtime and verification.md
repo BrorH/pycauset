@@ -362,7 +362,7 @@ flowchart LR
 
 | workflow | trigger | gates |
 |---|---|---|
-| `ci.yml` | PR (opened, synchronize, reopened, ready, edited base), push to `main`, `workflow_call` | `scope` picks tiers; lint (ruff 0.16.9, `check_dead_code`, `check_dispatch`, `check_memory`, `check_engine_map`); docs (`mkdocs --strict`); test (Linux + Windows, py3.12: `pytest -m "not timed"` on `testpaths`, `check_isa` and the builder page on Linux, `test_no_quadratic_ram`, the atlas on 4 shards and the I/O column on Linux, whose parts run on machines of their own from one build); doors (Linux: `check_doors`, the compiler's list); full tier only: read gate, `PYCAUSET_LAZY=0` engine suite, `parity.py --no-record`, C++ tests on Linux and Windows |
+| `ci.yml` | PR (opened, synchronize, reopened, ready, edited base, labelled `full-ci`), push to `main`, `workflow_call` | `scope` picks tiers; lint (ruff 0.16.9, `check_dead_code`, `check_dispatch`, `check_memory`, `check_engine_map`); docs (`mkdocs --strict`); test (Linux + Windows, py3.12: `pytest -m "not timed"` on `testpaths`, `check_isa` and the builder page on Linux, `test_no_quadratic_ram`, the atlas on 4 shards and the I/O column on Linux, whose parts run on machines of their own from one build); doors (Linux: `check_doors`, the compiler's list); full tier only: read gate, `PYCAUSET_LAZY=0` engine suite, `parity.py --no-record`, C++ tests on Linux and Windows |
 | `pr-rules.yml` | PR (also labeled / unlabeled, edited) | `check_dispatch`, `check_memory`, `check_layers` (with `check_bypasses`: no new way around a shared layer), `check_pr_rules`, `catalog.py check`; opens a `rule-violation` issue |
 | `batch-bench.yml` | push to `r2` (runs when 5 or more commits since the last `ci-batch` run), dispatch | the whole `ci.yml` and `asan.yml`, `speed_gate.py` (instruction counts, limit 1.10), `parity`, `causal`, `bit_products`, `benchmarks/massive.py` in a 1 GB cgroup; commits the runs to `benchmarks/db`; issues `batch-ci-failure`, `benchmark-regression` |
 | `asan.yml` | push to `main` (code only), `workflow_call`, PR changing itself | ASan + UBSan build (`-O2 -g1`), `pytest_shards.py 4` with `OPENBLAS_NUM_THREADS=2` |
@@ -372,7 +372,6 @@ flowchart LR
 | `docs.yml` | release published, dispatch | deploys the site |
 | `catalog.yml` | push to `r2` changing the catalog | renders `BUG_CATALOG.md` |
 | `board-status.yml` | PR | `tools/board_status.py` moves board cards |
-| `full-ci-once.yml` | PR | removes the `full-ci` label once the push's run starts |
 | `windows-checks.yml` | push of `tools/wincheck/jobs.json` on listed branches, dispatch | owed Windows runs (`tools/wincheck/`) |
 
 `ci.yml` has no `push: r2` trigger: r2 runs CI only through the batch, every 5 merged PRs
