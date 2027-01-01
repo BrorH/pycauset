@@ -7,7 +7,7 @@ import pycauset as pc
 import numpy as np
 import pytest
 
-from tests.conftest import eager, to_np
+from tests.conftest import eager, pinned_room, to_np
 
 nat = pc._native
 N = 1300  # a float64 result is 13 MB: a file under a limit of 1 MiB
@@ -114,3 +114,39 @@ def test_a_triangle_solves_a_right_hand_side_of_any_width(dtype, width, lower):
     assert x.dtype == want.dtype
     rtol, atol = (1e-4, 1e-6) if dtype == "float32" else (1e-11, 1e-12)
     np.testing.assert_allclose(x, want, rtol=rtol, atol=atol)
+
+
+def test_the_row_order_of_a_tall_matrix_has_no_bound():
+    """One int64 per row of A, 272 MB here: more than a line in memory may hold (core::Line), and not one of those. lu
+    raised a RuntimeError after its factorization (the fresh reading of PR 1203)."""
+    m = 34_000_000
+    a = np.zeros((m, 1), np.float32)
+    a[m - 3] = 2
+    a[5] = 1
+    p, l, u = pc.lu(pc.matrix(a))
+    order = to_np(p)
+    assert order.shape == (m,) and order[m - 3] == 0 and order[0] == m - 3
+    assert np.array_equal(np.delete(order, [0, m - 3]), np.delete(np.arange(m), [0, m - 3]))
+    low = to_np(l)
+    assert to_np(u)[0, 0] == 2 and low[0, 0] == 1 and low[5, 0] == 0.5 and np.count_nonzero(low) == 2
+
+
+@pytest.mark.parametrize("shape", [(900, 900), (1500, 40), (40, 1500)])
+def test_the_row_order_is_the_factors_interchanges_undone(shape):
+    a = np.random.default_rng(3).standard_normal(shape)
+    p, l, u = (to_np(x) for x in pc.lu(pc.matrix(a)))
+    np.testing.assert_allclose(l[p] @ u, a, atol=1e-10)
+
+
+def test_the_row_order_in_a_file_is_in_the_plan():
+    """It was held beside the plan where its vector is a file."""
+    m = 4_000_000
+    a = pc.matrix(np.random.default_rng(4).random((m, 1), np.float32))
+    with pinned_room(40 << 20):
+        nat._plan_scratch(True)
+        p, _, _ = pc.lu(a)
+        plan = nat._plan_scratch(False)
+        file = p.backing_file != ":memory:"
+    assert file
+    assert plan["over"] == 0 and plan["peak"] >= 8 * m, plan
+    assert np.array_equal(np.sort(to_np(p)), np.arange(m))

@@ -430,7 +430,7 @@ comes only from:
 |---|---|
 | `core::PoolScratch<T>` | a buffer of the grant: a factor overwritten in place, a work matrix |
 | `core::InMemory<T>`: `load<T>(a)` an operand, `ResultInMemory<T>(out)` a result | a whole matrix the routine works on: its own memory when it is in memory, else a buffer of the grant, read in once or written out once |
-| `core::Line<T>` | one row, a diagonal, pivots, eigenvalues: at most 256 MiB, whatever the shape; past that the routine has to work in pieces (`std::logic_error`) |
+| `core::Line<T>` | one row, a diagonal, pivots, eigenvalues: as long as the shorter side of a matrix the call holds, and at most 256 MiB; past that the routine has to work in pieces (`std::logic_error`). A vector as long as the long side (the row order of a tall matrix) has no bound: `core::VectorInMemory<T>`, counted in the plan |
 | `io::RowPiece::block<T>()` | a piece of a walk over stored rows, which reads a file as its plan decided |
 | `core::as_it_lies(core::Lies::..., p)` | a storage used where it is, a file's mapping too |
 
@@ -439,8 +439,9 @@ plan refuses before any work and says what was needed and what there was. An ope
 converted first and copied again: a LAPACK routine that overwrites its input gets the one copy, `load_copy<T>(a, order)`.
 
 **The list that only shrinks.** A call that finishes today on a file that looks like memory, and has no way to work in
-pieces yet, keeps running (maintainer, 29 December 2026). Those places are the values of `core::Lies`, and nothing else can
-hand a mapping to a BLAS routine:
+pieces yet, keeps running (maintainer, 29 December 2026). Those places name a value of `core::Lies`, and a bare pointer
+does not compile in a BLAS call. The list counts reasons, not the lines that use them: a new line needs the raw pointer, which
+the compiler's list (`tools/doors.json`) counts.
 
 | `Lies::` | What | Goes at |
 |---|---|---|

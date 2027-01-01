@@ -155,7 +155,7 @@ struct UnpackStores {
 using UnpackCost = core::CostOf<UnpackStores>;
 UnpackCost slab_unpack_cost(uint64_t m, uint64_t n, DataType dt);
 template <typename T>
-void slab_lu_unpack(const T* f, bool f_file, const MatrixBase& fs, uint64_t m, uint64_t n, const int32_t* piv, int64_t* p, MatrixBase& l,
+void slab_lu_unpack(const T* f, bool f_file, const MatrixBase& fs, uint64_t m, uint64_t n, const int32_t* piv, VectorBase& p, MatrixBase& l,
                     MatrixBase& u);
 
 // Cholesky A = L L^H (A's lower triangle read: NumPy's UPLO = 'L') of a slabbed n x n matrix

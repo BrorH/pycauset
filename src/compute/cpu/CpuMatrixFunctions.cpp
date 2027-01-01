@@ -856,7 +856,8 @@ void with_blas_type(const MatrixBase& m, const char* op, F&& f) {
 // the factor of V - U.
 ExpmCost expm_cost(uint64_t n, DataType dt, bool upper) {
     const double nn = static_cast<double>(n) * static_cast<double>(n) * (rules::element_bits(dt) / 8);
-    ExpmCost c{lapack_cost("expm", dt, 10.0 * nn), {}};
+    // (At the solve: A, its three powers, U, V, W and the solution; a full matrix's solve has one more.)
+    ExpmCost c{lapack_cost("expm", dt, (upper ? 8.0 : 9.0) * nn), {}};
     c.out = c.returned("result", {n, n, dt, upper ? Structure::TRIANGULAR : Structure::DENSE, upper}, core::How::Once);
     return c;
 }

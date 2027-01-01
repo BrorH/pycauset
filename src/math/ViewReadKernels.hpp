@@ -417,11 +417,12 @@ template <typename C>
 void read_rows(const MatrixBase& a, uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, C* out) { rows_as<C>(a, i0, i1, j0, j1, out); }
 template <typename C>
 bool reads_by_tiles(const MatrixBase& a) {
-    return a.get_structure() != Structure::BLOCK && typed_readable(a) && values::Reader<C>(a).tiles();
+    return typed_readable(a) && values::Reader<C>(a).tiles();
 }
 template <typename C>
 bool reads_stored(const MatrixBase& a) {
-    return a.get_data_type() == MatrixTraits<C>::data_type && is_plain(a) && typed_readable(a) && values::Reader<C>(a).reads_stored();
+    // (No reader asked: a plan asks this, and a reader of a relation not built yet would build its bits.)
+    return a.get_structure() == Structure::DENSE && a.get_data_type() == MatrixTraits<C>::data_type && is_plain(a);
 }
 // Storage read by its rows, dense or past the memory, goes by bands of rows, each row's run of the columns read once and turned
 // in memory. Read as columns of the transposed view, its pieces of 16 columns took 128 bytes of every stored row a tile, and

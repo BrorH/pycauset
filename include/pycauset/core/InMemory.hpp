@@ -81,27 +81,49 @@ private:
     MatrixBase* out_;
 };
 
-// One row, a diagonal, the interchanges of a factorization, the eigenvalues: values the routine needs at once. Limited by
-// bytes and not by shape: a vector can be as large as the machine (catalog 875: "one row is small" was a vector of 24 GB). A
-// routine that meets the limit has to work in pieces.
-inline constexpr uint64_t kMostLineBytes = uint64_t{256} << 20;
-[[noreturn]] void refuse_line(uint64_t bytes);
-
+// The vector `out` (dense, of T, made by the call's plan), all of it to be written and handed on as the result, of any length:
+// its buffer, where it is a file, is counted in the plan. The row order of a tall matrix follows its long side, which nothing bounds.
 template <typename T>
-class Line : public Held<T> {
+class VectorInMemory : public Held<T> {
 public:
-    using Value = typename Held<T>::Value;
-    Line() = default;
-    // An operand's values, where they are (storage(), above) or read into a buffer: math/Load.hpp, load_line.
-    Line(Ram<T> own, uint64_t n) : Held<T>(own), n_(checked(n)) {}
-    Line(PoolScratch<Value>&& read, uint64_t n) : Held<T>(std::move(read)), n_(n) {}
-    explicit Line(uint64_t n, bool zeroed = false) : Held<T>(PoolScratch<T>(checked(n), zeroed)), n_(n) {}
-    // Over the vector `out` (dense, of T, made by the call's plan), handed on as the result: no copy where it is in memory.
-    explicit Line(VectorBase& out) : Held<T>(over(out)), n_(out.size()), out_(&out) {}
+    explicit VectorInMemory(VectorBase& out) : Held<T>(over(out)), out_(&out) {}
     void finish() {
         if (!out_ || this->buffer_.empty()) return;
         io::write_rows<T>(*out_, 1, [&](uint64_t i0, uint64_t i1, T* dst) { std::memcpy(static_cast<void*>(dst), this->get() + i0, (i1 - i0) * sizeof(T)); });
     }
+
+protected:
+    VectorInMemory() = default;
+    explicit VectorInMemory(Held<T>&& held) : Held<T>(std::move(held)) {}
+
+private:
+    static Held<T> over(VectorBase& out) {
+        if (const Ram<T> own = Held<T>::storage(out)) return Held<T>(own);
+        return Held<T>(PoolScratch<T>(out.size()));
+    }
+    VectorBase* out_ = nullptr;
+};
+
+// One row, a diagonal, the interchanges of a factorization, the eigenvalues: values the routine needs at once. Limited by
+// bytes and not by shape: a vector can be as large as the machine (catalog 875: "one row is small" was a vector of 24 GB). A
+// routine that meets the limit has to work in pieces. Its length is the side of a square matrix or the shorter side of another,
+// whose values the call holds or stores too; one that follows the long side is a VectorInMemory.
+inline constexpr uint64_t kMostLineBytes = uint64_t{256} << 20;
+[[noreturn]] void refuse_line(uint64_t bytes);
+
+template <typename T>
+class Line : public VectorInMemory<T> {
+    using Base = VectorInMemory<T>;
+
+public:
+    using Value = typename Held<T>::Value;
+    Line() = default;
+    // An operand's values, where they are (storage(), above) or read into a buffer: math/Load.hpp, load_line.
+    Line(Ram<T> own, uint64_t n) : Base(Held<T>(own)), n_(checked(n)) {}
+    Line(PoolScratch<Value>&& read, uint64_t n) : Base(Held<T>(std::move(read))), n_(n) {}
+    explicit Line(uint64_t n, bool zeroed = false) : Base(Held<T>(PoolScratch<T>(checked(n), zeroed))), n_(n) {}
+    // Over a result (VectorInMemory).
+    explicit Line(VectorBase& out) : Base(out), n_(checked(out.size())) {}
     uint64_t size() const { return n_; }
     T* begin() const { return this->get(); }
     T* end() const { return this->get() + n_; }
@@ -112,13 +134,7 @@ public:
     }
 
 private:
-    static Held<T> over(VectorBase& out) {
-        checked(out.size());
-        if (const Ram<T> own = Held<T>::storage(out)) return Held<T>(own);
-        return Held<T>(PoolScratch<T>(out.size()));
-    }
     uint64_t n_ = 0;
-    VectorBase* out_ = nullptr;
 };
 
 }  // namespace pycauset::core

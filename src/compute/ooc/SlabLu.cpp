@@ -830,8 +830,9 @@ void unpack_rows(const T* s, uint64_t m, uint64_t j0, uint64_t c1, io::Rows<T>& 
 
 UnpackCost slab_unpack_cost(uint64_t m, uint64_t n, DataType dt) {
     const uint64_t k = std::min(m, n), elem = static_cast<uint64_t>(rules::element_bits(dt)) / 8;
-    // (Two chunks of a file F's columns, slab_lu_unpack's: the factor's own buffers are given back by now.)
-    const uint64_t work = std::min(2 * chunk_columns(slab_columns(m, n, elem)), n) * m * elem;
+    // (Two chunks of a file F's columns, slab_lu_unpack's: the factor's own buffers are given back by now. After them the row
+    // order, one int64 per row of A, where its vector is a file.)
+    const uint64_t work = std::max(std::min(2 * chunk_columns(slab_columns(m, n, elem)), n) * m * elem, m * sizeof(int64_t));
     UnpackCost c{core::one_route("lu", "slab_unpack", work, 1.0, "unpacking the factor holds two chunks of its columns in memory"), {}};
     c.l = m == k ? c.returned("L", {k, k, dt, Structure::TRIANGULAR, true}, core::How::Once) : c.returned("L", {m, k, dt}, core::How::Once);
     c.u = n == k ? c.returned("U", {k, k, dt, Structure::TRIANGULAR, true}, core::How::Once) : c.returned("U", {k, n, dt}, core::How::Once);
@@ -841,7 +842,7 @@ UnpackCost slab_unpack_cost(uint64_t m, uint64_t n, DataType dt) {
 }
 
 template <typename T>
-void slab_lu_unpack(const T* f, bool f_file, const MatrixBase& fs, uint64_t m, uint64_t n, const int32_t* piv, int64_t* p, MatrixBase& l,
+void slab_lu_unpack(const T* f, bool f_file, const MatrixBase& fs, uint64_t m, uint64_t n, const int32_t* piv, VectorBase& p, MatrixBase& l,
                     MatrixBase& u) {
     const uint64_t k = std::min(m, n), w = slab_columns(m, n, sizeof(T)), uc = chunk_columns(w);
     // F's columns a chunk at a time, whole (the stored-rows source's: past the memory read into its
@@ -861,11 +862,11 @@ void slab_lu_unpack(const T* f, bool f_file, const MatrixBase& fs, uint64_t m, u
     });
     ls.finish();
     us.finish();
-    // Row i of L U is row perm[i] of A (the interchanges in order): A = L[p] U, p its inverse.
-    std::vector<int64_t> perm(m);
-    for (uint64_t i = 0; i < m; ++i) perm[i] = static_cast<int64_t>(i);
-    for (uint64_t i = 0; i < k; ++i) std::swap(perm[i], perm[static_cast<uint64_t>(piv[i])]);
-    for (uint64_t i = 0; i < m; ++i) p[perm[i]] = static_cast<int64_t>(i);
+    // A = L[p] U: the interchanges, which took A's rows to L U's in order, undone from the last.
+    core::VectorInMemory<int64_t> order(p);
+    for (uint64_t i = 0; i < m; ++i) order[i] = static_cast<int64_t>(i);
+    for (uint64_t i = k; i-- > 0;) std::swap(order[i], order[piv[i]]);
+    order.finish();
 }
 
 #define PYCAUSET_SLAB_LU(T)                                                                                       \
@@ -875,7 +876,7 @@ void slab_lu_unpack(const T* f, bool f_file, const MatrixBase& fs, uint64_t m, u
     template void slab_lu_solve<T>(const T*, bool, const MatrixBase&, uint64_t, const int64_t*, const MatrixBase*, uint64_t, MatrixBase&, \
                                    int, bool, uint64_t, bool);                                         \
     template void slab_cholesky<T>(const MatrixBase&, char*, const uint64_t*, uint64_t, bool, const MatrixBase&, uint64_t, uint64_t); \
-    template void slab_lu_unpack<T>(const T*, bool, const MatrixBase&, uint64_t, uint64_t, const int32_t*, int64_t*, MatrixBase&, MatrixBase&);
+    template void slab_lu_unpack<T>(const T*, bool, const MatrixBase&, uint64_t, uint64_t, const int32_t*, VectorBase&, MatrixBase&, MatrixBase&);
 PYCAUSET_SLAB_LU(float)
 PYCAUSET_SLAB_LU(double)
 PYCAUSET_SLAB_LU(std::complex<float>)

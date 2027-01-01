@@ -276,14 +276,12 @@ std::tuple<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>, std::unique
     const auto ft = f->transpose();
     auto l = plan.make(l_id), u = plan.make(u_id);
     auto p = plan.make_vector(p_id);
-    core::Line<int64_t> pv(*p);
     const auto swaps = load_line<int32_t>(*piv);
     visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
         ooc::slab_lu_unpack<T>(cls::expect<DenseMatrix<T>>(*ft).data(PYCAUSET_READ), ft->is_file_backed(), *ft, m, n,
-                               swaps.get(), pv.get(), *l, *u);
+                               swaps.get(), *p, *l, *u);
     });
-    pv.finish();
     return std::make_tuple(std::move(p), m == k ? l->transpose() : std::move(l), std::move(u));
     });
 }
