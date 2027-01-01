@@ -72,17 +72,14 @@ inline void copy_bits(uint64_t* dst, uint64_t bit, const uint64_t* src, uint64_t
         n -= take;
     }
 }
-// Bits at(0), at(1), ... at(n - 1) of dst set to bits x0, x0 + step, ... of src, in order (of places that repeat the last
-// wins); `run`: the places follow one another. The current word stays in a register while the places stay in it: a
-// read-modify-write of memory per bit serialised the loop.
-template <typename At>
-void put_bits(uint64_t* dst, uint64_t n, const At& at, bool run, const uint64_t* src, uint64_t x0, uint64_t step) {
+// Bits at(0), at(1), ... at(n - 1) of dst set to bit(0), bit(1), ... in order (of places that repeat the last wins). The
+// current word stays in a register while the places stay in it: a read-modify-write of memory per bit serialised the loop.
+template <typename At, typename Bit>
+void put_bits(uint64_t* dst, uint64_t n, const At& at, const Bit& bit) {
     if (n == 0) return;
-    if (run && step == 1) return copy_bits(dst, at(0), src, x0, n);
-    if (run && step == 0) return fill_bits(dst, at(0), n, bit_at(src, x0));
     uint64_t w = word_of(at(0)), acc = dst[w];
     for (uint64_t k = 0; k < n; ++k) {
-        const uint64_t j = at(k), v = bit_at(src, x0 + k * step) ? 1 : 0;
+        const uint64_t j = at(k), v = bit(k) ? 1 : 0;
         if (word_of(j) != w) {
             dst[w] = acc;
             w = word_of(j);
@@ -96,15 +93,19 @@ void put_bits(uint64_t* dst, uint64_t n, const At& at, bool run, const uint64_t*
 // The set bits of a mask's first nbits bits, bit b standing for bit `at` + b of dst: the k-th is set to bit x0 + k * step of
 // src (step 0 or 1). A word of the mask at a time.
 inline void put_masked_bits(uint64_t* dst, uint64_t at, const uint64_t* mask, uint64_t nbits, const uint64_t* src, uint64_t x0, uint64_t step) {
-    const uint64_t sh = at % 64, one = step == 0 && bit_at(src, x0) ? ~uint64_t{0} : 0;
+    const uint64_t sh = at % 64, one = ~((step ? 0 : src[word_of(x0)] >> (x0 % 64) & 1) - 1);
     uint64_t* const d = dst + word_of(at);
     for (uint64_t q = 0; q * 64 < nbits; ++q) {
         const uint64_t m = mask[q] & low_bits(nbits - q * 64);
         if (m == 0) continue;
         uint64_t v = one & m;
-        if (step)
-            for (uint64_t left = m; left; left &= left - 1)
-                if (bit_at(src, x0++)) v |= left & (~left + 1);
+        if (step) {  // the next values, spread over the mask's set bits
+            const uint64_t n = static_cast<uint64_t>(std::popcount(m));
+            uint64_t next = 0;
+            copy_bits(&next, 0, src, x0, n);
+            x0 += n;
+            for (uint64_t left = m; left; left &= left - 1, next >>= 1) v |= (left & (~left + 1)) & (~(next & 1) + 1);
+        }
         d[q] = (d[q] & ~(m << sh)) | (v << sh);
         if (sh && (m >> (64 - sh))) d[q + 1] = (d[q + 1] & ~(m >> (64 - sh))) | (v >> (64 - sh));
     }
