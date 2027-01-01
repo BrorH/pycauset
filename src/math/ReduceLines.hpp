@@ -38,6 +38,20 @@ std::unique_ptr<VectorBase> ptp_lines(const MatrixBase& m, bool by_rows, const L
     });
 }
 
+// The lines' nansums, each line's count of values that are not nan put beside its sum: one walk. (A function of its
+// own: VS 2022 does not find put_count from a generic lambda inside the one it is a parameter of.)
+template <typename C, typename PutCount>
+std::unique_ptr<VectorBase> nansums_beside(const MatrixBase& a, bool by_rows, DataType dt, const LinesOut& sums, const PutCount& put_count) {
+    using Sum = SumOf<C, true>;
+    using Two = Both<Sum, Count<C, true>>;
+    return Sum::lines(sums, line_count(a, by_rows), [&](const auto& put_sum) {
+        reduce::each_line<C, Two>(a, by_rows, Fixed<Two>{Two{}}, [&](uint64_t q0, uint64_t q1, const auto* acc) {
+            put_sum(q0, q1, [&](uint64_t q) { return acc[q - q0].a.line(); });
+            put_count(q0, q1, [&](uint64_t q) { return acc[q - q0].b.c; });
+        });
+    }, dt);
+}
+
 template <typename C>
 std::unique_ptr<VectorBase> order_lines(const MatrixBase& m, bool by_rows, const LinesOut& to) {
     const Op op = to.op;
@@ -78,19 +92,9 @@ std::unique_ptr<VectorBase> LineReductions<C>::lines(const MatrixBase& m, bool b
 template <typename C>
 std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<VectorBase>> LineReductions<C>::nansum_count(
     const MatrixBase& a, bool by_rows, DataType dt, const LinesOut& sums, const LinesOut& counts) {
-    // (One walk, two vectors: the counts are written beside the sums.)
-    using Sum = SumOf<C, true>;
-    using Two = Both<Sum, Count<C, true>>;
-    const uint64_t n = line_count(a, by_rows);
     std::unique_ptr<VectorBase> total;
-    auto counted = vector_from<int64_t>(counts, n, [&](const auto& put_count) {
-        total = Sum::lines(sums, n, [&](const auto& put_sum) {
-            reduce::each_line<C, Two>(a, by_rows, Fixed<Two>{Two{}}, [&](uint64_t q0, uint64_t q1, const auto* acc) {
-                put_sum(q0, q1, [&](uint64_t q) { return acc[q - q0].a.line(); });
-                put_count(q0, q1, [&](uint64_t q) { return acc[q - q0].b.c; });
-            });
-        }, dt);
-    });
+    auto counted = vector_from<int64_t>(counts, line_count(a, by_rows),
+                                        [&](const auto& put_count) { total = nansums_beside<C>(a, by_rows, dt, sums, put_count); });
     return {std::move(total), std::move(counted)};
 }
 

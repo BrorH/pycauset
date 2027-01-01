@@ -1,6 +1,7 @@
 // cpu::eig_topk (the top-k eigenpairs: structure rules, the dense route, the block solver
 // call, Spectra Arnoldi for general input; eigvals_skew / eig_skew too) and eigvals_arnoldi (a
 // forwarder to it).
+#include "pycauset/math/Load.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include <Spectra/GenEigsSolver.h>
 #include <Spectra/Util/SimpleRandom.h>
@@ -51,22 +52,6 @@
 
 namespace pycauset {
 using namespace cpu_detail;
-
-namespace {
-core::PoolScratch<double> to_memory_flat_real_square(const MatrixBase& m) {
-    const uint64_t rows = m.rows();
-    const uint64_t cols = m.cols();
-    if (rows != cols) {
-        throw std::runtime_error("Operation requires square matrix");
-    }
-
-    const uint64_t n = rows;
-    core::PoolScratch<double> mat(n * n);
-    pycauset::read_rows(m, 0, n, mat.data());
-    return mat;
-}
-
-} // namespace
 
 namespace {
 
@@ -129,7 +114,7 @@ std::string tol_str(double tol) {
 }
 
 // LAPACK's skew solve of the dense route (below): mu ascending, -iA's eigenvalues.
-std::vector<double> skew_hermitian_solve(const MatrixBase& a, core::PoolScratch<std::complex<double>>& h, bool vectors,
+core::Line<double> skew_hermitian_solve(const MatrixBase& a, core::PoolScratch<std::complex<double>>& h, bool vectors,
                                          const char* op);
 
 // Spectra's init() starts from v = A v0 / ||A v0|| (v0 its fixed-seed random vector) without a
@@ -391,17 +376,14 @@ static void solve_topk(const MatrixBase& a, TopkOut& out, int k, int m, double t
     if (ncv < min_ncv || n <= 2 || dense_faster ||
         (block && block_krylov_subspace(a, k, m, kind) >= static_cast<uint64_t>(n))) {
         // Too small for a Krylov method: dense eigensolver on the materialized matrix.
-        // The typed reader reads the matrix in one call. Planned as the LAPACK entries (a basis
+        // Planned as the LAPACK entries (a basis
         // that reaches n comes here at any n): past RAM refused before the copy is written.
         const DataType dt = promotion::resolve_linalg_double(a.get_data_type()), sdt = skew ? promotion::resolve_complex(dt) : dt;
         cpu::EigenCost cost = symmetric || skew ? cpu::eigh_cost(out.n, sdt, want, {&a}) : cpu::eig_cost(out.n, sdt, want, {&a});
         out.declare(cost);
         core::Plan plan = entry_plan({&a}, std::move(cost));
-        const auto plain = convert_to<double>(a);
-        const Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>> dense(
-            std::as_const(*plain).data(PYCAUSET_READ), n, n);
-        // As the iterative solvers (their products are checked): Eigen would return nan values.
-        if (!dense.allFinite()) throw std::runtime_error(std::string(op) + ": the matrix has an inf or nan element");
+        // As the iterative solvers (their products are checked): LAPACK would return nan values.
+        const std::string not_finite = std::string(op) + ": the matrix has an inf or nan element";
         const size_t nn = static_cast<size_t>(n);
         std::vector<std::complex<double>> vals;
         // Symmetric and antisymmetric: LAPACK, as eigvalsh and eigvals_skew (Eigen's solvers here
@@ -411,8 +393,8 @@ static void solve_topk(const MatrixBase& a, TopkOut& out, int k, int m, double t
         if (symmetric) {
             const auto w = plan.make_vector(cost.values);
             const auto V = want ? plan.make(cost.vectors) : nullptr;
-            if (want) cpu::eigh(*plain, *w, *V);  // ascending; V's columns the vectors (row-major)
-            else cpu::eigvalsh(*plain, *w);
+            if (want) cpu::eigh(a, dt, *w, *V, &not_finite);  // ascending; V's columns the vectors (row-major)
+            else cpu::eigvalsh(a, dt, *w, &not_finite);
             for (const double x : vector_values<double>(*w)) vals.emplace_back(x, 0.0);
             const double* v = want ? cls::expect<DenseMatrix<double>>(*V).data(PYCAUSET_READ) : nullptr;
             finish_topk(out, plan, std::move(vals), factor, [&](size_t j, size_t i) { return v[i * nn + j]; });
@@ -426,8 +408,8 @@ static void solve_topk(const MatrixBase& a, TopkOut& out, int k, int m, double t
             // eigenvalue): there u's conjugate can be u itself (a real null vector), and the k
             // vectors were not orthonormal; those take LAPACK's own u_i and u_(n-1-i).
             core::PoolScratch<std::complex<double>> h;
-            const std::vector<double> mu = skew_hermitian_solve(*plain, h, want, op);  // ascending
-            const double top = n ? std::max(std::abs(mu.front()), std::abs(mu.back())) : 0.0;
+            const core::Line<double> mu = skew_hermitian_solve(a, h, want, op);  // ascending
+            const double top = n ? std::max(std::abs(mu[0]), std::abs(mu[n - 1])) : 0.0;
             const double tiny = 64.0 * std::numeric_limits<double>::epsilon() * static_cast<double>(n) * top;
             std::vector<std::pair<size_t, int>> src;  // (column of h, +1 as is / -1 conjugated)
             for (int64_t i = 0; i < n / 2; ++i) {
@@ -451,8 +433,8 @@ static void solve_topk(const MatrixBase& a, TopkOut& out, int k, int m, double t
             // LAPACK's ?geev, as eig / eigvals (Eigen's solver runs on one thread).
             const auto w = plan.make_vector(cost.values);
             const auto V = want ? plan.make(cost.vectors) : nullptr;
-            if (want) cpu::eig(*plain, *w, *V);  // unit columns, row-major
-            else cpu::eigvals(*plain, *w);
+            if (want) cpu::eig(a, dt, *w, *V, &not_finite);  // unit columns, row-major
+            else cpu::eigvals(a, dt, *w, &not_finite);
             for (const auto& x : vector_values<std::complex<double>>(*w)) vals.push_back(x);
             const std::complex<double>* v = want ? cls::expect<DenseMatrix<std::complex<double>>>(*V).data(PYCAUSET_READ) : nullptr;
             finish_topk(out, plan, std::move(vals), factor, [&](size_t j, size_t i) { return v[i * nn + j]; });
@@ -559,20 +541,18 @@ namespace {
 // accuracy (?geev's eigenvectors are not orthogonal within a repeated eigenvalue, so a
 // Sorkin-Johnston W built from them would be wrong). The row-major buffer of iA,
 // read column-major, is (iA)^T = -iA. `vectors`: also compute u (columns of `h`, column-major).
-std::vector<double> skew_hermitian_solve(const MatrixBase& a, core::PoolScratch<std::complex<double>>& h, bool vectors,
+core::Line<double> skew_hermitian_solve(const MatrixBase& a, core::PoolScratch<std::complex<double>>& h, bool vectors,
                                          const char* op) {
     const uint64_t n = a.rows();
-    auto data = to_memory_flat_real_square(a);  // folds in the matrix scalar
+    h = load_copy<std::complex<double>>(a, Order::Rows);
     // ?heevd returns nan for an infinite element with info 0 (an exactly skew-symmetric matrix has
     // no nan: nan != -nan fails the check). NumPy's eigvalsh / eigh raise here.
-    if (!std::all_of(data.begin(), data.end(), [](double x) { return std::isfinite(x); }))
-        throw linalg_error("Eigenvalues did not converge");
-    h = core::PoolScratch<std::complex<double>>(n * n);
-    for (uint64_t idx = 0; idx < n * n; ++idx) h[idx] = std::complex<double>(0.0, data[idx]);
-    data = {};
-    std::vector<double> mu(n);
-    lapack_int info = blas::heevd(LAPACK_COL_MAJOR, vectors ? 'V' : 'N', 'U', static_cast<lapack_int>(n), h.data(),
-                                  static_cast<lapack_int>(n), mu.data());
+    if (!std::all_of(h.begin(), h.end(), [](const std::complex<double>& x) { return std::isfinite(x.real()); }))
+        throw std::runtime_error(std::string(op) + ": the matrix has an inf or nan element");
+    for (auto& x : h) x = std::complex<double>(0.0, x.real());
+    core::Line<double> mu(n);
+    lapack_int info = blas::heevd(LAPACK_COL_MAJOR, vectors ? 'V' : 'N', 'U', static_cast<lapack_int>(n), h,
+                                  static_cast<lapack_int>(n), mu);
     if (info > 0) throw std::runtime_error(std::string(op) + " failed to converge");
     if (info < 0) throw std::runtime_error(std::string(op) + ": illegal argument");
     return mu;

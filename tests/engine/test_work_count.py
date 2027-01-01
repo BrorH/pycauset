@@ -152,17 +152,21 @@ def test_the_skew_eigenvalues_count_their_operator_applications():
     larger k only raises about linearly (a basis of c ~ k takes c / w expansions). Measured
     2026-12-25, n = 3000: k 40 -> 80, x1.57 in units (14.7 M -> 23.0 M), against the library
     kind's 491 M -> 1,764 M: the solver's own arithmetic, not its operator, is the cost."""
-    a, b = _pj(3000), _pj(6000)
+    a = _pj(3000)
+    if not LAZY:
+        # P is written out, and a stored matrix of this size goes to LAPACK whole: no operator, no
+        # application. (Until PR 1203 the count here was n^2: a converted copy of P.)
+        assert work_of(lambda: pc.eigvals_skew(a, 40), "library")[0] > 0
+        return
+    b = _pj(6000)
     k40, _ = work_of(lambda: pc.eigvals_skew(a, 40), "kernels")
     k80, _ = work_of(lambda: pc.eigvals_skew(a, 80), "kernels")
     v40, _ = work_of(lambda: pc.eigvals_skew(b, 40), "kernels")
     assert k40 > 0, "the operator's applications are not counted"
     assert np.log2(k80 / k40) <= 1.5
     # A 2D sprinkling's relation has a dominance chart: an application is its sweeps, n log n
-    # (measured 2026-12-25: n 3000 -> 6000 at k = 40, x2.12), never the n^2 of its bits. (A closure
-    # only: PYCAUSET_LAZY=0 writes P out, and a stored matrix's application is its n^2 values.)
-    if LAZY:
-        assert np.log2(v40 / k40) <= 1.3
+    # (measured 2026-12-25: n 3000 -> 6000 at k = 40, x2.12), never the n^2 of its bits.
+    assert np.log2(v40 / k40) <= 1.3
 
 
 @pytest.mark.parametrize("make,expect", [

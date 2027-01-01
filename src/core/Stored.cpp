@@ -56,6 +56,11 @@ void zeros_are_content(const PersistentObject& made) {
         core::io_ledger::put(mp->get_data(PYCAUSET_READ), mp->get_data_size());
 }
 
+std::optional<Stored> Stored::of_file(MatrixBase& m) {
+    if (!m.is_file_backed() || m.is_subview()) return std::nullopt;
+    return std::optional<Stored>(std::in_place, m, /*whole=*/false);
+}
+
 Stored::Stored(MatrixBase& m, bool whole, bool scattered, bool read_back)
     : m_(m), L_(stored_rows_of(m)), sink_(*m.require_mapper(), whole, scattered, read_back) {}
 Stored::Stored(VectorBase& v, bool whole, bool scattered)

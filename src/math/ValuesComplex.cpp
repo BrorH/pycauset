@@ -10,4 +10,6 @@ template class Reader<std::complex<double>>;
 namespace pycauset {
 PYCAUSET_VIEW_READ(std::complex<float>, )
 PYCAUSET_VIEW_READ(std::complex<double>, )
+template void read_columns<std::complex<float>>(const MatrixBase&, uint64_t, uint64_t, uint64_t, uint64_t, std::complex<float>*, uint64_t);
+template void read_columns<std::complex<double>>(const MatrixBase&, uint64_t, uint64_t, uint64_t, uint64_t, std::complex<double>*, uint64_t);
 }  // namespace pycauset

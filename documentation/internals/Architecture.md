@@ -861,6 +861,8 @@ chapter); the chapters name each file again where it plugs in.
 | `IOAccelerator.hpp` / `IOAccelerator.cpp` | the read hints every reader uses (`read_soon`, `read_soon_runs`, `runs_ahead`, `read_soon_whole`, `read_done`, `resident_bytes`) and the `IOAccelerator` class (test hooks `_io_prefetch` / `_io_discard`, the Windows prefetch of a mapped new file) |
 | `PageRange.hpp` | page-aligned ranges |
 | `BufferPool.hpp` / `BufferPool.cpp` | the pool of freed RAM blocks; `PoolScratch<T>` |
+| `Ram.hpp` | `core::Ram<T>`: a place in memory, the only thing the typed `blas::` routines take; `core::Lies`, the shrinking list of routines that still run on a storage as it lies, a file's mapping too (design/MEMORY_PLAN.md §3.9) |
+| `InMemory.hpp` | `core::InMemory<T>`, `ResultInMemory<T>`: a whole matrix held in memory for a routine, never a mapping; `core::Line<T>`: one row, pivots, eigenvalues, limited by bytes |
 | `Destination.hpp` / `Destination.cpp` | `out=` and in-place results |
 | `LazyRecipe.hpp` | the recipe interface of pending storage |
 | `LongRun.hpp` / `LongRun.cpp` | Ctrl-C, progress line, watched steps |
@@ -910,6 +912,7 @@ chapter); the chapters name each file again where it plugs in.
 | `VectorProducts.cpp` | dot, cross, norms |
 | `VectorOps.hpp` / `VectorOps.cpp` | vector arithmetic through the matrix machinery; `diagonal` |
 | `Kron.cpp` | `kron`; `outer_product`, the zip family's broadcast product of a column and a row |
+| `Load.hpp` / `Load.cpp` | an operand read whole into memory for a routine, in rows or in columns, in the routine's dtype: `load`, `load_copy`, `transpose_into` (its column reads: `read_columns` in the value reader) |
 | `Decompositions.cpp` | solve, inverse, factorizations, eigen problems, norms, rank, pinv |
 | `Determinant.hpp` / `Determinant.cpp` | det, slogdet |
 | `MatrixFunctions.hpp` / `MatrixFunctions.cpp` | expm, sqrtm, logm |
@@ -1097,12 +1100,12 @@ date.
 - `src/math/CausalMatrix.cpp`
 - `src/math/Conversions.cpp`
 - `src/math/Decompositions.cpp`
-- `src/math/Determinant.cpp`
 - `src/math/Elementwise.cpp`
 - `src/math/Gather.cpp`
 - `src/math/Kron.cpp`
 - `src/math/LinearAlgebra.cpp`
 - `src/math/LinearAlgebraShared.hpp`
+- `src/math/Load.cpp`
 - `src/math/MapFamily.hpp`
 - `src/math/MatVec.cpp`
 - `src/math/ReduceAccumulators.hpp`
@@ -1365,8 +1368,9 @@ date.
 - `src/math/Values.hpp`
 - `src/order/RelationMatrix.cpp`
 
-**`write.sink`**: results written through the one sink (core/Stored, core/RangeWriter); 29 files outside its own.
+**`write.sink`**: results written through the one sink (core/Stored, core/RangeWriter); 31 files outside its own.
 
+- `include/pycauset/core/InMemory.hpp`
 - `src/bindings/bind_diagnostics.cpp`
 - `src/bindings/bind_matrix.cpp`
 - `src/bindings/bind_order.cpp`
@@ -1379,6 +1383,7 @@ date.
 - `src/compute/cpu/CpuMatrixFunctions.cpp`
 - `src/compute/cpu/CpuProductPanels.cpp`
 - `src/compute/ooc/SlabLu.cpp`
+- `src/compute/ooc/TiledGemm.hpp`
 - `src/core/PersistentObject.cpp`
 - `src/math/CausalMatrix.cpp`
 - `src/math/Conversions.cpp`
@@ -1436,9 +1441,12 @@ date.
 - `src/math/Reductions.cpp`
 - `src/math/StreamWalks.hpp`
 
-**`run.scratch`**: per-tile scratch from the buffer pool (core/BufferPool); 45 files outside its own.
+**`run.scratch`**: per-tile scratch from the buffer pool (core/BufferPool); 48 files outside its own.
 
+- `include/pycauset/core/InMemory.hpp`
+- `include/pycauset/core/Ram.hpp`
 - `include/pycauset/core/StoredRows.hpp`
+- `include/pycauset/math/Load.hpp`
 - `include/pycauset/math/RawRows.hpp`
 - `include/pycauset/math/ViewRead.hpp`
 - `src/bindings/bind_diagnostics.cpp`
@@ -1517,10 +1525,10 @@ date.
 **`run.threads`**: the thread pool and its loop helpers (core/ParallelUtils); 41 files outside its own.
 
 - `include/pycauset/core/Stored.hpp`
+- `include/pycauset/math/Load.hpp`
 - `src/bindings/bind_matrix.cpp`
 - `src/bindings/numpy_import.hpp`
 - `src/compute/cpu/CpuBlockKrylov.cpp`
-- `src/compute/cpu/CpuLinalg.cpp`
 - `src/compute/cpu/CpuMatmul.cpp`
 - `src/compute/cpu/CpuMatrixFunctions.cpp`
 - `src/compute/cpu/CpuMatvecHalf.cpp`

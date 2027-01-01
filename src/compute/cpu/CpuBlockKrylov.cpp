@@ -345,7 +345,8 @@ public:
         const lapack_int c = static_cast<lapack_int>(m.rows());
         if (c == 0) return;
         if (!m.allFinite()) throw std::runtime_error(op_ + ": the projected eigenproblem failed");
-        const lapack_int info = blas::heevd(LAPACK_COL_MAJOR, 'V', 'L', c, m.data(), c, ev.data());
+        const lapack_int info = blas::heevd(LAPACK_COL_MAJOR, 'V', 'L', c, core::as_it_lies(core::Lies::KrylovProjection, m.data()), c,
+                                            core::as_it_lies(core::Lies::KrylovProjection, ev.data()));
         if (info != 0) throw std::runtime_error(op_ + ": the projected eigenproblem failed");
     }
 

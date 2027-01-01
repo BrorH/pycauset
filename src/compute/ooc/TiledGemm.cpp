@@ -22,17 +22,17 @@ namespace {
 // of all K stored rows.
 template <typename T>
 struct Side {
-    const T* p;
+    core::Ram<const T> p;
     blas_int ld;
     bool contiguous;
     const MatrixBase* storage;  // (null: memory of no storage)
 
-    const T* at(blas_int s0) const { return contiguous ? p + static_cast<size_t>(s0) * ld : p + s0; }
+    core::Ram<const T> at(blas_int s0) const { return contiguous ? p + static_cast<size_t>(s0) * ld : p + s0; }
     // The strip [s0, s1) copied into `buf` in its stored layout, packed; its leading dimension.
     blas_int copy(blas_int s0, blas_int s1, blas_int K, T* buf) const {
         const blas_int w = s1 - s0;
         const blas_int rows = contiguous ? w : K, len = contiguous ? K : w;
-        const T* src = at(s0);
+        const T* src = at(s0).get();
         // A strided file strip's runs asked for first, their pages only: a fault's read-around
         // read the rest of each stored row (B's column strips of A @ A at n = 30,000 read the
         // whole 7.2 GB file each, 36 GB for 7.2).
@@ -47,17 +47,17 @@ struct Side {
     // Its D strips' stored rows for the stored-rows source (a contiguous file's only: the
     // others' strips are columns of every stored row, read as they come).
     access::Layout rows(blas_int D, bool walked) const {
-        return io::pitched_rows(p, static_cast<uint64_t>(D), static_cast<uint64_t>(ld) * sizeof(T), contiguous && walked ? storage : nullptr);
+        return io::pitched_rows(p.get(), static_cast<uint64_t>(D), static_cast<uint64_t>(ld) * sizeof(T), contiguous && walked ? storage : nullptr);
     }
 };
 
 // A strip in memory: positions from `base`, `ld` its leading dimension.
 template <typename T>
 struct Strip {
-    const T* p;
+    core::Ram<const T> p;
     blas_int ld, base;
     bool contiguous;
-    const T* at(blas_int i) const { return contiguous ? p + static_cast<size_t>(i - base) * ld : p + (i - base); }
+    core::Ram<const T> at(blas_int i) const { return contiguous ? p + static_cast<size_t>(i - base) * ld : p + (i - base); }
 };
 }  // namespace
 
@@ -71,8 +71,8 @@ double set_gemm_panel_flops(double flops) {
 }
 
 template <typename T>
-void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, blas_int K, const T* a, blas_int lda,
-                const T* b, blas_int ldb, const GemmOut<T>& out, GemmFiles files, bool gram, GemmGrid grid, uint64_t work,
+void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, blas_int K, core::Ram<const T> a, blas_int lda,
+                core::Ram<const T> b, blas_int ldb, const GemmOut<T>& out, GemmFiles files, bool gram, GemmGrid grid, uint64_t work,
                 bool add) {
     const bool a_rows = ta == CblasNoTrans || ta == CblasConjNoTrans;  // op(A)'s rows are A's stored rows
     const bool b_rows = tb == CblasNoTrans || tb == CblasConjNoTrans;
@@ -100,7 +100,7 @@ void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, 
     hstarts.push_back(static_cast<uint64_t>(DH));
     io::StoredRows(H.rows(DH, !gram), {std::move(hstarts)}, io::Passes::again).for_each([&](const io::RowPiece& g) {
         const blas_int h0 = static_cast<blas_int>(g.r0), h1 = static_cast<blas_int>(g.r1);
-        const Strip<T> held{hbuf.get(), H.copy(h0, h1, K, hbuf.get()), h0, H.contiguous};
+        const Strip<T> held{hbuf, H.copy(h0, h1, K, hbuf.get()), h0, H.contiguous};
         // The streamed strips: all of them, or from the held rows' first column block when only the
         // upper triangle is computed (a Gram product, a packed result).
         std::vector<uint64_t> starts;
@@ -110,7 +110,7 @@ void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, 
         io::StoredRows(S.rows(DS, true), {std::move(starts)}, io::Passes::again).for_each([&](const io::RowPiece& u) {
             const blas_int s0 = static_cast<blas_int>(u.r0), s1 = static_cast<blas_int>(u.r1);
             const blas_int sld = S.contiguous ? S.ld : S.copy(s0, s1, K, sbuf.get());
-            const Strip<T> streamed{S.contiguous ? S.at(s0) : sbuf.get(), sld, s0, S.contiguous};
+            const Strip<T> streamed{S.contiguous ? S.at(s0) : core::Ram<const T>(sbuf), sld, s0, S.contiguous};
             const Strip<T>& rs = hold_a ? held : streamed;  // op(A)'s rows
             const Strip<T>& cs = hold_a ? streamed : held;  // op(B)'s columns
             const blas_int r0 = hold_a ? h0 : s0, r1 = hold_a ? h1 : s1, c0 = hold_a ? s0 : h0, c1 = hold_a ? s1 : h1;
@@ -121,17 +121,17 @@ void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, 
                                   j0, std::min(c1, j0 + grid.cols), gram, T(add ? 1 : 0));
                 }
             // This panel of C for the dirty-data budget when C is a file (as the RAM route's).
-            if (tracked) out.account(r0, r1, c0, c1);
+            if (tracked) out.account(r0, r1, c0, c1, gram);
             progress.check_interrupt(++done);
         });
         if (gram && !out.packed)  // rows [h0, h1) left of the diagonal: the upper triangle's, as the RAM route copies it
-            mirror_lower(out.c, static_cast<size_t>(out.ldc), static_cast<size_t>(h0), static_cast<size_t>(h1));
+            mirror_lower(out, static_cast<size_t>(h0), static_cast<size_t>(h1));
     });
 }
 
 #define PYCAUSET_TILED_GEMM(T)                                                                                       \
-    template void tiled_gemm<T>(CBLAS_TRANSPOSE, CBLAS_TRANSPOSE, blas_int, blas_int, blas_int, const T*, blas_int, \
-                                const T*, blas_int, const GemmOut<T>&, GemmFiles, bool, GemmGrid, uint64_t, bool);
+    template void tiled_gemm<T>(CBLAS_TRANSPOSE, CBLAS_TRANSPOSE, blas_int, blas_int, blas_int, core::Ram<const T>, blas_int, \
+                                core::Ram<const T>, blas_int, const GemmOut<T>&, GemmFiles, bool, GemmGrid, uint64_t, bool);
 PYCAUSET_TILED_GEMM(float)
 PYCAUSET_TILED_GEMM(double)
 PYCAUSET_TILED_GEMM(std::complex<float>)

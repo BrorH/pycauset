@@ -1,5 +1,6 @@
 // The plan at an operation's entry; see include/pycauset/core/MemoryPlan.hpp.
 #include "pycauset/core/MemoryPlan.hpp"
+#include "pycauset/core/InMemory.hpp"  // refuse_line
 
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/DebugTrace.hpp"
@@ -402,7 +403,6 @@ struct Store_ {
     bool keepable = true;   // may be in memory (the thread's request for files says no)
     bool anon = false;      // the route's undeclared temporaries (its temp_bytes: a bound)
     bool into = false;      // a result in the destination's storage: written, no new storage
-    bool in_ram = false;    // Stores::temp_in_ram: kept, or no candidate
     int made = -1;          // its index in the cost's Stores
 };
 
@@ -467,7 +467,6 @@ Model model_of(const Cost& c, const Figures& f) {
         st.free = d.into && d.into_ram;
         st.keepable = !d.into && keepable(d.bytes);
         st.into = d.into;
-        st.in_ram = d.in_ram;
         st.made = i;
         return st;
     };
@@ -601,8 +600,6 @@ Candidate evaluate(const Model& m, const Figures& f, const std::vector<int>& rs,
         sr[static_cast<size_t>(i)] = m.stores[static_cast<size_t>(i)].kind == Store::Temp ? 1 : 0;
         sw[static_cast<size_t>(i)] = 1;
     }
-    for (size_t i = 0; i < n; ++i)
-        if (m.stores[i].in_ram && m.stores[i].keepable && m.stores[i].bytes >= budget::kSmallBytes) forced[i] = 1;
     if (f.known && w > f.avail && !small) return c;
     auto kept_cost = [&](size_t i) {
         const Store_& st = m.stores[i];
@@ -812,7 +809,7 @@ uint64_t least_need(const Cost& cost) {
         if (part == std::numeric_limits<uint64_t>::max()) part = sat_add(k.routes[0].work_want, k.result_bytes);
         need = std::max(need, part);
     }
-    return sat_add(need, cost.in_ram_bytes());
+    return need;
 }
 
 thread_local Plan::Steps* t_steps = nullptr;
@@ -1122,7 +1119,7 @@ Plan::Plan(const Cost& cost, Handed handed) : s_(std::make_unique<State>()), sto
         uint64_t work_min = 0;
         for (size_t p = 0; p < model.parts.size(); ++p)
             work_min = std::max(work_min, model.parts[p].cost->routes[pick.routes[p]].work_min);
-        const uint64_t min = std::min(sat_add(work_min, cost.in_ram_bytes()), room);  // (a nested plan's rest is its caller's)
+        const uint64_t min = std::min(work_min, room);  // (a nested plan's rest is its caller's)
         s.claim = std::make_unique<budget::Claim>(min, wanted());
         // Granted less than the decision needs (the machine's free memory fell since it was read):
         // decided again within the grant, which is the call's now. The work is grown to fill the
@@ -1642,6 +1639,11 @@ void Composed::add(const Cost& part, std::initializer_list<int> reads, std::init
     for (const Makes& m : makes) map[part.index(m.part)] = index(m.here);
     parts_[n_parts++] = {&part, map};
     why = part.why;
+}
+
+void refuse_line(uint64_t bytes) {
+    throw std::logic_error("a line of " + std::to_string(bytes) + " bytes held in memory: past " + std::to_string(kMostLineBytes) +
+                           " bytes the routine has to work in pieces (core/InMemory.hpp)");
 }
 
 }  // namespace pycauset::core

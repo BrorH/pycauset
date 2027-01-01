@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-#include "Panels.hpp"  // kPanelBytes, read_block
+#include "Panels.hpp"  // kPanelBytes
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/LongRun.hpp"
@@ -21,6 +21,7 @@
 #include "pycauset/core/WriteBehind.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/EntryPlan.hpp"
+#include "pycauset/math/Load.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 
 #include "../cpu/LuFactor.hpp"
@@ -206,14 +207,15 @@ SolveCost slab_solve_cost(uint64_t n, uint64_t nrhs, DataType dt, uint64_t temps
     c.x = c.returned("result", {n, nrhs, dt}, core::How::Once);
     c.add_operand(f.storage, f.bytes);
     // A block of X's columns (column-major) and two chunks of the factor (the one in use, the next).
-    const uint64_t work = slab_solve_work(n, nrhs, elem, 1);
+    const uint64_t pivots = std::max<uint64_t>(n, 1) * sizeof(lapack_int);
+    const uint64_t work = slab_solve_work(n, nrhs, elem, 1) + pivots;
     // One block at a time (the factor in memory: nothing to save by more), or a group of blocks
     // (solve_group, from the work the plan grants), up to every block at once: the factor read past
     // the memory once a group (its lower half forwards, its upper half backwards: an inverse at
     // n = 54,000 read its 23 GB factor about 95 times a block at a time, catalog 852), X written a
     // group's columns at a time. The plan weighs both by their bytes (sweeps).
     c.routes[0] = core::Route{"ram.slab_solve", work, work, temps, 2.0};
-    c.routes[1] = core::Route{"ooc.slab_solve", work, slab_solve_work(n, nrhs, elem, blocks), temps,
+    c.routes[1] = core::Route{"ooc.slab_solve", work, slab_solve_work(n, nrhs, elem, blocks) + pivots, temps,
                               1.0 + static_cast<double>(blocks)};
     c.routes[1].passes_at = [=](uint64_t granted) {
         const uint64_t g = solve_group(n, nrhs, elem, granted);
@@ -328,58 +330,25 @@ std::vector<Chunk> chunks_of(uint64_t end, uint64_t w, uint64_t u) {
     return out;
 }
 
-// A's rows [r0, r1) of its columns [j0, j1) into s, column-major (leading dimension r1 - r0),
-// through the value reader. A dense matrix stored by rows: bands of its rows, each row's run of
-// the columns read once, turned into s's columns in memory. Read as columns of the
-// transposed view, its pieces of 16 columns took 128 bytes of every stored row a tile, and past
-// the memory the faults' read-around read each stored row nearly whole once per tile run: 17.4 GB
-// for the 7.2 GB A of a slogdet at n = 30,000 under 4 GB. Otherwise rows [j0, j1) x columns
-// [r0, r1) of the transposed view, read row-major straight into s (a transposed dense matrix: its
-// stored rows).
-template <typename T>
-void read_columns(const MatrixBase& a, uint64_t r0, uint64_t r1, uint64_t j0, uint64_t j1, T* s) {
-    const uint64_t ld = r1 - r0;
-    if (j1 == j0 || ld == 0) return;
-    if (!a.is_transposed() && cls::typed_window(a)) {  // (dense storage)
-        const uint64_t w = j1 - j0;
-        const uint64_t band = std::clamp<uint64_t>(reader_bytes() / (w * sizeof(T)), 1, ld);
-        const core::Plan held = scratch_plan<T>(band * w);
-        const core::PoolScratch<T> buf(band * w);
-        constexpr uint64_t B = 64;  // columns of s a task writes, a band's rows each
-        for (uint64_t i0 = r0; i0 < r1; i0 += band) {
-            const uint64_t i1 = std::min(r1, i0 + band), h = i1 - i0;
-            read_block(a, i0, i1, j0, j1, buf.get());
-            const T* b = buf.get();
-            ParallelFor(0, static_cast<size_t>((w + B - 1) / B), [&](size_t cb) {
-                for (uint64_t c = cb * B; c < std::min(w, cb * B + B); ++c) {
-                    T* col = s + c * ld + (i0 - r0);
-                    for (uint64_t i = 0; i < h; ++i) col[i] = b[i * w + c];
-                }
-            });
-        }
-        return;
-    }
-    read_block(*a.transpose(), j0, j1, r0, r1, s);
-}
-
 }  // namespace
 
 template <typename T>
-void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, const MatrixBase& fs, uint64_t m, uint64_t n, int32_t* piv,
+void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, MatrixBase& fs, uint64_t m, uint64_t n, int32_t* piv,
                     uint64_t work, const MatrixBase* rhs, bool want_l) {
     const uint64_t na = n - (rhs ? rhs->cols() : 0), k = std::min(m, na);
     if (m == 0 || n == 0) return;
     const uint64_t w = slab_columns(m, n, sizeof(T));
     const uint64_t slabs = (n + w - 1) / w;
-    std::vector<lapack_int> ipiv(std::max<uint64_t>(k, 1));  // 1-based, absolute
     // Past the memory: a group of g slabs and two chunks of the earlier ones (in use, next) in
     // buffers; in memory the slabs are F's own columns, one at a time. The same calls either way.
     const uint64_t g = f_file ? slab_group(m, n, sizeof(T), work, false) : 1;
     const uint64_t u = chunk_columns(w);
     // (The earlier chunks' two buffers, the one in use and the next, are the stored-rows source's
     // past the memory: its reads, drawn from the plan's work; in memory F's own columns.)
-    const core::Plan least = past_work(f_file ? (g * w + 2 * u) * m * sizeof(T) : 0, work);
+    const core::Plan least = past_work((f_file ? (g * w + 2 * u) * m : 1) * sizeof(T) + std::max<uint64_t>(k, 1) * sizeof(lapack_int), work);
+    const core::Line<lapack_int> ipiv(std::max<uint64_t>(k, 1));  // 1-based, absolute
     const core::PoolScratch<T> sbuf(f_file ? g * w * m : 1);
+    const core::Ram<T> own = core::InMemory<T>::storage(fs);  // (null: F is a file)
     const access::Layout F = factor_rows(f, m, n, sizeof(T), f_file);
     core::LoopProgress progress(static_cast<size_t>(slabs * (slabs + 1) / 2 + slabs));
     size_t done = 0;
@@ -391,10 +360,10 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, const MatrixBase& fs
     // c.c0 down) applied to slab j0 (s, wj columns): the slab's row interchanges at its first
     // chunk, then the unit lower solve and the product (blocked forward elimination with the
     // slab's L, kept in the row order of its own interchanges).
-    auto apply = [&](const Chunk& c, const T* l, T* s, uint64_t j0, uint64_t wj) {
+    auto apply = [&](const Chunk& c, core::Ram<const T> l, core::Ram<T> s, uint64_t j0, uint64_t wj) {
         const uint64_t kc = c.c1 - c.c0;
         if (c.first)
-            swap_rows(s, static_cast<int64_t>(m), static_cast<int64_t>(wj), ipiv.data(), static_cast<int64_t>(c.c0),
+            swap_rows<T>(s, static_cast<int64_t>(m), static_cast<int64_t>(wj), ipiv, static_cast<int64_t>(c.c0),
                       static_cast<int64_t>(std::min(c.c0 + w, std::min(j0, k))));
         solve_unit_lower<T>(static_cast<blas_int>(kc), static_cast<blas_int>(wj), l + c.c0, static_cast<blas_int>(m), s + c.c0);
         if (m > c.c1)
@@ -407,7 +376,7 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, const MatrixBase& fs
     const uint64_t first = ((slabs - 1) % g + 1) * w;
     for (uint64_t g0 = 0; g0 < n; g0 += g0 ? g * w : first) {
         const uint64_t g1 = std::min(n, g0 ? g0 + g * w : first), here = (g1 - g0 + w - 1) / w;
-        auto slab = [&](uint64_t j0) { return f_file ? sbuf.get() + (j0 - g0) * m : f + j0 * m; };
+        auto slab = [&](uint64_t j0) { return f_file ? core::Ram<T>(sbuf) + (j0 - g0) * m : own + j0 * m; };
         // The earlier groups' chunks that hold L columns (columns before k): each read once and
         // applied to every slab of the group.
         // Chunk q's L: rows from its first column down (its window), the column c0 + c at
@@ -421,15 +390,15 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, const MatrixBase& fs
         // (In memory every column at once, before the first slab: each stored row of A read once
         // whole, not a run of it a slab: the plan's grid found 1.25 to 1.6 reads of A, growing with n.)
         if (!f_file && g0 == 0) {
-            read_columns<T>(a, 0, m, 0, na, f);
-            if (rhs) read_columns<T>(*rhs, 0, m, 0, n - na, f + na * m);
+            read_columns<T>(a, 0, m, 0, na, f, reader_bytes());
+            if (rhs) read_columns<T>(*rhs, 0, m, 0, n - na, f + na * m, reader_bytes());
         }
-        if (f_file && g0 < na) read_columns<T>(a, 0, m, g0, std::min(g1, na), slab(g0));
-        if (f_file && g1 > na) read_columns<T>(*rhs, 0, m, std::max(g0, na) - na, g1 - na, slab(g0) + (std::max(g0, na) - g0) * m);
+        if (f_file && g0 < na) read_columns<T>(a, 0, m, g0, std::min(g1, na), slab(g0).get(), reader_bytes());
+        if (f_file && g1 > na) read_columns<T>(*rhs, 0, m, std::max(g0, na) - na, g1 - na, (slab(g0) + (std::max(g0, na) - g0) * m).get(), reader_bytes());
         // (F's columns before g0 are written by now: its route chosen here.)
         walk(F, std::move(earlier.pieces), io::Passes::again, factor_route(fs, F), [&](const io::RowPiece& piece) {
             const size_t q = piece.index;
-            const T* l = reinterpret_cast<const T*>(piece.data);
+            const core::Ram<const T> l = piece.block<T>();
             for (uint64_t j0 = g0; j0 < g1; j0 += w) apply(cs[q], l, slab(j0), j0, std::min(n, j0 + w) - j0);
             if (q + 1 == cs.size() || cs[q + 1].first) tick(here);
         });
@@ -437,7 +406,7 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, const MatrixBase& fs
         // memory), factored and written.
         for (uint64_t j0 = g0; j0 < g1; j0 += w) {
             const uint64_t j1 = std::min(n, j0 + w), wj = j1 - j0;
-            T* s = slab(j0);
+            const core::Ram<T> s = slab(j0);
             for (const Chunk& c : chunks_of(std::min(j0, k), w, u)) {
                 if (c.c0 < g0) continue;
                 const uint64_t k0 = c.c0 / w * w;  // its slab
@@ -450,13 +419,13 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, const MatrixBase& fs
                 // (A's columns only: rhs's, after them in the slab, take its L as an earlier slab's.)
                 const uint64_t wa = std::min(j1, na) - j0;
                 (void)lu_factor<T>(static_cast<int64_t>(m - j0), static_cast<int64_t>(wa), s + j0, static_cast<int64_t>(m),
-                                   ipiv.data() + j0);  // a zero pivot: singular, still factored
+                                   ipiv + j0);  // a zero pivot: singular, still factored
                 for (uint64_t i = j0; i < std::min(j1, k); ++i) ipiv[i] += static_cast<lapack_int>(j0);
                 if (j1 > na)
                     for (const Chunk& c : chunks_of(std::min(j0 + wa, k), w, u))
                         if (c.c0 >= j0) apply(c, s + (c.c0 - j0) * m, s + wa * m, na, j1 - na);
             }
-            if (f_file) write_rows(s, f, m, j0, wj, 0, m);
+            if (f_file) write_rows(s.get(), f, m, j0, wj, 0, m);
             tick(1);
         }
     }
@@ -473,11 +442,11 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, const MatrixBase& fs
         for (uint64_t c0 = k0; c0 < k1; c0 += u) fix.add(c0, std::min(k1, c0 + u), k1, m);
         walk(F, std::move(fix.pieces), io::Passes::once, fix_route, [&](const io::RowPiece& piece) {
             const uint64_t c0 = piece.r0, kc = piece.r1 - piece.r0;
-            T* l = f_file ? sbuf.get() : f + c0 * m;
-            if (f_file) copy_rows(reinterpret_cast<const T*>(piece.data), l, m, kc, k1, m);
-            swap_rows(l, static_cast<int64_t>(m), static_cast<int64_t>(kc), ipiv.data(), static_cast<int64_t>(k1),
+            const core::Ram<T> l = f_file ? core::Ram<T>(sbuf) : own + c0 * m;
+            if (f_file) copy_rows(reinterpret_cast<const T*>(piece.data), l.get(), m, kc, k1, m);
+            swap_rows<T>(l, static_cast<int64_t>(m), static_cast<int64_t>(kc), ipiv, static_cast<int64_t>(k1),
                       static_cast<int64_t>(k));
-            if (f_file) write_rows(l, f, m, c0, kc, k1, m);
+            if (f_file) write_rows(l.get(), f, m, c0, kc, k1, m);
         });
         tick(1);
     }
@@ -513,8 +482,6 @@ void solve_by_chunks(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, 
     // in the same order whatever the group, so the group moves the factor's reads only, never a value.
     const uint64_t group = solve_group(n, nrhs, sizeof(T), work);
     const uint64_t span = std::min(nrhs, group * cb);  // X's columns of one group
-    std::vector<lapack_int> ipiv(piv ? n : 0);
-    for (uint64_t i = 0; i < ipiv.size(); ++i) ipiv[i] = static_cast<lapack_int>(piv[i] + 1);
     // The inverse's p: the interchanges in order on 0 .. n-1 (row r of P^T v is v[p(r)]).
     std::vector<uint64_t> perm(inverse ? n : 0);
     for (uint64_t i = 0; i < perm.size(); ++i) perm[i] = i;
@@ -522,8 +489,10 @@ void solve_by_chunks(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, 
     // The factor read a chunk of a slab's columns at a time (two in memory: in use, next).
     const uint64_t u = chunk_columns(w);
     // (Its two buffers past the memory are the stored-rows source's, drawn from the plan's work.)
-    const core::Plan least = past_work((span + (f_file ? 2 * u : 0)) * n * sizeof(T), work);
+    const core::Plan least = past_work((span + (f_file ? 2 * u : 0)) * n * sizeof(T) + std::max<uint64_t>(n, 1) * sizeof(lapack_int), work);
     const core::PoolScratch<T> xbuf(span * n);
+    const core::Line<lapack_int> ipiv(piv ? n : 0);
+    for (uint64_t i = 0; i < ipiv.size(); ++i) ipiv[i] = static_cast<lapack_int>(piv[i] + 1);
     const access::Layout F = factor_rows(f, n, folded ? n + nrhs : n, sizeof(T), f_file);
     const std::optional<core::ReadRoute> route = factor_route(fs, F);  // (F is only read)
     const blas_int N = static_cast<blas_int>(n);
@@ -535,7 +504,7 @@ void solve_by_chunks(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, 
     // One block of X's columns [c0, c0 + wc), column-major (leading dimension n) at xb.
     struct Block {
         uint64_t c0, wc;
-        T* xb;
+        core::Ram<T> xb;
     };
     std::vector<Block> blocks;
 
@@ -550,7 +519,7 @@ void solve_by_chunks(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, 
         walk(F, std::move(chunks.pieces), io::Passes::again, route, [&](const io::RowPiece& piece) {
             const uint64_t k0 = piece.r0, kc = piece.r1 - piece.r0;
             for (const Block& blk : blocks)
-                step(k0, kc, reinterpret_cast<const T*>(piece.data), blk.xb, static_cast<blas_int>(blk.wc), inverse ? blk.c0 : 0);
+                step(k0, kc, piece.block<T>(), blk.xb, static_cast<blas_int>(blk.wc), inverse ? blk.c0 : 0);
             tick();
         });
     };
@@ -567,7 +536,7 @@ void solve_by_chunks(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, 
     for (uint64_t g0 = 0; g0 < nrhs; g0 += span) {
         const uint64_t g1 = std::min(nrhs, g0 + span);
         blocks.clear();
-        for (uint64_t c0 = g0; c0 < g1; c0 += cb) blocks.push_back({c0, std::min(g1, c0 + cb) - c0, xbuf.get() + (c0 - g0) * n});
+        for (uint64_t c0 = g0; c0 < g1; c0 += cb) blocks.push_back({c0, std::min(g1, c0 + cb) - c0, core::Ram<T>(xbuf) + (c0 - g0) * n});
         if (folded) {  // L^-1 P B's columns, the factor's past n: the group's, by chunks into xbuf
             ChunkPieces cols;
             for (uint64_t c0 = g0; c0 < g1; c0 += u) cols.add(n + c0, n + std::min(g1, c0 + u), 0, n);
@@ -578,9 +547,9 @@ void solve_by_chunks(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, 
         for (const Block& blk : blocks) {
             if (folded) break;  // (read above)
             const uint64_t c0 = blk.c0, c1 = c0 + blk.wc, wc = blk.wc;
-            T* xb = blk.xb;
+            T* xb = blk.xb.get();
             if (b) {
-                read_columns<T>(*b, 0, n, c0, c1, xb);
+                read_columns<T>(*b, 0, n, c0, c1, xb, reader_bytes());
             } else {  // the inverse: P's columns, e_{p(c)}
                 ParallelFor(0, static_cast<size_t>(wc), [&](size_t c) {
                     std::fill(xb + c * n, xb + (c + 1) * n, T(0));
@@ -591,7 +560,7 @@ void solve_by_chunks(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, 
         if (!piv && !folded) {
             // L L^H X = B: L forwards (each chunk's diagonal block, then the rows below it), L^H
             // backwards (a chunk's L columns against the rows below it, its diagonal block).
-            pass(false, from_slab, to_end, [&](uint64_t k0, uint64_t kc, const T* l, T* xb, blas_int W, uint64_t) {
+            pass(false, from_slab, to_end, [&](uint64_t k0, uint64_t kc, core::Ram<const T> l, core::Ram<T> xb, blas_int W, uint64_t) {
                 const uint64_t k1 = k0 + kc;
                 blas::trsm(CblasColMajor, CblasLeft, CblasLower, CblasNoTrans, CblasNonUnit, static_cast<blas_int>(kc), W, T(1),
                            l + k0, N, xb + k0, N);
@@ -599,7 +568,7 @@ void solve_by_chunks(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, 
                     blas::gemm(CblasColMajor, CblasNoTrans, CblasNoTrans, static_cast<blas_int>(n - k1), W, static_cast<blas_int>(kc),
                                T(-1), l + k1, N, xb + k0, N, T(1), xb + k1, N);
             });
-            pass(true, from_slab, to_end, [&](uint64_t k0, uint64_t kc, const T* l, T* xb, blas_int W, uint64_t) {
+            pass(true, from_slab, to_end, [&](uint64_t k0, uint64_t kc, core::Ram<const T> l, core::Ram<T> xb, blas_int W, uint64_t) {
                 const uint64_t k1 = k0 + kc;
                 if (n > k1)
                     blas::gemm(CblasColMajor, CblasConjTrans, CblasNoTrans, static_cast<blas_int>(kc), W,
@@ -613,7 +582,7 @@ void solve_by_chunks(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, 
             if (!folded) {
                 if (!own_order)
                     for (const Block& blk : blocks)
-                        swap_rows(blk.xb, static_cast<int64_t>(n), static_cast<int64_t>(blk.wc), ipiv.data(), 0, static_cast<int64_t>(n));
+                        swap_rows<T>(blk.xb, static_cast<int64_t>(n), static_cast<int64_t>(blk.wc), ipiv, 0, static_cast<int64_t>(n));
                 // (own_order: a slab's interchanges on X's rows from its first column down, as the
                 // chunk that reaches it begins; a chunk across a slab's edge in two parts. The
                 // inverse's rows above `lead`, its block's first column, are zero once the
@@ -621,15 +590,15 @@ void solve_by_chunks(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, 
                 // group's first column not read.)
                 const uint64_t g_lead = inverse ? g0 : 0;
                 auto from_lead = [&](uint64_t k0) { return std::min(n, k0 + u) <= g_lead ? n : std::max(k0, g_lead); };
-                pass(false, from_lead, to_end, [&](uint64_t k0, uint64_t kc, const T* l, T* xb, blas_int W, uint64_t lead) {
+                pass(false, from_lead, to_end, [&](uint64_t k0, uint64_t kc, core::Ram<const T> l, core::Ram<T> xb, blas_int W, uint64_t lead) {
                     for (uint64_t s0 = k0, end = k0 + kc; s0 < end;) {
                         const uint64_t s1 = own_order ? std::min(end, (s0 / w + 1) * w) : end;
                         if (own_order && s0 % w == 0)
-                            swap_rows(xb, static_cast<int64_t>(n), static_cast<int64_t>(W), ipiv.data(), static_cast<int64_t>(s0),
+                            swap_rows<T>(xb, static_cast<int64_t>(n), static_cast<int64_t>(W), ipiv, static_cast<int64_t>(s0),
                                       static_cast<int64_t>(std::min(n, s0 + w)));
                         const uint64_t t0 = std::max(s0, lead);
                         if (t0 < s1) {
-                            const T* ls = l + (t0 - k0) * n;
+                            const core::Ram<const T> ls = l + (t0 - k0) * n;
                             solve_unit_lower<T>(static_cast<blas_int>(s1 - t0), W, ls + t0, N, xb + t0);
                             if (n > s1)
                                 subtract_product<T>(static_cast<blas_int>(n - s1), W, static_cast<blas_int>(s1 - t0), ls + s1, xb + t0,
@@ -639,7 +608,7 @@ void solve_by_chunks(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, 
                     }
                 });
             }
-            pass(true, from_top, to_slab_end, [&](uint64_t k0, uint64_t kc, const T* u, T* xb, blas_int W, uint64_t) {
+            pass(true, from_top, to_slab_end, [&](uint64_t k0, uint64_t kc, core::Ram<const T> u, core::Ram<T> xb, blas_int W, uint64_t) {
                 blas::trsm(CblasColMajor, CblasLeft, CblasUpper, CblasNoTrans, CblasNonUnit, static_cast<blas_int>(kc), W, T(1),
                            u + k0, N, xb + k0, N);
                 if (k0 > 0)
@@ -652,14 +621,14 @@ void solve_by_chunks(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, 
             // A^T conj(X) = conj(B).
             if (cplx && trans == 2)
                 for (const Block& blk : blocks) conjugate(blk);
-            pass(false, from_top, to_slab_end, [&](uint64_t k0, uint64_t kc, const T* u, T* xb, blas_int W, uint64_t) {
+            pass(false, from_top, to_slab_end, [&](uint64_t k0, uint64_t kc, core::Ram<const T> u, core::Ram<T> xb, blas_int W, uint64_t) {
                 if (k0 > 0)
                     blas::gemm(CblasColMajor, CblasTrans, CblasNoTrans, static_cast<blas_int>(kc), W, static_cast<blas_int>(k0),
                                T(-1), u, N, xb, N, T(1), xb + k0, N);
                 blas::trsm(CblasColMajor, CblasLeft, CblasUpper, CblasTrans, CblasNonUnit, static_cast<blas_int>(kc), W, T(1),
                            u + k0, N, xb + k0, N);
             });
-            pass(true, from_slab, to_end, [&](uint64_t k0, uint64_t kc, const T* l, T* xb, blas_int W, uint64_t) {
+            pass(true, from_slab, to_end, [&](uint64_t k0, uint64_t kc, core::Ram<const T> l, core::Ram<T> xb, blas_int W, uint64_t) {
                 const uint64_t k1 = k0 + kc;
                 if (n > k1)
                     blas::gemm(CblasColMajor, CblasTrans, CblasNoTrans, static_cast<blas_int>(kc), W, static_cast<blas_int>(n - k1),
@@ -670,7 +639,7 @@ void solve_by_chunks(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, 
             // (P's rows: the interchanges in reverse, ?laswp's; an element at a time across the
             // columns took a cache line per element.)
             for (const Block& blk : blocks)
-                swap_rows(blk.xb, static_cast<int64_t>(n), static_cast<int64_t>(blk.wc), ipiv.data(), 0, static_cast<int64_t>(n), true);
+                swap_rows<T>(blk.xb, static_cast<int64_t>(n), static_cast<int64_t>(blk.wc), ipiv, 0, static_cast<int64_t>(n), true);
             if (cplx && trans == 2)
                 for (const Block& blk : blocks) conjugate(blk);
         }
@@ -758,7 +727,7 @@ void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uin
     // diagonal block's lower triangle by the rank-k update (?syrk / ?herk), the rows below it by
     // ?gemm. (A gemm over the whole slab computed the block's upper triangle too: 37% more flops
     // for the last of two slabs, and in-RAM cholesky 15-25% slower than one ?potrf at n = 8,000.)
-    auto update = [&](T* s, uint64_t ld, uint64_t wj, const T* l, uint64_t lld, uint64_t wk) {
+    auto update = [&](core::Ram<T> s, uint64_t ld, uint64_t wj, core::Ram<const T> l, uint64_t lld, uint64_t wk) {
         blas::herk(CblasColMajor, CblasLower, CblasNoTrans, static_cast<blas_int>(wj), static_cast<blas_int>(wk), -1.0, l,
                    static_cast<blas_int>(lld), 1.0, s, static_cast<blas_int>(ld));
         if (ld > wj)
@@ -768,20 +737,20 @@ void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uin
     };
     for (uint64_t g0 = 0; g0 < n; g0 += g * w) {
         const uint64_t g1 = std::min(n, g0 + g * w), lg = n - g0;
-        auto slab = [&](uint64_t j0) { return sbuf.get() + (j0 - g0) / w * w * n; };  // (leading dimension n - j0)
-        for (uint64_t j0 = g0; j0 < g1; j0 += w) read_columns<T>(a, j0, n, j0, std::min(n, j0 + w), slab(j0));
+        auto slab = [&](uint64_t j0) { return core::Ram<T>(sbuf) + (j0 - g0) / w * w * n; };  // (leading dimension n - j0)
+        for (uint64_t j0 = g0; j0 < g1; j0 += w) read_columns<T>(a, j0, n, j0, std::min(n, j0 + w), slab(j0).get(), reader_bytes());
         // The earlier groups' chunks, [k0, k1) truncated at g0. A chunk across g0 (the last) is
         // all of the first slab's; the others' use it with the columns after g0 (kept: the chunk
         // buffer holds the last one read).
         ChunkPieces earlier;
         for (uint64_t k0 = 0; k0 < g0; k0 += u) earlier.add(k0, std::min(g0, k0 + u), g0, n);
-        const T* across = nullptr;
+        core::Ram<const T> across;
         // (L^T's rows before g0 are written by now: its route chosen here.)
         walk(LT, std::move(earlier.pieces), io::Passes::again, factor_route(lt, LT), [&](const io::RowPiece& piece) {
             const uint64_t k0 = piece.r0, k1 = piece.r1, wk = k1 - k0;
-            T* l = chunk.get();
+            const core::Ram<T> l = chunk;
             ParallelFor(static_cast<size_t>(k0), static_cast<size_t>(k1), [&](size_t c) {
-                std::memcpy(l + (c - k0) * lg, piece.data + (off(c) - off(k0)) + (g0 - c) * sizeof(T), lg * sizeof(T));
+                std::memcpy((l + (c - k0) * lg).get(), piece.data + (off(c) - off(k0)) + (g0 - c) * sizeof(T), lg * sizeof(T));
             });
             core::check_interrupt();
             const bool whole = k0 + u <= g0;
@@ -794,16 +763,16 @@ void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uin
         const core::PoolScratch<T> own(g > 1 ? u * n : 1);
         for (uint64_t j0 = g0; j0 < g1; j0 += w) {
             const uint64_t j1 = std::min(n, j0 + w), wj = j1 - j0, ld = n - j0;
-            T* s = slab(j0);
+            const core::Ram<T> s = slab(j0);
             // The chunks from the one across g0 to j0, from memory: column c's rows [j0, n) from the
             // chunk read across g0 (c < g0) or from its slab.
             for (uint64_t k0 = g0 / u * u; j0 > g0 && k0 < j0; k0 += u) {
                 const uint64_t k1 = std::min(j0, k0 + u), wk = k1 - k0;
-                T* o = own.get();
+                const core::Ram<T> o = own;
                 ParallelFor(static_cast<size_t>(k0), static_cast<size_t>(k1), [&](size_t c) {
                     const uint64_t kj = c < g0 ? g0 : c / w * w;  // the first row of its copy
-                    const T* src = c < g0 ? across + (c - k0) * lg : slab(kj) + (c - kj) * (n - kj);
-                    std::memcpy(o + (c - k0) * ld, src + (j0 - kj), ld * sizeof(T));
+                    const core::Ram<const T> src = c < g0 ? across + (c - k0) * lg : core::Ram<const T>(slab(kj) + (c - kj) * (n - kj));
+                    std::memcpy((o + (c - k0) * ld).get(), (src + (j0 - kj)).get(), ld * sizeof(T));
                 });
                 core::check_interrupt();
                 update(s, ld, wj, o, ld, wk);
@@ -822,7 +791,7 @@ void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uin
                            static_cast<blas_int>(wj), T(1), s, static_cast<blas_int>(ld), s + wj, static_cast<blas_int>(ld));
             // Column c of L from its diagonal down is row c of L^T.
             ParallelFor(static_cast<size_t>(j0), static_cast<size_t>(j1), [&](size_t c) {
-                std::memcpy(row(c), s + (c - j0) * ld + (c - j0), (n - c) * sizeof(T));
+                std::memcpy(row(c), (s + (c - j0) * ld + (c - j0)).get(), (n - c) * sizeof(T));
             });
             if (file) core::write_behind_account(row(j0), off(j1) - off(j0));
             tick(1);
@@ -861,8 +830,9 @@ void unpack_rows(const T* s, uint64_t m, uint64_t j0, uint64_t c1, io::Rows<T>& 
 
 UnpackCost slab_unpack_cost(uint64_t m, uint64_t n, DataType dt) {
     const uint64_t k = std::min(m, n), elem = static_cast<uint64_t>(rules::element_bits(dt)) / 8;
-    // (Two chunks of a file F's columns, slab_lu_unpack's: the factor's own buffers are given back by now.)
-    const uint64_t work = std::min(2 * chunk_columns(slab_columns(m, n, elem)), n) * m * elem;
+    // (Two chunks of a file F's columns, slab_lu_unpack's: the factor's own buffers are given back by now. After them the row
+    // order, one int64 per row of A, where its vector is a file.)
+    const uint64_t work = std::max(std::min(2 * chunk_columns(slab_columns(m, n, elem)), n) * m * elem, m * sizeof(int64_t));
     UnpackCost c{core::one_route("lu", "slab_unpack", work, 1.0, "unpacking the factor holds two chunks of its columns in memory"), {}};
     c.l = m == k ? c.returned("L", {k, k, dt, Structure::TRIANGULAR, true}, core::How::Once) : c.returned("L", {m, k, dt}, core::How::Once);
     c.u = n == k ? c.returned("U", {k, k, dt, Structure::TRIANGULAR, true}, core::How::Once) : c.returned("U", {k, n, dt}, core::How::Once);
@@ -872,7 +842,7 @@ UnpackCost slab_unpack_cost(uint64_t m, uint64_t n, DataType dt) {
 }
 
 template <typename T>
-void slab_lu_unpack(const T* f, bool f_file, const MatrixBase& fs, uint64_t m, uint64_t n, const int32_t* piv, int64_t* p, MatrixBase& l,
+void slab_lu_unpack(const T* f, bool f_file, const MatrixBase& fs, uint64_t m, uint64_t n, const int32_t* piv, VectorBase& p, MatrixBase& l,
                     MatrixBase& u) {
     const uint64_t k = std::min(m, n), w = slab_columns(m, n, sizeof(T)), uc = chunk_columns(w);
     // F's columns a chunk at a time, whole (the stored-rows source's: past the memory read into its
@@ -892,21 +862,21 @@ void slab_lu_unpack(const T* f, bool f_file, const MatrixBase& fs, uint64_t m, u
     });
     ls.finish();
     us.finish();
-    // Row i of L U is row perm[i] of A (the interchanges in order): A = L[p] U, p its inverse.
-    std::vector<int64_t> perm(m);
-    for (uint64_t i = 0; i < m; ++i) perm[i] = static_cast<int64_t>(i);
-    for (uint64_t i = 0; i < k; ++i) std::swap(perm[i], perm[static_cast<uint64_t>(piv[i])]);
-    for (uint64_t i = 0; i < m; ++i) p[perm[i]] = static_cast<int64_t>(i);
+    // A = L[p] U: the interchanges, which took A's rows to L U's in order, undone from the last.
+    core::VectorInMemory<int64_t> order(p);
+    for (uint64_t i = 0; i < m; ++i) order[i] = static_cast<int64_t>(i);
+    for (uint64_t i = k; i-- > 0;) std::swap(order[i], order[piv[i]]);
+    order.finish();
 }
 
 #define PYCAUSET_SLAB_LU(T)                                                                                       \
-    template void slab_lu_factor<T>(const MatrixBase&, T*, bool, const MatrixBase&, uint64_t, uint64_t, int32_t*, uint64_t,          \
+    template void slab_lu_factor<T>(const MatrixBase&, T*, bool, MatrixBase&, uint64_t, uint64_t, int32_t*, uint64_t,          \
                                     const MatrixBase*, bool);                                                    \
     template void slab_lu_back<T>(const T*, bool, const MatrixBase&, uint64_t, uint64_t, MatrixBase&, uint64_t);                 \
     template void slab_lu_solve<T>(const T*, bool, const MatrixBase&, uint64_t, const int64_t*, const MatrixBase*, uint64_t, MatrixBase&, \
                                    int, bool, uint64_t, bool);                                         \
     template void slab_cholesky<T>(const MatrixBase&, char*, const uint64_t*, uint64_t, bool, const MatrixBase&, uint64_t, uint64_t); \
-    template void slab_lu_unpack<T>(const T*, bool, const MatrixBase&, uint64_t, uint64_t, const int32_t*, int64_t*, MatrixBase&, MatrixBase&);
+    template void slab_lu_unpack<T>(const T*, bool, const MatrixBase&, uint64_t, uint64_t, const int32_t*, VectorBase&, MatrixBase&, MatrixBase&);
 PYCAUSET_SLAB_LU(float)
 PYCAUSET_SLAB_LU(double)
 PYCAUSET_SLAB_LU(std::complex<float>)

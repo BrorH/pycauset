@@ -646,7 +646,8 @@ static constexpr uint64_t kSquaresBlock = 8192;
     double s = 0.0;
     for (uint64_t o = 0; o < len; o += kSquaresBlock) {
         const int c = static_cast<int>(std::min(kSquaresBlock, len - o));
-        s += blas::dot(c, x + o, 1, x + o, 1, false, false);
+        const auto at = core::as_it_lies(core::Lies::DotBlocks, x + o);
+        s += blas::dot(c, at, 1, at, 1, false, false);
     }
     return s;
 }
@@ -1520,6 +1521,11 @@ auto lines_of(const MatrixBase& m, bool by_rows, Value value, Init init = Init{A
             put(q0, q1, [&](uint64_t q) { return value(acc[q - q0]); });
         });
     };
+}
+// n line results known already, value(q) being line q's, as vector_from takes them.
+template <typename Value>
+auto known_lines(uint64_t n, Value value) {
+    return [n, value](const auto& put) { put(0, n, value); };
 }
 
 }  // namespace
