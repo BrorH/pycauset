@@ -890,12 +890,12 @@ struct RealExt {
     template <typename L = Lane>
     PYCAUSET_SCALAR_INLINE static void lanes(L* __restrict z, const C* __restrict x, uint64_t len) {
         if constexpr (!kNan && R::is_real) {
-            // (As minmax_body: a sum of v - v is nan iff a nan or an infinity is there; only then
-            // the per-element nan test, which does not vectorize.)
-            C bad = 0;
-#pragma omp simd reduction(+ : bad)
-            for (uint64_t q = 0; q < len; ++q) bad += x[q] - x[q];
-            if (bad != bad) {
+            // (A mask over the row; only if it finds a nan the per-element test, which does not vectorize. An
+            // integer: a float sum by `omp simd` GCC keeps in memory when this is inside a loop over rows.)
+            using Mask = std::conditional_t<sizeof(C) == 8, int64_t, int32_t>;
+            Mask seen = 0;
+            for (uint64_t q = 0; q < len; ++q) seen |= -Mask(x[q] != x[q]);
+            if (seen) {
                 for (uint64_t q = 0; q < len; ++q) {
                     const C v = x[q];
                     z[q].lo = (v < z[q].lo || v != v) ? v : z[q].lo;

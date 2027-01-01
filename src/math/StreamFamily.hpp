@@ -431,11 +431,16 @@ inline void join_lane(Lane& z, const Lane& y) {
     if constexpr (requires { St::join(z, y); }) St::join(z, y);
     else z += y;
 }
-// A row's values x into the lanes z (row: its position). A function of its own: inlined into a loop over rows GCC
-// spilled a register (1.5 instructions a value), and MSVC lost the pointers' __restrict and with it the vector loop
-// of most reductions (down a 1,024 square: nanmax 2.1 times slower, nansum 1.65).
+// A row's values x into the lanes z (row: its position). Inside the loop over rows GCC and Clang add two rows a pass
+// (complex128 by column: 1.4 times fewer instructions); MSVC loses the pointers' __restrict there and with it the
+// vector loop of most reductions (down a 1,024 square: nanmax 2.1 times slower, nansum 1.65), so there it is a call.
+#if defined(_MSC_VER) && !defined(__clang__)
+#define PYCAUSET_LANE_ROW PYCAUSET_NOINLINE
+#else
+#define PYCAUSET_LANE_ROW PYCAUSET_SCALAR_INLINE
+#endif
 template <typename St, typename Lane, typename C>
-PYCAUSET_NOINLINE void lane_row(Lane* __restrict z, const C* __restrict x, uint64_t len, uint64_t row) {
+PYCAUSET_LANE_ROW void lane_row(Lane* __restrict z, const C* __restrict x, uint64_t len, uint64_t row) {
     if constexpr (positions_v<St>) St::lanes(z, x, len, row);
     else St::lanes(z, x, len);
 }

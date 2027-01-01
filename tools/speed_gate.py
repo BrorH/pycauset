@@ -79,6 +79,9 @@ for rows, cols in ((1 << 18, 1), (1 << 16, 4)):
     for op, call in (("any", "o[0].any(axis=0)"), ("all", "o[0].all(axis=0)"), ("nanmean", "pc.nanmean(o[0], axis=0)"),
                      ("sum", "pc.sum(o[0], axis=0)"), ("max", "pc.max(o[0], axis=0)")):
         CASES[f"float64 {op} axis0 of {rows} x {cols}"] = (f"({m},)", call)
+    for dt in ("complex64", "complex128"):
+        CASES[f"{dt} sum axis0 of {rows} x {cols}"] = (
+            f"(pc.matrix((rng.random(({rows}, {cols})) + 0.1).astype('{dt}')),)", "pc.sum(o[0], axis=0)")
 BITS = "pc.matrix(np.triu(rng.random((N, N)) < 0.3, 1))"
 CASES.update({
     "bits C+C": (f"({BITS}, {BITS})", "o[0] + o[1]"),
