@@ -19,26 +19,12 @@ public:
     static uint64_t stride_for(uint64_t cols) { return ((cols + 7) / 8 + 63) & ~uint64_t{63}; }
     // The bytes of a new storage of this class (ObjectFactory::storage_bytes; the constructors' size).
     static uint64_t storage_bytes(uint64_t rows, uint64_t cols, bool = false) { return rows * stride_for(cols); }
-    // Constructors: create a new dense bit-packed matrix.
-    // If backingFile is provided, it uses disk storage.
-    DenseMatrix(uint64_t n, const std::string& backingFile = "");
-    DenseMatrix(uint64_t rows, uint64_t cols, const std::string& backingFile = "");
+    // New storage (the plan's to make: key::New).
+    DenseMatrix(key::New made, uint64_t rows, uint64_t cols);
 
-    // Constructor for loading with explicit metadata
-    DenseMatrix(uint64_t n, 
-                const std::string& backing_file,
-                size_t offset,
-                uint64_t seed,
-                std::complex<double> scalar,
-                bool is_transposed);
-
-    DenseMatrix(uint64_t rows,
-                uint64_t cols,
-                const std::string& backing_file,
-                size_t offset,
-                uint64_t seed,
-                std::complex<double> scalar,
-                bool is_transposed);
+    // The storage in a file, with the view saved beside it.
+    DenseMatrix(uint64_t rows, uint64_t cols, const std::string& file, size_t offset, uint64_t seed,
+                std::complex<double> scalar, bool is_transposed);
 
     // Constructor for loading from existing mapper
     DenseMatrix(uint64_t n, std::shared_ptr<MemoryMapper> mapper);

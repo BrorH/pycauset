@@ -7,29 +7,13 @@
 
 namespace pycauset {
 
-DenseVector<bool>::DenseVector(uint64_t n, const std::string& backing_file)
-    : DenseVectorBase(n) {
-    uint64_t size_in_bytes = storage_bytes(n);
-    
-    initialize_storage(size_in_bytes, backing_file, "vector_bit", 8, 
-                      pycauset::Structure::VECTOR, pycauset::DataType::BIT,
-                      n, 1);
+DenseVector<bool>::DenseVector(key::New made, uint64_t n) : DenseVectorBase(n) {
+    new_storage(made, storage_bytes(n), "vector_bit", 8, pycauset::Structure::VECTOR, pycauset::DataType::BIT, n, 1);
 }
 
-DenseVector<bool>::DenseVector(uint64_t n, 
-                               const std::string& backing_file,
-                               size_t offset,
-                               uint64_t seed,
-                               std::complex<double> scalar)
+DenseVector<bool>::DenseVector(uint64_t n, const std::string& file, size_t offset, uint64_t seed, std::complex<double> scalar)
     : DenseVectorBase(n) {
-    uint64_t size_in_bytes = storage_bytes(n);
-    
-    initialize_storage(size_in_bytes, backing_file, "", 8, 
-                      pycauset::Structure::VECTOR, pycauset::DataType::BIT,
-                      n, 1,
-                      offset,
-                      false);
-                      
+    open_storage(storage_bytes(n), file, 8, pycauset::Structure::VECTOR, pycauset::DataType::BIT, n, 1, offset);
     set_seed(seed);
     set_scalar(scalar);
 }

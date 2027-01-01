@@ -268,9 +268,14 @@ def table_errors(t: dict[str, list[dict]]) -> list[str]:
             if how == "key":
                 if not re.search(rf"\bclass {re.escape(lock.get('key', ''))}\b", keys_text):
                     out.append(f"{key}: no class key::{lock.get('key')} in core/Keys.hpp")
-                if not re.search(rf"^#define {re.escape(lock.get('macro', ' '))}\b", keys_text, re.M):
+                if lock.get("maker"):  # (no list of files: its one friend makes the key)
+                    if not re.search(rf"\bclass {re.escape(lock['key'])} {{\s*friend class [\w:]+;", keys_text):
+                        out.append(f"{key}: key::{lock['key']} names no maker (friend class) in core/Keys.hpp")
+                elif not re.search(rf"^#define {re.escape(lock.get('macro', ' '))}\b", keys_text, re.M):
                     out.append(f"{key}: the macro {lock.get('macro')} is not defined in core/Keys.hpp")
-                if not lock.get("legacy") or not (ROOT / lock["legacy"]).is_file():
+                if lock.get("maker"):
+                    pass
+                elif not lock.get("legacy") or not (ROOT / lock["legacy"]).is_file():
                     out.append(f"{key}: the legacy list {lock.get('legacy')} does not exist")
                 else:
                     for f in quoted((ROOT / lock["legacy"]).read_text()):
@@ -312,8 +317,8 @@ def _code(text: str, strings: bool = False) -> str:
 def forgery_errors(t: dict[str, list[dict]]) -> list[str]:
     layer = key_layer_files()
     in_layer = lambda rel: any(rel.startswith(e) if e.endswith("/") else rel == e for e in layer)  # noqa: E731
-    keys = sorted({lock["key"] for locks in t.values() for lock in locks if lock.get("how") == "key"})
-    macros = sorted({lock["macro"] for locks in t.values() for lock in locks if lock.get("how") == "key"})
+    keys = sorted({lock["key"] for locks in t.values() for lock in locks if lock.get("macro")})
+    macros = sorted({lock["macro"] for locks in t.values() for lock in locks if lock.get("macro")})
     anchors = ["PYCAUSET_SOURCE_DIR", "PYCAUSET_BINARY_DIR", *macros]
     never = lambda rel: False  # noqa: E731
     rules = [
@@ -381,8 +386,10 @@ def scorecard(t: dict[str, list[dict]]) -> str:
             left += [f"{name} {len(members((ROOT / file).read_text(), file, name))} (only grows)"
                      for file, name in lock.get("floors", ())]
             if how == "key":
-                by = f"**key** `{lock['macro']}`: does not compile ({len(lock['planted'])} planted violations)"
-                left.insert(0, f"{len(quoted((ROOT / lock['legacy']).read_text()))} legacy files")
+                name = lock.get("macro") or "key::" + lock["key"]
+                by = f"**key** `{name}`: does not compile ({len(lock['planted'])} planted violations)"
+                files = 0 if lock.get("maker") else len(quoted((ROOT / lock["legacy"]).read_text()))
+                left.insert(0, f"{files} legacy files")
             elif how == "ratchet":
                 by = "ratchet: counted, only goes down" + (f". Next: {lock['next']}" if lock.get("next") else "")
             elif how == "tracker":

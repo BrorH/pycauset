@@ -236,11 +236,7 @@ void rows_pass(const Relation& rel, const int64_t* x, uint64_t w, int64_t* up, i
     core::Plan plan;
     if (S) {
         const uint64_t threads = std::max<uint64_t>(ThreadPool::get_num_threads(), 1);
-        core::Cost cost;
-        cost.label = "the order layer's product";
-        cost.routes[0] = core::Route{"order.rows_pass", 0, w == 1 ? uint64_t{1} << 30 : uint64_t{4} << 30};
-        cost.bound_storage = false;  // the buffers only: the call's storage is its caller's to bound
-        plan = entry_plan({}, std::move(cost));
+        plan = entry_plan(EntryCost({}, w == 1 ? uint64_t{1} << 30 : uint64_t{4} << 30, Work::wanted));
         const double budget = double(plan.working());
         double bytes = 0.0;
         for (uint64_t p = 0; p < P; ++p) {
@@ -492,7 +488,7 @@ void sparse_sums(const SparseRows& s, const SparseRows* t, const int64_t* x, uin
 // representation that holds every row (resident(): stored bits), else the row pass serves.
 void lanes_product(const Relation& rel, bool gather, bool scatter, const int64_t* x, uint64_t w, int64_t* up,
                    int64_t* down) {
-    const core::Plan plan = family_plan(rel, 0);
+    const core::Plan plan = family_plan({&rel});
     // The work of the route taken (core/WorkCount.hpp, kernels: an operator application of the
     // iterative eigensolvers comes here), per direction asked: a lane of each stored pair.
     const double sides = double(gather) + double(scatter), lanes = double(w);

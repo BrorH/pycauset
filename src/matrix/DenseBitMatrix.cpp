@@ -18,54 +18,18 @@ namespace pycauset {
 
 void DenseMatrix<bool>::calculate_stride() { stride_bytes_ = stride_for(base_cols()); }
 
-DenseMatrix<bool>::DenseMatrix(uint64_t n, const std::string& backing_file)
-    : DenseMatrix(n, n, backing_file) {}
-
-DenseMatrix<bool>::DenseMatrix(uint64_t rows, uint64_t cols, const std::string& backing_file)
+DenseMatrix<bool>::DenseMatrix(key::New made, uint64_t rows, uint64_t cols)
     : DenseMatrixBase(rows, cols, pycauset::Structure::DENSE, pycauset::DataType::BIT) {
     calculate_stride();
-    const uint64_t size_in_bytes = base_rows() * stride_bytes_;
-
-    initialize_storage(size_in_bytes,
-                       backing_file,
-                       "dense_bit_matrix",
-                       8,
-                       pycauset::Structure::DENSE,
-                       pycauset::DataType::BIT,
-                       rows,
-                       cols);
+    new_storage(made, storage_bytes(rows, cols), "dense_bit_matrix", 8, pycauset::Structure::DENSE, pycauset::DataType::BIT,
+                rows, cols);
 }
 
-DenseMatrix<bool>::DenseMatrix(uint64_t n, 
-                               const std::string& backing_file,
-                               size_t offset,
-                               uint64_t seed,
-                               std::complex<double> scalar,
-                               bool is_transposed)
-    : DenseMatrix(n, n, backing_file, offset, seed, scalar, is_transposed) {}
-
-DenseMatrix<bool>::DenseMatrix(uint64_t rows,
-                               uint64_t cols,
-                               const std::string& backing_file,
-                               size_t offset,
-                               uint64_t seed,
-                               std::complex<double> scalar,
-                               bool is_transposed)
+DenseMatrix<bool>::DenseMatrix(uint64_t rows, uint64_t cols, const std::string& file, size_t offset, uint64_t seed,
+                               std::complex<double> scalar, bool is_transposed)
     : DenseMatrixBase(rows, cols, pycauset::Structure::DENSE, pycauset::DataType::BIT) {
     calculate_stride();
-    const uint64_t size_in_bytes = base_rows() * stride_bytes_;
-
-    initialize_storage(size_in_bytes,
-                       backing_file,
-                       "",
-                       8,
-                       pycauset::Structure::DENSE,
-                       pycauset::DataType::BIT,
-                       rows,
-                       cols,
-                       offset,
-                       false);
-
+    open_storage(storage_bytes(rows, cols), file, 8, pycauset::Structure::DENSE, pycauset::DataType::BIT, rows, cols, offset);
     set_seed(seed);
     set_scalar(scalar);
     set_transposed(is_transposed);

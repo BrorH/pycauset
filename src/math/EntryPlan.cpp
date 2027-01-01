@@ -60,13 +60,15 @@ core::Plan entry_plan(const EntryCost& c) {
     bool tiny = c.largest() < core::budget::kSmallBytes && c.work < core::budget::kSmallBytes;
     for (const MatrixBase* m : c.in)
         if (tiny && m) storages_of(*m, [&](const core::Operand& o) { tiny = tiny && o.bytes < core::budget::kSmallBytes; });
+    for (const core::Operand& o : c.storages) tiny = tiny && o.bytes < core::budget::kSmallBytes;
     if (tiny) return core::Plan(static_cast<const core::Stores&>(c));
     std::vector<core::Operand> ops;
     operands_of(c.in, ops);
+    ops.insert(ops.end(), c.storages.begin(), c.storages.end());
     core::Cost cost;
     static_cast<core::Stores&>(cost) = c;
-    cost.makes_all = true;
-    cost.routes[0] = rows_route(c.work, c.need, 1.0);
+    cost.result_file = c.result_file;
+    cost.routes[0] = rows_route(c.work, c.need, c.passes);
     cost.operands = ops.data();
     cost.n_operands = static_cast<int>(ops.size());
     return core::Plan(cost);
@@ -96,28 +98,6 @@ std::unique_ptr<MatrixBase> made_matrix(const core::Shape& shape, core::How how)
 }
 
 std::unique_ptr<VectorBase> made_vector(uint64_t n, DataType dtype, core::How how) { return new_vector(n, dtype, how).out; }
-
-core::Plan entry_plan(std::span<const MatrixBase* const> in, uint64_t result, bool result_file,
-                      uint64_t work, Work need) {
-    std::vector<core::Operand> ops;
-    operands_of(in, ops);
-    return entry_plan(std::span<const core::Operand>(ops), result, result_file, work, 1.0, need);
-}
-
-core::Plan entry_plan(std::span<const core::Operand> ops, uint64_t result, bool result_file,
-                      uint64_t work, double passes, Work need) {
-    bool tiny = result < core::budget::kSmallBytes && work < core::budget::kSmallBytes;
-    for (const core::Operand& o : ops) tiny = tiny && o.bytes < core::budget::kSmallBytes;
-    if (tiny) return core::Plan();
-    core::Cost cost;
-    cost.result_bytes = result;
-    cost.routes[0] = rows_route(work, need, passes);
-    cost.bound_storage = false;  // (these callers' temporaries are not declared)
-    cost.result_file = result_file;
-    cost.operands = ops.data();
-    cost.n_operands = static_cast<int>(ops.size());
-    return core::Plan(cost);
-}
 
 core::Plan entry_plan(std::initializer_list<const MatrixBase*> reads, core::Cost&& cost, core::Plan::Handed part) {
     std::vector<core::Operand> ops;

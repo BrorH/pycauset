@@ -149,14 +149,16 @@ rule of the syntax-tree checker (§5).
 
 ### 2.4 Storage without a plan, and result dtypes: one-maker types, phases 2 and 3
 
-- `ObjectFactory::create_matrix` / `create_vector` take the call's plan (`const core::Plan&`, or
-  `core::Plan::outside()` for storage that is the user's). A routine cannot make a result without
-  naming the plan it is under. At run time the ledger reports storage of 1 MiB or more placed
-  with no governing plan (`PYCAUSET_IO_CHECK`).
-  *Built for the loop families:* a storage declared in the cost is made only by its plan
-  (`core::Plan::make`; `ObjectFactory::make` is private to it), and under such a plan any other storage
-  of 1 MiB or more is the ledger's "undeclared" breach. The public factories close when the last
-  routine that calls them has moved (MEMORY_PLAN.md §3.6).
+- *Built:* new storage is made only by a plan, from a cost that declared it (`core::Plan::make`, MEMORY_PLAN.md §3.6).
+  Every storage class's constructor of a new matrix or vector, and `PersistentObject::new_storage` behind them, takes
+  `key::New` (core/Keys.hpp). It has no list of files to grow: its constructor is private, its one friend is
+  `ObjectFactory`, whose `make` is private to the plan. What a class builds over storage that exists (a view, a clone, a
+  file opened) takes no key. The bytes below
+  take `key::NewBytes`, which only `PersistentObject` makes: a routine cannot make a `MemoryMapper` of its own and build a
+  class over it, and opening ":memory:" as a file is refused when it runs. Four cases in cmake/enforcement show that they bite. At run time the ledger reports 1 MiB or
+  more placed with no plan ("unplanned") or beside it ("undeclared"). One placement is left outside: the private copy of a
+  shared storage before a write (`PersistentObject::copy_storage_now`), which is no result of a call. The text count `own_storage` stays beside the key,
+  at the 24 places it still matches: views and opened files, which a text search cannot tell from new storage.
 - `ResultDType`, which only `promotion::` functions make. The factories take it, not a
   `DataType`. A routine that picks a dtype itself has nothing to pass.
 

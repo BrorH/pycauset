@@ -200,7 +200,8 @@ NaturalLabelling natural_labelling(const MatrixBase& input) {
     }
     std::vector<uint64_t> pos(n);
     for (uint64_t k = 0; k < n; ++k) pos[out.labels[k]] = k;
-    out.matrix = std::make_unique<TriangularMatrix<bool>>(n, "");
+    auto [plan, matrix] = order::family_triangle(n, {r.get()});
+    out.matrix = std::move(matrix);
     if (n < 2) return out;
     // Each row once, in order, through the result's sink (io::Bits; explicit past the memory).
     io::Stored res(*out.matrix, true);

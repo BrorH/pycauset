@@ -18,53 +18,11 @@ class IdentityMatrix : public IdentityMatrixBase {
 public:
     // No payload: its values are its shape and factor (ObjectFactory::storage_bytes).
     static uint64_t storage_bytes(uint64_t, uint64_t, bool = false) { return 0; }
-    IdentityMatrix(uint64_t n, const std::string& backing_file = "")
-        : IdentityMatrix(n, n, backing_file) {}
-
-    IdentityMatrix(uint64_t rows, uint64_t cols, const std::string& backing_file)
+    // (No storage, so nothing is made or opened; the view is the one saved in a file.)
+    IdentityMatrix(uint64_t rows, uint64_t cols, uint64_t seed = 0, std::complex<double> scalar = 1.0,
+                   bool is_transposed = false)
         : IdentityMatrixBase(rows, cols, pycauset::Structure::IDENTITY, MatrixTraits<T>::data_type) {
-        // Identity matrices have no data payload; they only need metadata.
-        initialize_storage(
-            /*size_in_bytes=*/0,
-            backing_file,
-            /*fallback_prefix=*/"identity",
-            /*min_size_bytes=*/0,
-            pycauset::Structure::IDENTITY,
-            MatrixTraits<T>::data_type,
-            rows,
-            cols);
-    }
-
-    // Constructor for loading (square)
-    IdentityMatrix(uint64_t n,
-                   const std::string& backing_file,
-                   size_t offset,
-                   uint64_t seed,
-                   std::complex<double> scalar,
-                   bool is_transposed)
-        : IdentityMatrix(n, n, backing_file, offset, seed, scalar, is_transposed) {}
-
-    // Constructor for loading (rectangular)
-    IdentityMatrix(uint64_t rows,
-                   uint64_t cols,
-                   const std::string& backing_file,
-                   size_t offset,
-                   uint64_t seed,
-                   std::complex<double> scalar,
-                   bool is_transposed)
-        : IdentityMatrixBase(rows, cols, pycauset::Structure::IDENTITY, MatrixTraits<T>::data_type) {
-        initialize_storage(
-            /*size_in_bytes=*/0,
-            backing_file,
-            /*fallback_prefix=*/"",
-            /*min_size_bytes=*/0,
-            pycauset::Structure::IDENTITY,
-            MatrixTraits<T>::data_type,
-            rows,
-            cols,
-            offset,
-            /*create_new=*/false);
-
+        open_storage(0, "", 0, pycauset::Structure::IDENTITY, MatrixTraits<T>::data_type, rows, cols);
         set_seed(seed);
         set_scalar(scalar);
         set_transposed(is_transposed);

@@ -55,6 +55,10 @@ struct EntryCost : core::Stores {
     std::span<const MatrixBase* const> in;
     uint64_t work;
     Work need;
+    // Storages it reads directly (the order layer reads a relation's, not a matrix: order::family_plan).
+    std::span<const core::Operand> storages;
+    double passes = 1.0;      // over each storage it reads
+    bool result_file = true;  // Cost::result_file
 };
 core::Plan entry_plan(const EntryCost& cost);
 
@@ -93,6 +97,13 @@ std::unique_ptr<C> as_class(std::unique_ptr<M> made) {
 }
 // How a caller that writes every value of a dense matrix or a vector fills it: bits among zeros (a row's padding).
 inline core::How every_value(DataType dtype) { return rules::element_bits(dtype) < 8 ? core::How::Placed : core::How::Once; }
+// A 1 x 1 matrix of T's dtype holding `value`: a scalar where a matrix is expected.
+template <typename T>
+std::unique_ptr<MatrixBase> one_element(T value) {
+    auto m = new_matrix(core::Shape::of<T>(1, 1), core::How::Placed).out;
+    cls::expect<DenseMatrix<T>>(*m).fill(value);
+    return m;
+}
 
 // The one storage of a step below a call's entry, where its class or dtype is known only there (a product's route
 // picks it): made by a plan of its own, inside the call's. A matrix may be the call's result (Destination.hpp).
@@ -114,22 +125,6 @@ std::unique_ptr<VectorBase> vector_of(uint64_t n, const F& f) {
     cls::expect<DenseVector<T>>(*out).fill(f);
     return out;
 }
-
-// The plan of a routine that makes its own storage still (gather, save, the products' entries
-// until they declare it: MEMORY_PLAN.md §10): a call reading `in` into a new
-// result of `result` bytes: past the memory a file in the backing directory, checked against its
-// disk before it is made, unless `result_file` is false (save's payload, written into the saved
-// file). `work`: the
-// working memory the call holds beside its result (an operand copied whole into the heap),
-// claimed for the call (refused past the room, before anything is made), or
-// as far as the room goes (`Work::wanted`: a call that runs whatever is free).
-core::Plan entry_plan(std::span<const MatrixBase* const> in, uint64_t result, bool result_file = true,
-                      uint64_t work = 0, Work need = Work::needed);
-
-// The same plan from the storages read directly (the order layer's families read a relation's
-// storage, not a matrix: order::family_plan), each read `passes` times.
-core::Plan entry_plan(std::span<const core::Operand> in, uint64_t result, bool result_file = true,
-                      uint64_t work = 0, double passes = 1.0, Work need = Work::needed);
 
 // The plan of a call whose kernel has its own cost (the LAPACK routines', the slabs', the tiled
 // product's: its routes and working memory). `reads`: the matrices the call reads (null: none). A

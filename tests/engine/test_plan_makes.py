@@ -427,6 +427,19 @@ def test_a_masks_count_and_its_values_each_name_the_mask():
     assert len(picked) == n * n and operands == [["1"], ["72", "1"]], log
 
 
+@pytest.mark.parametrize("call", ["sum", "std", "argmax", "max"])
+def test_a_line_result_past_the_memory_is_written_by_the_shared_writer(call):
+    """A vector of 2.4 MB at a limit of 1 MiB goes to a file: the I/O check names one written beside the writer."""
+    a = np.random.default_rng(0).random((300_000, 2))
+    A, limit = pc.matrix(a), pc.get_memory_limit()
+    pc.set_memory_limit(1 << 20)
+    try:
+        got = pc.materialize(getattr(pc, call)(A, axis=1))
+    finally:
+        pc.set_memory_limit(limit)
+    np.testing.assert_allclose(np.asarray(got), getattr(np, call)(a, axis=1), rtol=1e-14)
+
+
 @pytest.mark.parametrize("make", [lambda: nat.TriangularMatrix(2**45, dtype="bool"),
                                   lambda: nat.DenseVector(2**63 - 1, dtype="int8"), lambda: pc.zeros((2**62, 4))])
 def test_a_shape_past_what_can_be_addressed_is_refused_as_too_big(make):

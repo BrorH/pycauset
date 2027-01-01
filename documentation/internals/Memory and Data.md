@@ -81,8 +81,7 @@ written, claimed by the writer itself), for any result that goes to a file.
 
 While a plan lives, every storage created on its thread (`PersistentObject` construction, RAM or
 file) is charged to the outermost plan: drawn from its claim first (then placed in RAM; a storage the
-plan makes itself, `Plan::make`, where its decision put it), and, where
-the cost says `bound_storage`, refused past the larger of what it declared (result and
+plan makes itself, `Plan::make`, where its decision put it), and refused past the larger of what it declared (result and
 temporaries) and the room at the plan. Set after a route wrote a causal matrix out as dense int64
 inside `(2 * C) @ x` and a 200,000-element run filled a 32 GB machine's memory and disk. A nested
 plan draws from its caller's claim where that covers it; realizing a lazy result (the user's
@@ -300,7 +299,7 @@ classDiagram
     class PersistentObject {
         +shared_ptr~MemoryMapper~ mapper_
         +view: scalar_, is_transposed_, is_conjugated_
-        +initialize_storage()
+        +new_storage()
         +ensure_unique()
     }
     class MatrixBase {

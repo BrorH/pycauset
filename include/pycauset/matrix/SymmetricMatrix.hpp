@@ -92,22 +92,20 @@ public:
     static uint64_t storage_bytes(uint64_t n, uint64_t, bool = true) {
         return triangular_bytes(n, true, sizeof(T) * 8, kRowAlignmentBits);
     }
-    SymmetricMatrix(uint64_t n, const std::string& backing_file = "", Structure kind = Structure::SYMMETRIC)
+    // New storage (the plan's to make: key::New).
+    SymmetricMatrix(key::New made, uint64_t n, Structure kind)
         : SkewHermitianMatrixBase(n, checked(kind), MatrixTraits<T>::data_type), kind_(kind) {
         has_diagonal_ = true;  // the packed upper triangle includes the diagonal
-        uint64_t size_in_bytes = init_layout(sizeof(T) * 8, kRowAlignmentBits);
-        initialize_storage(size_in_bytes, backing_file, prefix(kind) + pycauset::dtype_name(MatrixTraits<T>::data_type), 8, kind,
-                           MatrixTraits<T>::data_type, n, n);
+        new_storage(made, init_layout(sizeof(T) * 8, kRowAlignmentBits), prefix(kind) + pycauset::dtype_name(MatrixTraits<T>::data_type),
+                    8, kind, MatrixTraits<T>::data_type, n, n);
     }
 
-    // Constructor for loading with explicit metadata
-    SymmetricMatrix(uint64_t n, const std::string& backing_file, size_t offset, uint64_t seed,
-                    std::complex<double> scalar, bool is_transposed, Structure kind)
+    // The storage in a file, with the view saved beside it.
+    SymmetricMatrix(uint64_t n, const std::string& file, size_t offset, uint64_t seed, std::complex<double> scalar,
+                    bool is_transposed, Structure kind)
         : SkewHermitianMatrixBase(n, checked(kind), MatrixTraits<T>::data_type), kind_(kind) {
         has_diagonal_ = true;
-        uint64_t size_in_bytes = init_layout(sizeof(T) * 8, kRowAlignmentBits);
-        initialize_storage(size_in_bytes, backing_file, "", 8, kind, MatrixTraits<T>::data_type, n, n, offset,
-                           false);
+        open_storage(init_layout(sizeof(T) * 8, kRowAlignmentBits), file, 8, kind, MatrixTraits<T>::data_type, n, n, offset);
         set_seed(seed);
         set_scalar(scalar);
         set_transposed(is_transposed);

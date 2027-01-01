@@ -25,16 +25,12 @@ public:
     // Bit-packed upper triangle: strictly upper (a causal matrix) or, with has_diagonal, upper
     // including the diagonal (e.g. the reflexive closure C + I). Row i holds the bits of
     // columns first_col(i) .. n-1, padded to 64-bit words.
-    TriangularMatrix(uint64_t n, const std::string& backingFile = "", bool has_diagonal = false);
+    // New storage (the plan's to make: key::New).
+    TriangularMatrix(key::New made, uint64_t n, bool has_diagonal);
 
-    // Constructor for loading with explicit metadata
-    TriangularMatrix(uint64_t n, 
-                     const std::string& backing_file,
-                     size_t offset,
-                     uint64_t seed,
-                     std::complex<double> scalar,
-                     bool is_transposed,
-                     bool has_diagonal = false);
+    // The storage in a file, with the view saved beside it.
+    TriangularMatrix(uint64_t n, const std::string& file, size_t offset, uint64_t seed, std::complex<double> scalar,
+                     bool is_transposed, bool has_diagonal);
 
     // Over existing storage; `layout`: the storage's layout, when an object over it has one.
     TriangularMatrix(uint64_t n, std::shared_ptr<MemoryMapper> mapper, bool has_diagonal = false,

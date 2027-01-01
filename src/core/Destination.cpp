@@ -29,7 +29,7 @@ bool writable_in_place(const MatrixBase& m) {
            cls::bit_view(m) == nullptr &&
            s != Structure::IDENTITY && s != Structure::BLOCK && m.write_policy() != PersistentObject::WritePolicy::ReadOnly;
 }
-// The destination is of the result's class, dtype and shape (claim and take_new_storage).
+// The destination is of the result's class, dtype and shape (claim).
 bool same_tag(const MatrixBase& d, uint64_t rows, uint64_t cols, DataType dtype, Structure structure) {
     return d.rows() == rows && d.cols() == cols && d.get_data_type() == dtype && d.get_structure() == structure;
 }
@@ -48,17 +48,6 @@ Destination::~Destination() {
     g_taken = prev_taken_;
     g_fresh = prev_fresh_;
     --g_open;
-}
-
-std::shared_ptr<MemoryMapper> Destination::take_new_storage(Structure structure, DataType dtype, uint64_t rows,
-                                                            uint64_t cols, uint64_t bytes) {
-    MatrixBase* d = g_dest;
-    if (!d || !g_fresh || g_taken || !same_tag(*d, rows, cols, dtype, structure)) return nullptr;
-    auto storage = d->shared_mapper();
-    // (A triangle's stored diagonal, a symmetric family's kind: the bytes and the class tell them apart.)
-    if (!storage || storage->get_data_size() != bytes || storage->shared_with_fork()) return nullptr;
-    g_taken = true;
-    return storage;
 }
 
 bool Destination::open() { return g_open > 0; }

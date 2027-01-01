@@ -115,7 +115,7 @@ structure::ResultStructure result_class(const structure::BinaryAlgebra& f, const
     } else if (f.absorbs) {
         g = {.zero = true};  // f(0, k) = 0 for every k
     } else if (zero_pattern && x.rows() > 1) {  // (a 1 x 1 x has no zeros beside its value: 0 - k is not in the result, and may not fit it)
-        const auto zero = ObjectFactory::create_matrix(1, 1, x.get_data_type(), Structure::DENSE, std::string());
+        const auto zero = new_matrix({1, 1, x.get_data_type()}, core::How::Placed).out;
         // (A question, not the call's result: a 1 x 1 destination (D += T of 1 x 1 operands, a
         // grid product's 1 x 1 sum) is not written by it. It took D and the call's own result
         // was another object: catalog 626.)
