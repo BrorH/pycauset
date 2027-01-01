@@ -20,6 +20,7 @@
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/Destination.hpp"
+#include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
@@ -197,6 +198,7 @@ void fold_view(MatrixBase& a) {
         fold_view(own);
         return view(a, 1.0, false);
     }
+    const core::Unbroken whole;  // (half way, some stored values would be multiplied and the view keep its factor)
     const auto values = core::compute_into(a, [&] { return convert(a, a.get_data_type(), Keep::Structure); });
     if (!values) return;
     // (A window: its values into the storage it shares with its matrix, its own copy from then on.)

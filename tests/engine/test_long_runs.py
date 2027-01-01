@@ -71,6 +71,32 @@ def test_ctrl_c_stops_a_long_product_and_the_engine_goes_on(threads):
 
 
 @pytest.mark.timed
+@pytest.mark.parametrize("window", [False, True])
+@pytest.mark.parametrize("ms", [1, 10, 30])
+def test_ctrl_c_in_a_write_into_a_scaled_view_leaves_the_other_values(ms, window):
+    """The view's factor is multiplied into its storage before one element is written; stopped half way, the view
+    kept its factor and 9% to 88% of the values nobody wrote read 6.25, not 2.5."""
+    n = 12000
+    a = pc.zeros((n, n), dtype="float32")
+    a[:, :] = 1.0
+    b = a * 2.5
+    if window:
+        b = b[1:, 1:]
+    del a
+    timer = threading.Timer(ms / 1e3, _thread.interrupt_main)
+    try:
+        timer.start()
+        b[0, 0] = 2.5
+        timer.join()
+        time.sleep(0.01)
+    except KeyboardInterrupt:
+        pass
+    timer.cancel()
+    values = np.asarray(b)
+    assert values.min() == 2.5 and values.max() == 2.5
+
+
+@pytest.mark.timed
 def test_ctrl_c_stops_a_long_packed_read(tmp_path):
     """A packed file read explicitly, an answer a row: two threads took all its parts from a counter of their own, and
     the pool, which asks for Ctrl-C between its items, saw two items (5.2 GB, sum(axis=1): not stopped at all)."""

@@ -1517,7 +1517,7 @@ public:
     static constexpr uint64_t kBandBytes = uint64_t{32} << 20;
     static constexpr uint64_t kPieceBits = uint64_t{1} << 17;
 
-    explicit MaskBits(const MatrixBase& a) : a_(&a), rows_(a.rows()), cols_(a.cols()), nw_(words_of(cols_)) {
+    explicit MaskBits(const MatrixBase& a) : rows_(a.rows()), cols_(a.cols()), nw_(words_of(cols_)) {
         pin_ = a.shared_mapper();
         if (rows_ == 0 || cols_ == 0) return;  // (no row holds a bit)
         if (a.get_data_type() == DataType::BIT && is_plain(a)) {
@@ -1532,6 +1532,9 @@ public:
                 return;
             }
         }
+        // (Read again at every band, when a may be gone: a view of its own. A turned mask of 17,000 x 17,000, two bands, was
+        // read through the view its binding had let go.)
+        view_ = a.view_clone(), a_ = view_.get();
         tile_rows();
         alloc_tile();
         if (a.get_data_type() == DataType::BIT) {
@@ -1618,6 +1621,7 @@ private:
         words_ = tile_->get(), stride_ = nw_;
     }
 
+    std::unique_ptr<const MatrixBase> view_;  // (read by the bands after the first)
     const MatrixBase* a_ = nullptr;
     std::shared_ptr<MemoryMapper> pin_;
     uint64_t rows_, cols_, nw_, band_ = 0;
@@ -2165,7 +2169,12 @@ bool scatter_t(MatrixBase& a, const Targets& to, const ScatterValues& values) {
         out.wrote(lines_run(*d, lo, hi, parts == 1 ? q1 - q0 : 1, {w0 * sizeof(W), w1 * sizeof(W)}), p1 - p0);
     };
     const uint64_t a_part = parts == 1 ? na : kPiece;  // (a run of bits is written a word at a time)
-    if (nl == 1 || whole || increasing(lines)) ParallelBlocks(nl * parts, kBits && run && spread.place <= 1 ? words_of(a_part) : a_part, work);
+    // (A part of a file that does not stay in memory waits for its pages, however few its places: one column of 54,000 rows
+    // took 17 s on one thread, ten took 2.3 s on all.)
+    const MemoryMapper& stored = *d->require_mapper();
+    const uint64_t waits = !stored.is_heap() && stored.get_data_size() >= core::explicit_read_min_bytes() ? 4096 / sizeof(W) : 0;
+    if (nl == 1 || whole || increasing(lines))
+        ParallelBlocks(nl * parts, std::max(waits, kBits && run && spread.place <= 1 ? words_of(a_part) : a_part), work);
     else work(0, nl * parts);
     out.finish();
     return true;

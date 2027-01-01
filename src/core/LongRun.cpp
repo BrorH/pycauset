@@ -213,6 +213,12 @@ OperationPhase::~OperationPhase() {
     }
 }
 
+namespace {
+thread_local int t_unbroken = 0;
+}  // namespace
+Unbroken::Unbroken() noexcept { ++t_unbroken; }
+Unbroken::~Unbroken() { --t_unbroken; }
+
 bool in_watched_operation() { return t_op != nullptr; }
 
 bool interruptible() { return t_op != nullptr || t_loop_stopped != nullptr; }
@@ -229,9 +235,10 @@ void throw_if(bool stop) {
 bool ask(Clock::time_point now) {
     if (OpState* op = t_op) {
         if (t_watching) watch(*op, now);
-        throw_if(op->stop.load(std::memory_order_relaxed));
+        throw_if(!t_unbroken && op->stop.load(std::memory_order_relaxed));
         return false;
     }
+    if (t_unbroken) return false;  // (Python is asked once the step has ended)
     const int64_t now_ns = ns_of(now);
     int64_t last = g_last_ns.load(std::memory_order_relaxed);
     if (now_ns - last < kTickNs || !g_last_ns.compare_exchange_strong(last, now_ns, std::memory_order_relaxed)) return false;

@@ -195,3 +195,18 @@ def test_a_mask_writes_plan_and_report_are_the_pages_it_writes(which, dtype, tur
         assert reported <= min(int(mask.sum()) * 4096, mask.size * (8 if dtype == "float64" else 1 / 8)) + 4096
     else:
         assert reported <= 1.3 * pages + 4096 * 16
+
+
+@pytest.mark.parametrize("target", ["another matrix", "the mask's own storage"])
+def test_a_turned_mask_of_more_than_one_band(target):
+    """Its bits are read 32 MiB at a time, after the binding's own view of it is gone: the second band crashed Python."""
+    n = 17000
+    b = pc.zeros((n, n), dtype="bool")
+    b[:, 3] = True
+    b[5, 16900] = True
+    a = b.T if target != "another matrix" else pc.zeros((n, n), dtype="bool")
+    a[b.T] = target == "another matrix"
+    want = [] if target != "another matrix" else [(3, 0), (3, n - 1), (16900, 5)]
+    assert int(pc.sum(a)) == (0 if target != "another matrix" else n + 1)
+    assert all(a[i, j] for i, j in want)
+    assert int(pc.sum(b)) == n + 1
