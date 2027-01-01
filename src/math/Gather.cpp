@@ -663,7 +663,8 @@ void each_selected(const RowSource<R>& src, Positions rows, const Columns& cols,
     }
 }
 
-// What each_selected holds on every thread of a loop over the selected rows, granted while the plan lives.
+// What each_selected or selected_block holds on every thread of a loop over the selected rows, granted while the
+// plan lives: both read by cols.most, so a row cut among many threads is not read by a thread's whole share of it.
 template <typename R>
 core::Plan selected_plan(const MatrixBase& a, Positions rows, const Columns& cols) {
     return reading_plan<R>(a, cols.by_parts ? 1 : std::min(rows.size(), std::max(kBlockRows, kBlockValues / cols.most)), cols.most);
