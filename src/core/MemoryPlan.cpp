@@ -3,6 +3,7 @@
 #include "pycauset/core/InMemory.hpp"  // refuse_line
 
 #include "pycauset/core/BufferPool.hpp"
+#include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/Destination.hpp"
 #include "pycauset/core/Errors.hpp"
@@ -875,15 +876,16 @@ void Plan::Steps::add(Decision&& d, const Stores& made) {
     decisions_.push_back(std::move(d));
 }
 
-// The lazy operands of a step, computed inside it: steps of their own.
-template <typename Operands>
-void Plan::Steps::compute_lazy(const Operands& stores) {
+// The governing plan of a previewed step (its constructor's other way, out of line): decided, recorded, unwound.
+[[noreturn]] PYCAUSET_NOINLINE void Plan::Steps::preview(const Cost& cost, uint64_t scratch) {
+    add(Plan::preview(cost, room() - std::min(room(), scratch)), cost);
+    // The lazy operands the step computes inside it are steps of their own.
     const Shape result = result_;
     const bool in_ram = in_ram_;
-    if (decisions_.back().refused) return;
-    for (const auto& st : stores)
-        if (st.kind == Store::Operand && st.mapper && st.mapper->is_pending()) st.mapper->ensure();
+    for (int i = 0; i < cost.n_operands && !decisions_.back().refused; ++i)
+        if (const MemoryMapper* const x = cost.operand(i).storage; x && x->is_pending()) x->ensure();
     result_ = result, in_ram_ = in_ram;
+    throw Previewed{true};
 }
 
 void Plan::go_on(bool assumed) {
@@ -893,7 +895,6 @@ void Plan::go_on(bool assumed) {
 }
 
 bool Plan::previewing(uint64_t id) { return t_steps && t_steps->previews_ && (!id || t_steps->id_ == id); }
-size_t Plan::previewed() { return t_steps ? t_steps->decisions_.size() : 0; }
 
 // What holds a result of `bytes` in memory: off the later steps' room while it lives.
 static std::shared_ptr<void> held_while(uint64_t bytes, bool in_ram, const std::shared_ptr<std::atomic<uint64_t>>& held) {
@@ -908,11 +909,10 @@ static std::shared_ptr<MemoryMapper> imagined_storage(const Shape& shape, bool i
 }
 
 void Plan::imagine(MemoryMapper& storage, const std::function<void()>& compute) {
-    const size_t before = previewed();
     try {
         compute();
-    } catch (const Previewed&) {
-        if (previewed() == before) throw;
+    } catch (const Previewed& p) {
+        if (!p.planned) throw;
         go_on(false);
         const Shape r = std::exchange(t_steps->result_, {});
         if (r.dtype == DataType::UNKNOWN) throw;
@@ -925,7 +925,9 @@ std::unique_ptr<MatrixBase> Plan::imagined_matrix() {
     go_on(false);
     const Shape r = std::exchange(t_steps->result_, {});
     if (r.dtype == DataType::UNKNOWN || r.structure == Structure::VECTOR) throw;  // (the call says more than its plan did)
-    return ObjectFactory::over(imagined_storage(r, t_steps->in_ram_, t_steps->held_), r);
+    MatrixOptions opts;
+    opts.has_diagonal = r.has_diagonal;
+    return adopt_matrix(r.structure, r.dtype, imagined_storage(r, t_steps->in_ram_, t_steps->held_), r.rows, r.cols, opts);
 }
 
 std::unique_ptr<VectorBase> Plan::imagined_vector() {
@@ -1056,14 +1058,14 @@ Plan::Plan(const Cost& cost, Handed handed) : s_(std::make_unique<State>()), sto
         take_part(cost, handed);
         return;
     }
-    Steps* const steps = outer ? nullptr : t_steps;
-    const bool previews = steps && steps->previews_;
+    Steps* const steps = !outer && g_steps.load(std::memory_order_relaxed) ? t_steps : nullptr;
     const bool known = budget::known();
     // Its scratch first: the room read below is what it leaves.
     uint64_t scratch = 0;
     for (int p = 0; p < cost.n_parts; ++p) scratch = std::max(scratch, cost.parts[p].cost->scratch_bytes());
     scratch += cost.scratch_bytes();
-    if (known && past_small(scratch) && !previews)
+    if (steps && steps->previews_) steps->preview(cost, scratch);
+    if (known && past_small(scratch))
         s.scratch = std::make_unique<budget::Claim>(scratch, scratch, budget::Min::overdraft);
     // A nested plan draws from its caller's claim where that covers it.
     const uint64_t outer_claim = outer && outer->claim ? outer->claim->bytes() : 0;
@@ -1075,32 +1077,17 @@ Plan::Plan(const Cost& cost, Handed handed) : s_(std::make_unique<State>()), sto
     Figures f;
     f.known = known;
     f.request = budget::thread_request();
-    if (previews) f.request = -1;
     Model model;
     Candidate pick;
     uint64_t room = 0;
     for (int attempt = 0; attempt < 3 && !pick.ok; ++attempt) {  // (then what is held by choice, then file pages)
-        if (previews) {
-            if (attempt) break;
-            room = steps->room() - std::min(steps->room(), scratch);
-            f.known = true;
-        } else {
-            if (attempt && !budget::give_back(attempt == 1 ? budget::GiveBack::held : budget::GiveBack::files)) continue;
-            // (with what is held by choice: given back below when the pick needs it)
-            room = attempt ? budget::room() : budget::room_giving_back_held();
-        }
+        if (attempt && !budget::give_back(attempt == 1 ? budget::GiveBack::held : budget::GiveBack::files)) continue;
+        // (with what is held by choice: given back below when the pick needs it)
+        room = attempt ? budget::room() : budget::room_giving_back_held();
         f.room = room;
         f.avail = sat_add(room, outer_claim);
         model = model_of(cost, f);
         pick = decide(model, f);
-    }
-    if (previews) {
-        Decision d;
-        if (pick.ok) d = record_of(model, pick, f);
-        else d.refused = true, d.work = least_need(cost);
-        steps->add(std::move(d), cost);
-        steps->compute_lazy(model.stores);
-        throw Previewed{};
     }
     if (!pick.ok)
         budget::refuse(s.op, least_need(cost), cost.why, cost.hint, budget::Margin::reserve, outer_claim);

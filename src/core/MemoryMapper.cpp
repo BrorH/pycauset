@@ -420,6 +420,12 @@ void MemoryMapper::cache_put(const std::string& key, uint64_t computed_at, std::
     has_cache_.store(true, std::memory_order_release);
 }
 
+// (Out of line: a read of values there already saves no register for it.)
+PYCAUSET_NOINLINE void MemoryMapper::realize_values() const {
+    realize();
+    refuse_imagined();
+}
+
 void MemoryMapper::refuse_imagined() const {
     if (is_imagined()) throw pycauset::core::Plan::Previewed{};
 }

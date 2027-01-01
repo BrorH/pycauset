@@ -432,8 +432,7 @@ public:
     private:
         friend class Plan;
         void add(Decision&& d, const Stores& made);
-        template <typename Operands>
-        void compute_lazy(const Operands& stores);
+        [[noreturn]] void preview(const Cost& cost, uint64_t scratch);
         uint64_t room() const { return room_ - std::min(room_, held_->load()); }
         const bool previews_;
         const uint64_t id_;
@@ -446,18 +445,20 @@ public:
         bool assumed_ = false;
         Steps* saved_;
     };
-    struct Previewed {};  // thrown by a governing plan in a preview, and by a read of a storage only imagined there
+    struct Previewed {  // thrown by a governing plan in a preview (`planned`), and by a read of a storage only imagined there
+        bool planned = false;
+    };
 
     // Whether this thread previews (`id`: in that Steps).
     static bool previews(uint64_t id = 0) { return g_steps.load(std::memory_order_relaxed) != 0 && previewing(id); }
     // On a thread that previews: a lazy result's storage computed by `compute`, which its plan unwinds: `storage` is then
     // imagined (MemoryMapper::imagine) where the decision put it.
     static void imagine(MemoryMapper& storage, const std::function<void()>& compute);
+    // (Both are a handler only: a call that is not previewed runs f and pays nothing.)
     // A step whose answer the rest of the call is planned by (a mask's count, a matrix's extremes, a check): f(). In a
     // preview, where f's plan unwinds it, most(): the answer whose rest costs the most, and the steps after it are `at_most`.
     template <typename F, typename Most, typename R = std::invoke_result_t<F>>
     static R answer(F&& f, const Most& most) {
-        if (g_steps.load(std::memory_order_relaxed) == 0) [[likely]] return f();
         try {
             return f();
         } catch (const Previewed&) {
@@ -469,13 +470,11 @@ public:
     // the decision put it, with no values (reading them unwinds the call); 1 for a number.
     template <typename F, typename R = std::invoke_result_t<F>>
     static R outcome(F&& f) {
-        if (g_steps.load(std::memory_order_relaxed) == 0) [[likely]] return f();
-        const size_t before = previewed();
         try {
             return f();
-        } catch (const Previewed&) {
+        } catch (const Previewed& p) {
             if constexpr (std::is_void_v<R>) return go_on(false);
-            if (previewed() == before) throw;  // (no step of its own: it read what is only imagined)
+            if (!p.planned) throw;  // (it read what is only imagined, outside a step)
             if constexpr (std::is_constructible_v<R, std::unique_ptr<MatrixBase>>) return R(imagined_matrix());
             else if constexpr (std::is_constructible_v<R, std::unique_ptr<VectorBase>>) return R(imagined_vector());
             else if constexpr (std::is_constructible_v<R, int>) return go_on(true), R(1);
@@ -629,11 +628,10 @@ public:
     };
 
 private:
-    static std::atomic<int> g_steps;  // the Steps alive in the process (0: answer and outcome look no further)
+    static std::atomic<int> g_steps;  // the Steps alive in the process
     // In the handler of a Previewed: rethrows it where the call cannot go on (refused, or nothing was previewed).
     static void go_on(bool assumed);
     static bool previewing(uint64_t id);
-    static size_t previewed();  // this thread's previewed steps so far
     static std::unique_ptr<MatrixBase> imagined_matrix();
     static std::unique_ptr<VectorBase> imagined_vector();
     // The name in a call's refusals, trace and records: its own (inv runs solve's entry: "inverse"),

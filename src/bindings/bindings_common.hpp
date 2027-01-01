@@ -2,6 +2,7 @@
 #include "pycauset/core/LazyRecipe.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/core/ScalarUtils.hpp"
 #include <optional>
 #include <string>
 #include <string_view>
@@ -342,7 +343,7 @@ decltype(auto) as_given(Views<N>& views, const T& x) {
 
 namespace detail {
 template <class F, class... Args>
-auto run_without_gil(const GilPolicy& how, F f, const Args&... args) {
+PYCAUSET_SCALAR_INLINE auto run_without_gil(const GilPolicy& how, F f, const Args&... args) {
     static_assert(std::is_empty_v<F>, "without_gil: the body captures nothing; pass what it reads as arguments");
     static_assert(!(detail::hides_an_object<Args>() || ...),
                   "without_gil: pass an engine object itself (*p), not its smart pointer or a closure over it, and no Python object");

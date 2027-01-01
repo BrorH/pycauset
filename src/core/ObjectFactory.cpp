@@ -87,12 +87,6 @@ std::unique_ptr<MatrixBase> ObjectFactory::clone_matrix(
     return mat;
 }
 
-std::unique_ptr<MatrixBase> ObjectFactory::over(std::shared_ptr<MemoryMapper> mapper, const core::Shape& s) {
-    MatrixOptions opts;
-    opts.has_diagonal = s.has_diagonal;
-    return adopt_matrix(s.structure, s.dtype, std::move(mapper), s.rows, s.cols, opts);
-}
-
 std::unique_ptr<VectorBase> ObjectFactory::clone_vector(
     std::shared_ptr<MemoryMapper> mapper,
     uint64_t rows,

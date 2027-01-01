@@ -196,7 +196,10 @@ public:
     void refuse_imagined() const;  // (an object of the user's never takes one either)
     // A lazy result's storage whose computing a preview unwound: imagined until that preview ends, pending as before after it.
     void imagine(size_t bytes, bool in_ram, std::shared_ptr<void> hold, uint64_t preview);
-    PYCAUSET_DOOR(pending) bool is_pending() const { return pending_.load(std::memory_order_acquire) && !is_imagined(); }
+    PYCAUSET_DOOR(pending) bool is_pending() const {
+        if (!pending_.load(std::memory_order_acquire)) [[likely]] return false;
+        return !is_imagined();
+    }
     // A file mapped shared across a fork: a forked child's view of its parent's file-backed
     // storage, or the parent's own storage mapped before a fork since. A write there would
     // reach the other process (a matrix in RAM, or a loaded file's copy-on-write mapping, is
@@ -223,7 +226,7 @@ public:
     }
     // ensure, for the values themselves.
     void ensure_values() const {
-        if (pending_.load(std::memory_order_acquire)) [[unlikely]] realize(), refuse_imagined();
+        if (pending_.load(std::memory_order_acquire)) [[unlikely]] realize_values();
     }
     // How waiting for and computing a pending storage run. The bindings set one that releases
     // Python's GIL: a lazy product computed inside an element read must not freeze the other
@@ -421,6 +424,7 @@ private:
     MemoryMapper(const std::string& filename, size_t data_size, size_t offset, Open open, bool create_new);
     void realize() const;
     void realize_now() const;
+    void realize_values() const;
     std::shared_ptr<MemoryMapper> run_producer() const;   // null when realized meanwhile
     void take_produced(std::shared_ptr<MemoryMapper> src) const;
     void adopt(MemoryMapper& src);  // takes src's storage (src is left empty)
