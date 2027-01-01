@@ -1423,10 +1423,22 @@ typename Step::State one_total(const Step& step, const MatrixBase& a, Side<C>& S
     return merge_parts(part, 0, part.size());
 }
 
-// A line along each row: along_rows' tiles, each row's running value kept in out. A dense file past the memory
+// Where the lines' answers go: put(q0, q1, st) takes the running values of lines [q0, q1), st[0] line q0's, each line once,
+// in any order, from any thread. (Kept for all the lines at once they were 2 to 5 times a tall matrix's results: 320 MB for
+// the row sums of 20,000,000 x 2, in no plan.) A pointer, so the walks are compiled once a step.
+template <typename St>
+struct LineSink {
+    const void* ctx;
+    void (*fn)(const void* ctx, uint64_t q0, uint64_t q1, const St* st);
+    void operator()(uint64_t q0, uint64_t q1, const St* st) const { fn(ctx, q0, q1, st); }
+};
+constexpr uint64_t kLines = 256;  // (row totals put at once)
+
+// A line along each row: along_rows' tiles, kLines rows' running values at a time. A dense file past the memory
 // by PartRows, a 64th of the rows a part: a band walk has one read under way at a time (3-6x slower for 128 MB).
 template <typename Step, typename C>
-void row_totals(const Step& step, const MatrixBase& a, Side<C>& S, uint64_t rows, uint64_t n, std::vector<typename Step::State>& out) {
+void row_totals(const Step& step, const MatrixBase& a, Side<C>& S, uint64_t rows, uint64_t n, const LineSink<typename Step::State>& put) {
+    using St = typename Step::State;
     const std::unique_ptr<MatrixBase> lower = lower_bits(S);
     const Rows by = rows_by(S);
     bool scaled = false;  // (a factor the step applies in its own loop)
@@ -1435,48 +1447,54 @@ void row_totals(const Step& step, const MatrixBase& a, Side<C>& S, uint64_t rows
     const uint64_t tile = tile_rows(S, by, rows, n, cost), some = std::clamp<uint64_t>(kBlock / n, 1, tile);
     const uint64_t read = by == Rows::Bulk ? tile : by == Rows::Stored && !scaled ? some : 0;  // rows read at once
     const bool whole = by == Rows::Stored || (by == Rows::Single && Lie<C>(S, Structure::DENSE, false).values_only());  // (a dense row: nothing to cut)
-    const auto totals = [&](const Side<C>& X, uint64_t r0, uint64_t r1, const C* x, Scratch<C>& sc) {
-        for (uint64_t i = r0; i < r1; ++i) {
-            const C* row = x ? x + (i - r0) * n : nullptr;
-            if (whole && !scaled) {
-                at(out[i], 0);
-                out[i].values(row ? row : X.r.segment(X.row(i), 0, n, sc.a.get()), n, Mirror::None);
-                continue;
-            }
-            if constexpr (rules::Rules<C>::scaled_reads)
-                if (scaled) {
-                    at(out[i], 0), out[i].scaled(X.r.scaled_row(i, 0), n, X.r.scale(), Mirror::None);
-                    continue;
-                }
-            cut_row(step, out[i], X, i, 0, n, sc, row, static_cast<C*>(nullptr));
+    const auto total_of = [&](const Side<C>& X, uint64_t i, const C* row, Scratch<C>& sc, St& st) {
+        if (whole && !scaled) {
+            at(st, 0);
+            return st.values(row ? row : X.r.segment(X.row(i), 0, n, sc.a.get()), n, Mirror::None);
+        }
+        if constexpr (rules::Rules<C>::scaled_reads)
+            if (scaled) return at(st, 0), st.scaled(X.r.scaled_row(i, 0), n, X.r.scale(), Mirror::None);
+        cut_row(step, st, X, i, 0, n, sc, row, static_cast<C*>(nullptr));
+    };
+    const auto totals = [&](const Side<C>& X, uint64_t r0, uint64_t r1, const C* x, Scratch<C>& sc, St* some_lines) {
+        for (uint64_t q0 = r0, q1; q0 < r1; q0 = q1) {
+            q1 = std::min(r1, q0 + kLines);
+            St* const st = begin_lines(step, some_lines, q0, q1);
+            for (uint64_t i = q0; i < q1; ++i) total_of(X, i, x ? x + (i - r0) * n : nullptr, sc, st[i - q0]);
+            put(q0, q1, st);
         }
         return true;
     };
+    const uint64_t lines = std::min(rows, kLines), lines_bytes = lines * sizeof(St);
     const uint64_t part = (rows + 63) / 64, parts = (rows + part - 1) / part;  // (a file's)
     if (const PackedRows<C> packed(a, S, by == Rows::Single && !lower); packed.route) {
-        const core::Plan held = core::Plan::loop(parts, scratch_bytes(S, n, n));
+        const core::Plan held = core::Plan::loop(parts, scratch_bytes(S, n, n) + lines_bytes);
         return ParallelForFew(parts, [&](size_t t) {
             Scratch<C> sc(n, n);
+            const core::PoolScratch<St> st(lines);
             packed.rows(t * part, std::min(rows, (t + 1) * part),
-                        [&](const Side<C>& X, uint64_t r0, uint64_t r1) { return totals(X, r0, r1, nullptr, sc); });
+                        [&](const Side<C>& X, uint64_t r0, uint64_t r1) { return totals(X, r0, r1, nullptr, sc, st.get()); });
         }, packed.kSide);
     }
     if (const PartRows<C> file(a, S, true); file.on) {
-        const core::Plan held = core::Plan::loop(parts, file.scratch_bytes(1) + scratch_bytes(S, n, n));
+        const core::Plan held = core::Plan::loop(parts, file.scratch_bytes(1) + scratch_bytes(S, n, n) + lines_bytes);
         return ParallelForFew(parts, [&](size_t t) {
             Scratch<C> sc(n, n);
+            const core::PoolScratch<St> st(lines);
             file.rows(t * part, std::min(rows, (t + 1) * part), 1,
-                      [&](uint64_t r0, uint64_t r1, const C* x) { return totals(S, r0, r1, x, sc); });
+                      [&](uint64_t r0, uint64_t r1, const C* x) { return totals(S, r0, r1, x, sc, st.get()); });
         });
     }
     each_tile<C>(S, rows, tile, cost,
-                 (S.r.contiguous() ? 0 : read * n) * sizeof(C) + scratch_bytes(S, n, n, by == Rows::Bulk ? read : 0), [&](uint64_t i0, uint64_t i1) {
+                 (S.r.contiguous() ? 0 : read * n) * sizeof(C) + scratch_bytes(S, n, n, by == Rows::Bulk ? read : 0) + lines_bytes,
+                 [&](uint64_t i0, uint64_t i1) {
         const core::PoolScratch<C> buf(S.r.contiguous() ? 0 : std::min(read, i1 - i0) * n);
+        const core::PoolScratch<St> st(std::min(lines, i1 - i0));
         Scratch<C> sc(n, n);
         for (uint64_t r0 = i0; r0 < i1;) {
             const uint64_t r1 = read ? std::min(i1, r0 + read) : i1;
             const C* x = read ? rows_read(S, by, r0, r1, n, buf.get()) : nullptr;
-            totals(S, r0, r1, x, sc);
+            totals(S, r0, r1, x, sc, st.get());
             r0 = r1;
         }
     });
@@ -1491,7 +1509,7 @@ void row_totals(const Step& step, const MatrixBase& a, Side<C>& S, uint64_t rows
 // kScale (a complex factor over a conjugate or negated mirror): the stored rows are read without the view, and
 // each value off the diagonal is the view of its value or of its mirror (ViewValue.hpp).
 template <bool kScale, typename Step, typename C>
-void mirrored_totals(const Step& step, const Side<C>& S, uint64_t n, Mirror m, bool by_rows, std::vector<typename Step::State>& out) {
+void mirrored_totals(const Step& step, const Side<C>& S, uint64_t n, Mirror m, bool by_rows, typename Step::State* out) {
     using St = typename Step::State;
     std::optional<Side<C>> raw;
     [[maybe_unused]] const std::complex<double> k = S.m.get_scalar();
@@ -1748,7 +1766,7 @@ ColumnParts column_parts(const Side<C>& S, bool panels, uint64_t rows, uint64_t 
 //           counted (held a part long while the two values stay), or its first set and clear bit (positions); a
 //           block that is not bits as values.
 template <typename Step, typename C>
-void column_totals(const Step& step, const MatrixBase& a, Side<C>& S, uint64_t rows, uint64_t n, std::vector<typename Step::State>& out) {
+void column_totals(const Step& step, const MatrixBase& a, Side<C>& S, uint64_t rows, uint64_t n, typename Step::State* out) {
     using St = typename Step::State;
     using Lane = typename LaneOf<St, C>::type;
     constexpr bool kLanes = lanes_v<St>, kPlaced = positions_v<St>;
@@ -1786,7 +1804,7 @@ void column_totals(const Step& step, const MatrixBase& a, Side<C>& S, uint64_t r
     ParallelForFew(nb * pp, [&](size_t t) {
         const uint64_t b = t / pp, i0 = b * cp.per, i1 = std::min(rows, i0 + cp.per);
         const uint64_t j0 = (t % pp) * cp.width, j1 = std::min(n, j0 + cp.width), w = j1 - j0;
-        St* st = b == 0 ? out.data() : own ? later.get() + (b - 1) * sn : nullptr;
+        St* st = b == 0 ? out : own ? later.get() + (b - 1) * sn : nullptr;
         if (own && pp == 1 && b > 0) begin_lines(step, st, 0, n);
         Lazy<C> one(1);
         const core::PoolScratch<C> buf(buffered ? std::min(th, i1 - i0) * (bulk ? n : std::min(w, cw)) : 0);
@@ -1916,12 +1934,9 @@ struct DiagonalValues {
     core::PoolScratch<C> buf;
 };
 
-// A diagonal's or an identity's lines: line q its value at q, its zeros from 0 (from 1 on line 0). False for
-// anything else.
+// A diagonal's or an identity's lines: line q its value at q, its zeros from 0 (from 1 on line 0).
 template <typename Step, typename C>
-bool diagonal_totals(const MatrixBase& a, const Side<C>& S, std::vector<typename Step::State>& out) {
-    const uint64_t n = a.cols();
-    if (!S.r.patterned() || !S.r.reads_diagonal() || a.rows() != n) return false;
+void diagonal_totals(const Side<C>& S, uint64_t n, typename Step::State* out) {
     const DiagonalValues<C> d(S, n);
     for (uint64_t q = 0; q < n; ++q) {
         at(out[q], q);
@@ -1929,7 +1944,6 @@ bool diagonal_totals(const MatrixBase& a, const Side<C>& S, std::vector<typename
         at(out[q], q == 0 ? 1 : 0);
         if (n > 1) out[q].repeat(S.r.zero(), n - 1, Mirror::None);
     }
-    return true;
 }
 
 // The whole of a diagonal or an identity (a rectangular one too): its values, then its zeros at once.
@@ -1986,7 +2000,7 @@ typename Step::State whole_total(const Step& step, const MatrixBase& a, Side<C>&
 }
 
 // The entries of a step without a result: the running value after the last element, of one line through all the rows
-// (total) or of each row or column (line_totals). Two functions, so a unit compiles the walks it uses alone. The
+// (total) or of each row or column, put where the caller wants it (line_totals). Two functions, so a unit compiles the walks it uses alone. The
 // call's plan is the caller's.
 template <typename Step>
 typename Step::State total(const Step& step, const MatrixBase& a) {
@@ -1999,33 +2013,36 @@ typename Step::State total(const Step& step, const MatrixBase& a) {
     return whole_total(step, a, S);
 }
 template <typename Step>
-std::vector<typename Step::State> line_totals(const Step& step, const MatrixBase& a, bool by_rows) {
+void line_totals(const Step& step, const MatrixBase& a, bool by_rows, const LineSink<typename Step::State>& put) {
     using C = typename Step::Value;
     using St = typename Step::State;
     const uint64_t rows = a.rows(), n = a.cols(), count = by_rows ? rows : n;
-    std::vector<St> out;
-    out.reserve(count);
-    for (uint64_t q = 0; q < count; ++q) out.push_back(step.begin(q));
-    if (rows == 0 || n == 0) return out;
+    if (count == 0) return;
+    const auto all = [&](const auto& fill) {  // (every line's running value at once: a walk that goes through the lines again and again)
+        const core::Plan held = core::Plan::loop(0, 0, count * sizeof(St));
+        const core::PoolScratch<St> out(count);
+        fill(begin_lines(step, out.get(), 0, count));
+        ParallelBlocks(count, 1, [&](size_t q0, size_t q1) { put(q0, q1, out.get() + q0); });
+    };
+    if (rows == 0 || n == 0) return all([](St*) {});
     pattern::count_loop(a, work::Route::reduce);
     Side<C> S(a, rows, n);
-    if (diagonal_totals<Step>(a, S, out)) return out;
+    if (S.r.patterned() && S.r.reads_diagonal() && rows == n) return all([&](St* out) { diagonal_totals<Step>(S, n, out); });
     // A packed kind by its stored rows: down the columns always, along the rows in a file (it can page), for a step
     // whose digits depend on the grouping (the route must not depend on where the operand lives), and in memory
     // for light lanes, and from kMirroredRows for the rest (below it the reader's full rows, each a long span, are faster).
     const Mirror m = S.bits ? Mirror::None : stored_mirror(a);
     if (m != Mirror::None && (!by_rows || (St::kCounts && !exact_v<St>) || light_lanes_v<St> || n >= kMirroredRows || S.r.in_file())) {
         debug_trace::set_last("reduce.mirrored_lines");
-        if constexpr (rules::Rules<C>::is_complex)
-            if (pycauset::detail::complex_factor_kind(a.get_scalar()) == 2 && m != Mirror::Same)
-                return mirrored_totals<true>(step, S, n, m, by_rows, out), out;
-        mirrored_totals<false>(step, S, n, m, by_rows, out);
-    } else if (by_rows) {
-        row_totals(step, a, S, rows, n, out);
-    } else {
-        column_totals(step, a, S, rows, n, out);
+        return all([&](St* out) {
+            if constexpr (rules::Rules<C>::is_complex)
+                if (pycauset::detail::complex_factor_kind(a.get_scalar()) == 2 && m != Mirror::Same)
+                    return mirrored_totals<true>(step, S, n, m, by_rows, out);
+            mirrored_totals<false>(step, S, n, m, by_rows, out);
+        });
     }
-    return out;
+    if (by_rows) return row_totals(step, a, S, rows, n, put);
+    all([&](St* out) { column_totals(step, a, S, rows, n, out); });
 }
 
 }  // namespace pycauset::stream

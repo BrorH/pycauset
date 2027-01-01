@@ -154,7 +154,7 @@ Columns: **file:line** of the binding; **engine call** (its file); **GIL**: `E` 
 | `_set_storage_root`, `_live_temp_files` | `bind_core.cpp:93`, `:99` | StorageUtils, MemoryMapper | - | |
 | `sum` (vector, matrix) | `bind_core.cpp:104`, `:108` | `sum` (Reductions.cpp) | E | |
 | `_reduce_axis` | `bind_core.cpp:114` | `reduce_axis` (ReductionsAxis.cpp) | E | |
-| `_norm_axis` | `bind_core.cpp:120` | `vector_norms` (VectorProducts.cpp); raw copy into a new vector | E | |
+| `_norm_axis` | `bind_core.cpp:120` | `vector_norms` (ReductionsAxis.cpp), into the vector its plan made | E | |
 | `_accumulate_dtype` | `bind_core.cpp:136` | `promotion::resolve_accumulate` | - | |
 | `_scan` (matrix, vector) | `bind_core.cpp:139`, `:147` | `accumulate` (Scans.cpp) | E | |
 | `_prod`, `_nansum`, `_nanextremes`, `_sq_deviations` (matrix, vector each) | `bind_core.cpp:155-172` | Reductions.cpp | E | |
@@ -611,7 +611,7 @@ progress, lazy.
 | structured scatter (`setitem_elementwise`) | part: NumPy `astype` and `tolist` | yes (`set_many`, class rules) | the class's rows | n/a | yes: `write_block` | n/a | class `set_many`, bytes reported | `unique_ptr<E[]>` (Python values) | **no** | n/a |
 | vector write (`vector_setitem`, `bind_vector.cpp:169`) | the row's | n/a | through the row (dense scatter above) | n/a | no | n/a | the row's; one element: class `set` | n/a | no | n/a |
 | `fill` (`bind_matrix.cpp:595`) | part: `element_from_py` | yes | class `fill` | n/a | no | n/a | class `fill` | n/a | K (GIL kept by rule) | n/a |
-| `_norm_axis` (`bind_core.cpp:120`) | yes (float64) | n/a | engine `vector_norms` | engine | engine | engine | **raw** memcpy | `std::vector` | E | n/a |
+| `_norm_axis` (`bind_core.cpp:120`) | yes (float64) | n/a | engine `vector_norms` | engine | engine | engine | engine (io::Rows) | plan | E | n/a |
 | `_write_payload` (`bind_persistence.cpp:307`) | n/a | n/a | own hash + copy | StoredRows cursor, `choose_read_route` | **no** | `kStreamPieceBytes` | sink (`io::Stored`) | none | yes (`LoopProgress`) | n/a |
 | `_payload_checksum` / `_CacheCheck` (`:85`, `:345`) | n/a | n/a | own hash | StoredRows cursor | no | `kStreamPieceBytes` | n/a | none | yes (ticks) | derived: checks saved values |
 | `_save_pending` (`:409`) | n/a | n/a | the recipe's producer | recipe | yes (`entry_plan("save")`), then only `Plan::place` | producer's | section via `Destination` | producer's | **no** for produce (GIL held); S for the checksum | yes: computes a pending result |

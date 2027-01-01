@@ -48,6 +48,7 @@
 #include "../compute/cpu/CpuKernelsCommon.hpp"  // halves_to_floats
 #include <stdexcept>
 #include <bit>
+#include <span>
 #include <vector>
 #include <map>
 #include <unordered_map>
@@ -185,7 +186,7 @@ inline std::optional<IntPlan> int_plan(const VectorBase& a, const VectorBase& b,
 }
 
 // Element i of a vector's int64 values (uint64 ones mod 2^64; `u`: they are uint64).
-inline int128 int_at(const std::vector<int64_t>& x, bool u, uint64_t i) {
+inline int128 int_at(std::span<const int64_t> x, bool u, uint64_t i) {
     return u ? int128{static_cast<uint64_t>(x[i])} : int128{x[i]};
 }
 

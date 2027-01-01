@@ -122,8 +122,8 @@ void bind_core(py::module_& m) {
     }, py::arg("x").none(false), py::arg("op"), py::arg("axis"),
           "Internal: a matrix's reduction `op` along an axis (pc.sum, pc.max, ...); None for a pending product's sums.");
     m.def("_norm_axis", [](const pycauset::MatrixBase& mat, double p, int axis) {
-        auto v = ::without_gil(kEarly, [](auto& mat, auto& p, auto& axis) { return pycauset::vector_norms(mat, p, axis); }, mat, p, axis);
-        return std::shared_ptr<pycauset::VectorBase>(pycauset::vector_of<double>(v.size(), [&](uint64_t i) { return v[i]; }));
+        return std::shared_ptr<pycauset::VectorBase>(
+            ::without_gil(kEarly, [](auto& mat, auto& p, auto& axis) { return pycauset::vector_norms(mat, p, axis); }, mat, p, axis));
     }, py::arg("x").none(false), py::arg("p"), py::arg("axis"),
           "Internal: NumPy's vector p-norm of each row (axis 1) or column (axis 0), float64 (pc.norm(x, ord, axis)).");
     // Running sums and products (Scans.hpp): python/pycauset/_internal/api/reductions.py's cumsum, ...
