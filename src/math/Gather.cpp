@@ -625,12 +625,14 @@ struct Columns {
         const auto [a, b] = ends(cols);
         lo = a, span = b - a + 1;
         by_parts = span > kLongRow || (!run && span / kSparse > cols.size());
+        most = !by_parts ? span : run ? 4 * kPart : kPart;
     }
     // The work of one selected value, in values read.
     uint64_t work() const { return run ? 1 : by_parts ? kPartGap : std::max<uint64_t>(1, span / p.size()); }
     Positions p;
     bool run, by_parts;
     uint64_t lo, span;
+    uint64_t most;  // the most columns of a row read at once: what the loop reads by and its plan counts
 };
 
 // The end of the run of consecutive selected rows from r on, at most r1.
@@ -661,11 +663,11 @@ void each_selected(const RowSource<R>& src, Positions rows, const Columns& cols,
     }
 }
 
-// What each_selected holds on every thread of a loop over the selected rows, granted while the plan lives.
+// What each_selected or selected_block holds on every thread of a loop over the selected rows, granted while the
+// plan lives: both read by cols.most, so a row cut among many threads is not read by a thread's whole share of it.
 template <typename R>
 core::Plan selected_plan(const MatrixBase& a, Positions rows, const Columns& cols) {
-    const uint64_t w = cols.by_parts ? kPart : cols.span;
-    return reading_plan<R>(a, cols.by_parts ? 1 : std::min(rows.size(), std::max(kBlockRows, kBlockValues / w)), w);
+    return reading_plan<R>(a, cols.by_parts ? 1 : std::min(rows.size(), std::max(kBlockRows, kBlockValues / cols.most)), cols.most);
 }
 
 // Whether rows_into reads in the access planner's pieces (see there).
@@ -700,10 +702,9 @@ void selected_block(const RowSource<R>& src, Positions rows, const Columns& cols
         if (cols.run) {
             const uint64_t j0 = cols.lo + c0, j1 = cols.lo + c1;
             for (uint64_t r = r0, e; r < r1; r = e) {
-                e = w > kLongRow ? r + 1 : run_end(rows, r, r1);
-                const uint64_t step = w > kLongRow ? 4 * kBlockValues : w;  // (a long row: a part at a time)
-                for (uint64_t j = j0; j < j1; j += step)
-                    src.rows(rows[r], rows[r] + (e - r), j, std::min(j1, j + step), dst + (r - r0) * w + (j - j0));
+                e = cols.by_parts ? r + 1 : run_end(rows, r, r1);
+                for (uint64_t j = j0; j < j1; j += cols.most)  // (a long row: a part at a time, however few of it a thread has)
+                    src.rows(rows[r], rows[r] + (e - r), j, std::min(j1, j + cols.most), dst + (r - r0) * w + (j - j0));
             }
             return;
         }
