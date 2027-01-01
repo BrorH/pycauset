@@ -72,6 +72,23 @@ def test_a_buffer_no_plan_was_asked_for_is_a_breach():
     assert ["late" in b for b in nat._io_ledger_breaches()] == [True]
 
 
+@pytest.mark.parametrize("threads", [1, 3])
+def test_buffers_small_alone_are_granted_together(threads):
+    """Points of a transposed matrix hold 980 KB of points and a read buffer of 256 KB a thread: on fewer than 4 threads
+    each declaration is under 1 MiB, and the two together are past it (the batch run of 1 January 2027 found it)."""
+    rng = np.random.default_rng(2)
+    a, (i, j) = rng.random((700, 700)), rng.integers(0, 700, (2, 122_500))
+    m, before = pc.matrix(a), pc.get_num_threads()
+    pc.set_num_threads(threads)
+    try:
+        nat._plan_scratch(True)
+        got = np.asarray(m.T[i, j])
+        assert nat._plan_scratch(False)["over"] == 0
+    finally:
+        pc.set_num_threads(before)
+    np.testing.assert_array_equal(got, a.T[i, j])
+
+
 @pytest.mark.parametrize("call", ["sum", "nanmean"])
 def test_row_buffers_of_many_threads_follow_a_short_grant(symmetric, many_threads, call):
     """The lines of a packed symmetric matrix on 20 threads with 2 MB of room: as many threads as the grant holds, the
