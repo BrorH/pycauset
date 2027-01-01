@@ -77,6 +77,8 @@ void kron_rows(const MatrixBase& a, const MatrixBase& b, io::Stored& out) {
     // writer holds the tile's stripes until they are complete, spilling at its bound.
     constexpr uint64_t kTile = uint64_t{1} << 16;
     const uint64_t at = std::clamp<uint64_t>(kTile / n, 1, m), bt = std::clamp<uint64_t>(kTile / q, 1, p);
+    const core::Plan held = scratch_plan<C>(at * n + bt * q + (S == Store::Bits ? bt * q : 0));
+    const core::Plan rows = scratch_plan<C>(S == Store::Half ? width : 0, core::Per::Thread);
     core::PoolScratch<C> as(at * n), bs(bt * q);
     // Bits: b's rows packed once a tile (qw words each), each result row the or of b's row
     // shifted to every j where a[i, j] is set (a word a 64 values, not a byte).

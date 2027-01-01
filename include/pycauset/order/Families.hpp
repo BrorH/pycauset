@@ -31,6 +31,9 @@ class Edges;
 core::Plan family_plan(const Relation& in, uint64_t result, double passes = 1.0);
 core::Plan family_plan(const Relation& a, const Relation& b, uint64_t result, double passes = 1.0);
 core::Plan family_plan(uint64_t result);  // a family reading no relation (percolation)
+// The buffers of a pass whose rows are made, a piece of about `piece` bytes of layout L in each source (whole rows, up to a
+// family's block of them), granted while the plan lives.
+core::Plan made_pieces_plan(const BitRows& L, uint64_t piece);
 // The bytes of a new n x n causal matrix (stored bits, a strict upper triangle).
 uint64_t triangle_bytes(uint64_t n);
 

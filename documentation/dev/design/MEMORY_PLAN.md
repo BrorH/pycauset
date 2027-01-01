@@ -382,6 +382,34 @@ claim, the resident part of a mapping (Windows `resident_share`) is a claim size
 instead of its own reading, and `short_now` (WriteBehind.cpp) reads the one figure (521's fix
 becomes the budget's definition, not a special case).
 
+### 3.8 A call's scratch: the grant (`core/BufferPool.hpp`, `src/core/MemoryPlan.cpp`)
+A kernel's working buffers (`core::PoolScratch<T>`) come out of one account per call, the **grant** of its governing
+plan. It holds two figures: what the plans of the call allow, and what its threads hold of it. A buffer asks it before
+it is allocated: inside the grant that is one atomic addition, with no lock and no figure read, and giving it back is
+another. Nothing is asked per element or per row.
+
+What widens the grant, each as far as its plan was really given, and only while that plan lives:
+
+| Who | States | Where the room is short |
+|---|---|---|
+| a cost's route | its `work` | as the route says: refused, or as far as it goes |
+| a cost, `cost.scratch<T>(count, Per::Thread)` | buffers of a fixed size the kernel holds whatever happens | granted past the room (an overdraft), so every other figure sees them |
+| a family's loop (`Plan::loop(parts, per_part, shared)`) | what each part takes | at least one part; **fewer parts run side by side** (`Plan::side_by_side`, asked by the parallel loop each time it starts) |
+| a kernel whose route is known only below the entry: `scratch_plan<T>(count, per)`, `reading_plan<C>(a, h, w)` (blocks of a matrix read on every thread), `past_work(held, work)` (the least a kernel sized by its `work` holds) | as `cost.scratch` | as `cost.scratch` |
+| the value reader | nothing itself: `Reader::scratch_bytes(h, w)` says what a read takes beside the caller's buffer, and the loop over it counts that | |
+
+A buffer that fits nowhere in the grant (1 MiB of small tiles aside) is **late**: it is claimed from the budget, or
+refused, before it is allocated, and the I/O check records it ("late: ..."), so a test run under the check fails. A
+calling thread with no governing plan (small calls make none) has a grant of its own that allows nothing, and the pool's
+workers carry it as they carry a plan: a grant is never shared by two calls. `Plan::last_scratch` is the meter.
+
+A reader of stored rows draws its buffers (`Plan::draw_work`) from the governing plan's own `work` alone, never from what a
+loop or a kernel was granted for buffers it names. A bare `budget::Claim` grants nothing: only the plan and the makers of raw
+blocks (the range writer, the row source) hold one.
+
+The grant is asked afresh by every buffer and every parallel loop. Nothing keeps its size, so a later step can change
+it during a call (§10.6) without the kernels knowing.
+
 ## 4. What stays, what goes
 
 | Stays | Goes (replaced by the budget, the plan and the routines) |
@@ -823,7 +851,7 @@ misses 1.35 GB (6%) on Windows; on Linux at n = 12,000 `inv` stayed under its pl
 process's measured peak private memory (Windows `PrivateUsage`, Linux `RssAnon`); a gate on
 both systems over a set of past-memory calls, `measured <= claimed + max(64 MB, 3%)`, and the
 same column in the PC scorecard. First term to attribute: OpenBLAS's per-thread buffers
-(committed whole on Windows; `lapack_cost` counts 32 MiB, the slab costs nothing).
+(committed whole on Windows; `lapack_cost` counts 12 MiB of them, the slab costs nothing).
 *Built (2026-12-25):* `Plan::last_account` (`_native._plan_account`). While a governing plan
 lives, one sampler thread reads the process's private memory every 5 ms (and at the plan's
 start and end) beside `budget::claims()` and the pool's kept blocks; per sample, the private
@@ -838,7 +866,9 @@ working set stays near the pool while the private bytes are 1.5 GB above it: Ope
 per-thread buffers, about 23 MB a thread committed at the first level-3 call and 17 MB at the
 first factorization, with NumPy's own copy of OpenBLAS adding 32 MiB a thread at import.
 Next: the engine's copy counted as a standing hold of the commit room (Windows), replacing
-`lapack_cost`'s 32 MiB.
+`lapack_cost`'s 12 MiB. (It counted 32 MiB until 2027-01-01. Measured alone, in a process of its own on Linux, each of
+the dense routines touches 1 to 9 MB of OpenBLAS's memory on 1 to 20 threads; 24 MB of the old figure were the speed
+probe's three blocks, which its own plan claims now: WorkEstimate.cpp.)
 
 | Meter | What it compares | Where | Works for | Does not see (yet) |
 |---|---|---|---|---|

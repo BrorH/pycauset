@@ -388,11 +388,8 @@ void mirror_pieces(const Step& step, const Side<C>& S, const MatrixBase& out, io
     const bool whole = plain && S.r.wide_pieces();
     const uint64_t height = whole ? std::clamp<uint64_t>(rows / 32 / 64 * 64, 64, std::max<uint64_t>(bands.rows, 64)) : bands.rows;
     const auto tasks = access::piece_tasks(L, rows, n, height, row_cols, whole ? n : access::kStrip);
-    uint64_t widest = 0;
-    for (const access::PieceTask& p : tasks)
-        widest = std::max(widest, (access::scratch_values(L, p.g, p.p) + (p.p.mirror ? p.p.r1 - p.p.r0 : p.g.j1 - p.g.j0)) * sizeof(C));
     const uint64_t band_bytes = as_bits ? std::min(rows, height) * n : 0;
-    const core::Plan held = core::Plan::loop(tasks.size(), widest,
+    const core::Plan held = core::Plan::loop(tasks.size(), S.r.piece_scratch_bytes(std::min(rows, height), n, whole ? n : access::kStrip),
                                              band_bytes - std::min(band_bytes, bands.claim.claimed()));
     C* place = nullptr;
     if constexpr (in_place_v<Step>)
@@ -447,6 +444,8 @@ void on_the_diagonal(const Step& step, const std::array<const MatrixBase*, N>& i
     std::array<bool, N> bulk{};
     for (size_t q = 0; q < N; ++q) bulk[q] = !constant[q] && !S[q].row_bc && !S[q].col_bc && !S[q].r.reads_diagonal();
     Lazy<C> read(static_cast<uint64_t>(std::count(bulk.begin(), bulk.end(), true)) * len);
+    const core::Plan held = core::Plan::loop(chunks, kChunk * (2 * N * sizeof(C) + sizeof(Out)),
+                                             static_cast<uint64_t>(std::count(bulk.begin(), bulk.end(), true)) * len * sizeof(C));
     std::array<const C*, N> diagonal{};
     for (size_t q = 0, at = 0; q < N; ++q)
         if (bulk[q]) read_diagonal(*in[q], read.get() + at), diagonal[q] = read.get() + at, at += len;
@@ -467,7 +466,7 @@ void on_the_diagonal(const Step& step, const std::array<const MatrixBase*, N>& i
         Lazy<Out> made(m);
         Args<C, N> x = k;
         for (size_t q = 0; q < N; ++q) {
-            sc[q].resize(1, in[q]->cols()), spans[q].resize(m);
+            sc[q].resize(1, 1), spans[q].resize(m);
             if (bulk[q]) x.x[q] = diagonal[q] + i0;
             else if (!constant[q]) x.x[q] = diagonal_of(S[q], i0, i1, spans[q], sc[q].a, sc[q].sa);
         }
@@ -633,8 +632,14 @@ void elements_of(const Step& step, const std::array<const MatrixBase*, N>& in, M
     square = square && ref < N;
     const auto row_scratch = [&](uint64_t width) {  // the bytes a part's Scratch may take
         uint64_t bytes = 0;
-        for (size_t q = 0; q < N; ++q) bytes += scratch_bytes<C>(width, S[q].r.segments_cheap() ? width : in[q]->cols());
+        for (size_t q = 0; q < N; ++q) bytes += scratch_bytes(S[q], width, S[q].r.segments_cheap() ? width : in[q]->cols());
         return bytes;
+    };
+    const auto reading = [&](uint64_t h, uint64_t w) {  // the bytes the readers of whole blocks take, one after another
+        uint64_t most = 0;
+        for (size_t q = 0; q < N; ++q)
+            if (read[q]) most = std::max(most, S[q].r.scratch_bytes(h, w));
+        return most;
     };
     if constexpr (N == 1)
         if (square) {
@@ -655,7 +660,8 @@ void elements_of(const Step& step, const std::array<const MatrixBase*, N>& in, M
         uint64_t widest = 0;
         for (const access::PieceTask& p : tasks) {
             const access::Region x = access::piece_box(L, p);
-            widest = std::max(widest, blocks * (x.i1 - x.i0) * (x.j1 - x.j0) * sizeof(C) + row_scratch(x.j1 - x.j0));
+            widest = std::max(widest, blocks * (x.i1 - x.i0) * (x.j1 - x.j0) * sizeof(C) + row_scratch(x.j1 - x.j0) +
+                                          reading(x.i1 - x.i0, x.j1 - x.j0));
         }
         const uint64_t band_bytes = as_bits ? std::min(rows, bands.rows) * n : 0;
         const core::Plan held = core::Plan::loop(tasks.size(), widest,
@@ -725,11 +731,11 @@ void elements_of(const Step& step, const std::array<const MatrixBase*, N>& in, M
         for (size_t q = 0; q < N; ++q) {  // (each operand in its own shape: spread_block spreads it)
             one_row[q] = S[q].row_bc, one_col[q] = S[q].col_bc;
             S[q].row_bc = S[q].col_bc = false, S[q].bits = S[q].r.two_valued();
-            by[q] = rows_by(S[q]);
+            by[q] = rows_by(S[q]), read[q] = by[q] == Rows::Bulk;
         }
     const uint64_t blocks = narrow ? N : static_cast<uint64_t>(std::count(read.begin(), read.end(), true));
     const core::Plan held = core::Plan::loop(tiles * spans,
-                                             blocks * tile * n * sizeof(C) + (narrow ? (kBool ? tile * n : 0) : row_scratch(span)));
+                                             blocks * tile * n * sizeof(C) + reading(tile, n) + (narrow ? (kBool ? tile * n : 0) : row_scratch(span)));
     const auto short_rows = [&](size_t t) {
         const uint64_t i0 = t * tile, i1 = std::min(rows, i0 + tile), len = (i1 - i0) * n;
         if constexpr (N == 1 && !kBool)

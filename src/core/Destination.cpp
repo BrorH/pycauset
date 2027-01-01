@@ -5,9 +5,11 @@
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
+#include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/matrix/BlockMatrix.hpp"
 
 #include <algorithm>
+#include <limits>
 #include <stdexcept>
 
 namespace pycauset::core {
@@ -134,6 +136,11 @@ Destination::Aside::~Aside() {
     g_dest = held_;
     g_taken = held_taken_;
     g_fresh = held_fresh_;
+}
+
+void Stores::add_scratch(uint64_t count, uint64_t size, Per per) {
+    const uint64_t each = count > std::numeric_limits<uint64_t>::max() / 4096 / size ? std::numeric_limits<uint64_t>::max() / 4096 : count * size;
+    scratch_ += each * (per == Per::Thread && !ThreadPool::on_worker_thread() ? std::max<size_t>(ThreadPool::get_num_threads(), 1) : 1);
 }
 
 StoreId Stores::add(const Shape& shape, How how, Store kind, const char* name) {

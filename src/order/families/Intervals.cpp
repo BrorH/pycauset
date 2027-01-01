@@ -26,6 +26,7 @@
 #include "pycauset/order/Edges.hpp"
 #include "pycauset/order/Families.hpp"
 #include "pycauset/math/RawRows.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 
 namespace pycauset::order {
 
@@ -190,6 +191,7 @@ IntervalCounts intervals(const Relation& m, uint64_t kmax, uint64_t layers) {
     if (walk_is_cheaper(m, *pass, kmax)) {
         std::mutex merge_walk;
         std::atomic<bool> not_transitive{false};
+        const core::Plan held = scratch_plan<uint64_t>((kmax + 1) * (words_of(n) + 1), core::Per::Thread);
         ParallelForRange(0, n, [&](size_t i0, size_t i1) {
             if (not_transitive.load(std::memory_order_relaxed)) return;
             std::vector<uint64_t> hist(kmax + 1, 0);

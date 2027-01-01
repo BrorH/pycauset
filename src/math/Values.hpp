@@ -329,6 +329,21 @@ public:
     const access::Layout& band_layout() const { return bit_band_ ? bit_rows_ : layout_; }
     void hold(const access::Layout* held) const { held_ = held ? *held : access::Layout{}; }
 
+    // The most bytes a read of h rows and w columns (a segment: one row; rows, read, block) takes of its own beside the
+    // caller's buffer, on the thread that reads: a loop over this reader grants them with its own.
+    uint64_t scratch_bytes(uint64_t h, uint64_t w) const {
+        uint64_t most = h * w * through_;
+        if (grid_)
+            for (const auto& leaf : grid_->leaves) most = std::max(most, leaf->scratch_bytes(h, w));
+        if (!block_fn_) return most;
+        return std::max(most + access::most_scratch_values(layout_, h, w) * layout_.elem, piece_scratch_bytes(h, w, access::kTile));
+    }
+    // The same for a piece of such a region (piece; plan's rows_per_piece).
+    uint64_t piece_scratch_bytes(uint64_t h, uint64_t w, uint64_t rows_per_piece = access::kStrip) const {
+        if (layout_.elem == 0) return (w + 64) * (sizeof(uint64_t) + sizeof(C)) + w / 8;  // (piece_bits)
+        return access::most_scratch_values(layout_, h, w, rows_per_piece) * layout_.elem + w * sizeof(C);
+    }
+
     // Whether segments are read from storage (not the whole row): a kernel may split a long row.
     bool segments_cheap() const { return cheap_; }
 
@@ -565,6 +580,7 @@ private:
         fn_ = &Reader::read_typed<Src>;
         raw_fn_ = &Reader::raw_typed<Src>;
         using In = element_t<Src>;
+        through_ = std::is_same_v<In, C> && s_ == std::complex<double>(1.0, 0.0) && !conj_ ? 0 : sizeof(In);
         cheap_ = (std::is_same_v<Src, DenseMatrix<In>> || std::is_same_v<Src, DenseVector<In>>) && !std::is_same_v<In, bool>;
         constexpr bool kStoredRows = (std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>) ||
                                      (std::is_same_v<Src, TriangularMatrix<In>> && !std::is_same_v<In, bool>) ||
@@ -955,6 +971,7 @@ private:
     RawFn raw_fn_ = nullptr;
     const C* (*stored_fn_)(const Reader&, uint64_t, uint64_t, const void*, C*) = nullptr;
     BlockFn block_fn_ = nullptr;
+    uint64_t through_ = 0;  // (an element's bytes where a bulk read takes its stored values through a buffer: read_rows_into)
     bool resident_ = false;
     access::Layout layout_;
     bool cheap_ = false, mirrored_rows_ = false;

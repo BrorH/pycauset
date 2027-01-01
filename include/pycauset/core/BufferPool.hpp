@@ -54,16 +54,19 @@ size_t pool_held();
 // says how much of what the process holds is PyCauset's: budget::refuse).
 uint64_t pool_in_use();
 
-// Scratch charged to the call it serves (MemoryPlan.cpp; LAYER_ENFORCEMENT.md §2.3): the governing
-// plan's tally of the scratch in use, held against its claim; outside any call, the process's
-// tally of scratch no plan covers. Charged and discharged by PoolScratch.
-struct ScratchTally;
-ScratchTally* scratch_charge(size_t bytes);
-void scratch_discharge(ScratchTally* tally, size_t bytes);
+// The scratch a call may hold (MemoryPlan.cpp; MEMORY_PLAN.md §3.8): the working memory its plan granted and
+// its steps' claims, taken by every thread that works for the call.
+struct Grant;
+// `bytes` of the governing plan's grant, asked before they are allocated: one atomic addition when it is inside. Past it (1 MiB
+// over: a few small buffers are no claim's) the plan claims the rest from the budget, or refuses the call
+// (pycauset::storage_error) before anything is allocated, and the call is marked late (Plan::last_scratch; a breach of the
+// I/O check): its declaration was wrong, its memory is counted all the same.
+Grant* grant_take(size_t bytes);
+void grant_give(Grant* grant, size_t bytes);
 
-// A kernel's scratch buffer of `count` T (a tile of rows read out of a structured operand),
-// from the pool and back to it: not initialized (`zeroed`: all zero), T a plain value type. The C library's heap is
-// the wrong place for these on Windows: it gives back the pages of a freed block of 128 KiB or
+// A kernel's scratch buffer of `count` T (a tile of rows read out of a structured operand), out of
+// the call's grant: a pool block, returned to both. Not initialized (`zeroed`: all zero), T a plain
+// value type. The C library's heap is the wrong place for these on Windows: it gives back the pages of a freed block of 128 KiB or
 // more, so every tile's buffer faulted its pages in again (allocate, write, free: 33 us for
 // 128 KiB against 2.7 us for the write alone, 200 us for 1 MiB), and the same comparison of two
 // 1024 x 1024 float32 triangles took 0.2 to 1 ms. Smaller buffers are plain heap blocks (the
@@ -72,14 +75,17 @@ template <typename T>
 class PoolScratch {
 public:
     explicit PoolScratch(size_t count, bool zeroed = false)
-        : bytes_(std::max<size_t>(count, 1) * sizeof(T)), p_(static_cast<T*>(pool_acquire(PYCAUSET_SCRATCH, bytes_, zeroed))) {
+        : bytes_(std::max<size_t>(count, 1) * sizeof(T)), from_(grant_take(bytes_)),
+          p_(static_cast<T*>(pool_acquire(PYCAUSET_SCRATCH, bytes_, zeroed))) {
         static_assert(std::is_trivially_copyable_v<T>, "PoolScratch holds plain values");
-        if (!p_) throw std::bad_alloc();
-        tally_ = scratch_charge(bytes_);
+        if (!p_) {
+            grant_give(from_, bytes_);
+            throw std::bad_alloc();
+        }
     }
     ~PoolScratch() {
-        scratch_discharge(tally_, bytes_);
         pool_release(p_, bytes_);
+        grant_give(from_, bytes_);
     }
     PoolScratch(const PoolScratch&) = delete;
     PoolScratch& operator=(const PoolScratch&) = delete;
@@ -87,8 +93,8 @@ public:
 
 private:
     size_t bytes_;
+    Grant* from_;
     T* p_;
-    ScratchTally* tally_ = nullptr;
 };
 
 }  // namespace pycauset::core

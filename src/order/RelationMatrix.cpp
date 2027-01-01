@@ -120,6 +120,14 @@ core::Plan family_plan(uint64_t result) {
     return entry_plan(std::span<const core::Operand>(), result, true);
 }
 
+core::Plan made_pieces_plan(const BitRows& L, uint64_t piece) {
+    if (L.rows == 0) return {};
+    constexpr uint64_t kBlock = 128;  // (the most rows a family asks a source for at least: Products.cpp)
+    const uint64_t row = L.row_end(0) - L.offset(0), all = L.row_end(L.rows - 1) - L.offset(0);  // (row 0: the widest)
+    const uint64_t threads = std::max<uint64_t>(ThreadPool::get_num_threads(), 1);
+    return scratch_plan<char>(std::min(all, threads * std::max(piece + row, kBlock * row)));  // (sources of rows apart)
+}
+
 uint64_t triangle_bytes(uint64_t n) { return result_bytes_of<bool>(n, n, Structure::TRIANGULAR); }
 
 std::vector<uint64_t> row_ranges(const RowPass& pass, const BitRows& b, uint64_t parts, double (*weight)(uint64_t, uint64_t)) {

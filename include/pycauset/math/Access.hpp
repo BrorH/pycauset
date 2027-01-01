@@ -312,6 +312,15 @@ inline uint64_t scratch_values(const Layout& L, const Region& g, const Piece& p)
     return p.mirror ? sub_rows(L, g, p.r1 - p.r0) * (p.r1 - p.r0) : 0;
 }
 
+// The most of it over the pieces plan() cuts of any region of h rows and w columns (the same rows a piece).
+inline uint64_t most_scratch_values(const Layout& L, uint64_t h, uint64_t w, uint64_t rows_per_piece = kStrip) {
+    if (!L.folded() && !L.transposed) return 0;  // (every row direct)
+    uint64_t piece = std::max(rows_per_piece, kWide);
+    if (!L.packed() && L.stride && L.stride * kWide < kRunBytes) piece = std::max(piece, kRunBytes / L.stride);  // (short rows)
+    piece = std::min(piece, w);
+    return sub_rows(L, {0, h, 0, w}, piece) * piece;
+}
+
 // A mirror piece's stored row r holds (i, r) for the region's rows i from mirror_first(r).
 inline uint64_t mirror_first(const Layout& L, const Region& g, uint64_t r) {
     return L.packed() ? std::max(g.i0, r + (L.zeros ? L.skip : 1)) : g.i0;

@@ -39,22 +39,22 @@ struct Plan::State {
     // claim is still held (a member destroyed after the body), and also when the constructor throws.
     AccountWatch* account = nullptr;
     ~State();
-    // The governing plan's scratch tally; a step's claim, the tally it counts in (allowance).
-    ScratchTally* scratch = nullptr;
-    ScratchTally* step_of = nullptr;
-    uint64_t step_bytes = 0;
+    bool unplanned = false;    // no plan: a thread's own grant, for its calls that made none (Unplanned)
+    Grant* grant = nullptr;    // the governing plan's own; another's: the one its claim widens
+    uint64_t work = 0;         // its claim's working memory (Plan::working)
+    uint64_t granted = 0;      // what of its claims is scratch: that and the declared
+    uint64_t per_part = 0, shared = 0;  // a loop()'s granted less than it asked; the one around it on its thread
+    State* loop_around = nullptr;
     Route route;
     int route_index = 0;
     const char* op = "";
     std::unique_ptr<budget::Claim> claim;
+    std::unique_ptr<budget::Claim> scratch;  // the declared scratch's (Stores::scratch)
     State* governing_before = nullptr;  // the thread's governing plan before this one (top-level only)
     bool governs = false;
     std::atomic<uint64_t> bound{std::numeric_limits<uint64_t>::max()};  // storage the call may create
     std::atomic<uint64_t> used{0};                        // storage it has created (workers too)
     std::atomic<uint64_t> unspent{0};                     // the claim's part for the result, not yet drawn
-    // The claim's part for the route's work not yet drawn by a step (draw_work; shared: a token
-    // gives its bytes back even after the plan).
-    std::shared_ptr<std::atomic<uint64_t>> work_left = std::make_shared<std::atomic<uint64_t>>(0);
     bool spill = false;  // its declared storage did not fit beside the claim: the rest goes to files
     // writes(): the room at the plan less its claim, less the Mapped files' bytes drawn from it (a
     // share outlives the plan: a file freed after the call gives its bytes back to nobody).
@@ -238,33 +238,68 @@ namespace {
 // Per thread: an operation is planned on the thread that called it; its pool workers carry it for
 // their chunks (OnWorker), a watched step's thread writes its caller's state.
 thread_local Plan::State* t_governing = nullptr;
+thread_local Plan::State* t_loop = nullptr;  // the innermost Plan::loop this thread holds
 }  // namespace
 
-// The scratch a call holds (BufferPool.hpp): charged by every PoolScratch of its threads, held
-// against the claims made while it runs. Shared by the plan and its buffers: the last to go frees it.
-struct ScratchTally {
-    std::atomic<int64_t> in_use{0}, allowance{0};
-    std::atomic<uint64_t> peak{0}, over{0}, allowance_peak{0};
-    std::atomic<int> refs{1};
-    void raise(std::atomic<uint64_t>& m, uint64_t v) {
-        uint64_t cur = m.load(std::memory_order_relaxed);
-        while (v > cur && !m.compare_exchange_weak(cur, v, std::memory_order_relaxed)) {}
+// The scratch of a call (BufferPool.hpp): what its claims allow and what its threads hold of it. Kept until the
+// plans that widen it and the buffers out of it are gone (a buffer may outlive its call).
+struct Grant {
+    static constexpr uint64_t kPlan = uint64_t{1} << 48;  // a plan's hold on it, above the bytes in use
+    std::atomic<uint64_t> held{kPlan};                    // plans * kPlan + bytes in use
+    std::atomic<uint64_t> allowed{0};
+    std::atomic<uint64_t> work{0};                        // of it, the governing plan's work no reader has drawn (Plan::draw_work)
+    std::atomic<uint64_t> most_held{0}, most_allowed{0};  // (the meter's: Plan::last_scratch)
+    std::atomic<uint64_t> late{0};
+    bool unplanned = false;  // a thread's own, with no plan to end it
+    std::mutex m;
+    std::vector<std::unique_ptr<budget::Claim>> more;  // claimed past the plan's, while anything of it is in use
+
+    static void raise(std::atomic<uint64_t>& most, uint64_t v) {
+        uint64_t cur = most.load(std::memory_order_relaxed);
+        while (v > cur && !most.compare_exchange_weak(cur, v, std::memory_order_relaxed)) {}
     }
-    void moved() {
-        const int64_t u = in_use.load(std::memory_order_relaxed), a = allowance.load(std::memory_order_relaxed);
-        raise(peak, static_cast<uint64_t>(std::max<int64_t>(u, 0)));
-        raise(allowance_peak, static_cast<uint64_t>(std::max<int64_t>(a, 0)));
-        if (u > a) raise(over, static_cast<uint64_t>(u - a));
+    void widen(uint64_t bytes) { raise(most_allowed, allowed.fetch_add(bytes, std::memory_order_relaxed) + bytes); }
+    void narrow(uint64_t bytes) { allowed.fetch_sub(bytes, std::memory_order_relaxed); }
+    void drop(uint64_t what) {
+        if (held.fetch_sub(what, std::memory_order_acq_rel) == what) delete this;
     }
-    void unref() {
-        if (refs.fetch_sub(1, std::memory_order_acq_rel) == 1) delete this;
+    uint64_t left() const {
+        const uint64_t a = allowed.load(), h = held.load(std::memory_order_relaxed) % kPlan;
+        return a > h ? a - h : 0;
     }
 };
 
 namespace {
-ScratchTally g_unplanned;  // (never freed: refs stays above 0)
+std::atomic<uint64_t> g_unplanned_most{0};  // (the meter's: the most one thread's calls with no plan held)
+std::atomic<uint64_t> g_late{0};
 std::mutex g_last_scratch_m;
 Plan::ScratchRecord g_last_scratch;
+
+// The grant of a thread's calls that made no plan (small ones), a call at a time: in a state that stands in for
+// the plan where the pool's workers carry it (governing_state), or 16 threads' small calls would share one slack and
+// refuse each other where memory is short. Freed with the thread, or with the last buffer out of it.
+struct Unplanned {
+    Plan::State s;
+    Unplanned() {
+        s.unplanned = true;
+        s.grant = new Grant;
+        s.grant->unplanned = true;
+    }
+    ~Unplanned() { s.grant->drop(Grant::kPlan); }
+};
+thread_local Unplanned t_own;
+thread_local Plan::State* t_carried = nullptr;  // (a worker's: its caller's t_own)
+
+Plan::State* governing_or_own() { return t_governing ? t_governing : t_carried ? t_carried : &t_own.s; }
+void govern(Plan::State* s) {
+    const bool plan = s && !s->unplanned;
+    t_governing = plan ? s : nullptr;
+    t_carried = plan ? nullptr : s;
+}
+Grant* governing_grant() {
+    Grant* const g = governing_or_own()->grant;
+    return g ? g : t_own.s.grant;
+}
 
 uint64_t sat_add(uint64_t a, uint64_t b) {
     return a > std::numeric_limits<uint64_t>::max() - b ? std::numeric_limits<uint64_t>::max() : a + b;
@@ -338,7 +373,6 @@ Residency record(Plan::State& s, const MemoryMapper& m, uint64_t bytes) {
 }  // namespace
 
 Plan::Plan() = default;
-Plan::Plan(const Stores& stores) : stores_(stores) {}
 Plan::Plan(Plan&&) noexcept = default;
 Plan& Plan::operator=(Plan&& o) noexcept {
     if (this != &o) {
@@ -845,6 +879,56 @@ const char* Plan::name_of(const Cost& cost) {
     return name ? name : *cost.label ? cost.label : "the call";
 }
 
+// `held` bytes of `g` in use, more than it allows, `bytes` of them not allocated yet.
+void Plan::take_late(Grant& g, uint64_t held, uint64_t bytes) {
+    const std::lock_guard<std::mutex> lock(g.m);
+    const uint64_t allowed = g.allowed.load(std::memory_order_relaxed);
+    if (held <= allowed + budget::kSmallBytes) return;  // (another thread's late claim covers it)
+    if (!budget::known()) return;
+    const uint64_t past = std::max(held - allowed, budget::kSmallBytes);
+    g_late.fetch_add(past, std::memory_order_relaxed);  // (said first: the claim may refuse the call)
+    const char* name = call_name(NameKey());
+    char line[240];
+    std::snprintf(line, sizeof line, "late: %s took a buffer of %llu bytes, %llu past the scratch its plan granted (%llu)",
+                  name ? name : "a call", static_cast<unsigned long long>(bytes), static_cast<unsigned long long>(past),
+                  static_cast<unsigned long long>(allowed));
+    if (io_ledger::checking()) io_ledger::breach(line);
+    debug_trace::log_only(line);
+    g.more.push_back(std::make_unique<budget::Claim>(past, past));  // (or refused here)
+    g.allowed.fetch_add(past, std::memory_order_relaxed);
+    g.late.fetch_add(past, std::memory_order_relaxed);
+}
+
+Grant* grant_take(size_t bytes) {
+    Grant* const g = governing_grant();
+    const uint64_t held = (g->held.fetch_add(bytes) + bytes) % Grant::kPlan;
+    std::atomic<uint64_t>& most = g->unplanned ? g_unplanned_most : g->most_held;
+    if (held > most.load(std::memory_order_relaxed)) Grant::raise(most, held);
+    if (held > g->allowed.load() + budget::kSmallBytes) [[unlikely]] {
+        try {
+            Plan::take_late(*g, held, bytes);
+        } catch (...) {
+            g->drop(bytes);
+            throw;
+        }
+    }
+    return g;
+}
+
+void grant_give(Grant* g, size_t bytes) {
+    if (g->unplanned && g->late.load(std::memory_order_relaxed)) [[unlikely]] {
+        // No plan ends for it: its late claims go with the last buffer. Taken off first, then asked whether a buffer
+        // is held: one taken meanwhile sees the smaller grant, or is seen here and the claims stay.
+        const std::lock_guard<std::mutex> lock(g->m);
+        uint64_t claims = 0;
+        for (const auto& c : g->more) claims += c->bytes();
+        g->allowed.fetch_sub(claims);
+        if (g->held.load() % Grant::kPlan == bytes) g->more.clear(), g->late.store(0, std::memory_order_relaxed);
+        else g->allowed.fetch_add(claims);
+    }
+    g->drop(bytes);
+}
+
 void refuse_claim(uint64_t bytes) {
     const char* name = call_name(NameKey());
     budget::refuse(name ? name : "the call", bytes, "its working memory");
@@ -901,6 +985,12 @@ Plan::Plan(const Cost& cost, Handed handed) : s_(std::make_unique<State>()), sto
         return;
     }
     const bool known = budget::known();
+    // Its scratch first: the room read below is what it leaves.
+    uint64_t scratch = 0;
+    for (int p = 0; p < cost.n_parts; ++p) scratch = std::max(scratch, cost.parts[p].cost->scratch_bytes());
+    scratch += cost.scratch_bytes();
+    if (known && scratch >= budget::kSmallBytes && !(t_preview && !outer))
+        s.scratch = std::make_unique<budget::Claim>(scratch, scratch, budget::Min::overdraft);
     // A nested plan draws from its caller's claim where that covers it.
     const uint64_t outer_claim = outer && outer->claim ? outer->claim->bytes() : 0;
 
@@ -918,7 +1008,7 @@ Plan::Plan(const Cost& cost, Handed handed) : s_(std::make_unique<State>()), sto
     for (int attempt = 0; attempt < 3 && !pick.ok; ++attempt) {  // (then what is held by choice, then file pages)
         if (t_preview && !outer) {
             if (attempt) break;
-            room = t_preview->room_;
+            room = t_preview->room_ - std::min(t_preview->room_, scratch);
             f.known = true;
         } else {
             if (attempt && !budget::give_back(attempt == 1 ? budget::GiveBack::held : budget::GiveBack::files)) continue;
@@ -949,7 +1039,7 @@ Plan::Plan(const Cost& cost, Handed handed) : s_(std::make_unique<State>()), sto
     };
     // The pick took memory held by choice (room_giving_back_held): given back before it is claimed.
     if (known && !outer && wanted() > budget::room()) budget::give_back(budget::GiveBack::held);
-    if (known && wanted() > 0 && !(outer && outer_claim >= pick.work)) {
+    if (known && wanted() > 0 && !(outer && outer_claim >= pick.work && outer->grant->left() >= pick.work)) {
         uint64_t work_min = 0;
         for (size_t p = 0; p < model.parts.size(); ++p)
             work_min = std::max(work_min, model.parts[p].cost->routes[pick.routes[p]].work_min);
@@ -1038,15 +1128,13 @@ Plan::Plan(const Cost& cost, Handed handed) : s_(std::make_unique<State>()), sto
     if (!outer) {
         s.governs = true;
         budget::plan_governs(1);
-        s.work_left->store(std::min(claimed(), pick.work));  // (lent to its steps: draw_work)
         bool ram_routes = true;  // (an out-of-core route places what it did not declare in files)
         for (const int r : pick.routes) ram_routes &= r == 0;
         s.spill = known && (!all_in || !ram_routes);
         if (cost.bound_storage) s.bound = std::max(storage, room);
         s.file_room->store(room > claimed() ? room - claimed() : 0);
-        s.scratch = new ScratchTally;
-        s.scratch->allowance.fetch_add(static_cast<int64_t>(claimed()), std::memory_order_relaxed);
-        s.scratch->moved();
+        s.grant = new Grant;
+        s.grant->work.store(std::min(claimed(), pick.work), std::memory_order_relaxed);
         s.governing_before = t_governing;
         t_governing = &s;
         constexpr uint64_t kWatched = uint64_t{64} << 20;
@@ -1054,6 +1142,9 @@ Plan::Plan(const Cost& cost, Handed handed) : s_(std::make_unique<State>()), sto
             s.account = watch_begin(s.op, claimed());
         s.resident_room = room > claimed() ? room - claimed() : 0;
     }
+    // Its working memory is the call's scratch (a nested plan's own claim widens its caller's).
+    s.work = std::min(claimed(), pick.work);
+    widen(outer ? outer->grant : s.grant, s.work + (s.scratch ? scratch : 0));
     // The operands' records, as the decision placed them; the kept ones draw its room. A nested
     // plan's go to its caller's, against what is left there (it inherits and only narrows).
     if (outer) {
@@ -1121,19 +1212,22 @@ Plan::~Plan() {
         g_held.erase(std::remove_if(g_held.begin(), g_held.end(), [&](const HeldRange& h) { return h.owner == s_.get(); }),
                      g_held.end());
     }
-    if (s_ && s_->step_of) {
-        s_->step_of->allowance.fetch_sub(static_cast<int64_t>(s_->step_bytes), std::memory_order_relaxed);
-        s_->step_of->unref();
-    }
-    if (s_ && s_->scratch) {
-        {
+    if (s_ && s_->per_part)
+        for (State** at = &t_loop; *at; at = &(*at)->loop_around)
+            if (*at == s_.get()) {
+                *at = s_->loop_around;
+                break;
+            }
+    if (s_ && s_->grant) {
+        Grant& g = *s_->grant;
+        g.narrow(s_->granted);
+        if (s_->governs) {
             std::lock_guard<std::mutex> lock(g_last_scratch_m);
             g_last_scratch.op = s_->op ? s_->op : "";
-            g_last_scratch.claimed = s_->scratch->allowance_peak.load(std::memory_order_relaxed);
-            g_last_scratch.peak = s_->scratch->peak.load(std::memory_order_relaxed);
-            g_last_scratch.over = s_->scratch->over.load(std::memory_order_relaxed);
+            g_last_scratch.claimed = g.most_allowed.load(std::memory_order_relaxed);
+            g_last_scratch.peak = g.most_held.load(std::memory_order_relaxed);
         }
-        s_->scratch->unref();
+        g.drop(Grant::kPlan);
     }
     if (s_ && s_->governs) budget::plan_governs(-1);
     if (s_ && s_->governs && t_governing == s_.get()) t_governing = s_->governing_before;
@@ -1146,13 +1240,24 @@ const Route& Plan::route() const {
 
 int Plan::route_index() const { return s_ ? s_->route_index : 0; }
 
+// `bytes` of this plan's claim are scratch for `grant` (its own: made with its hold) while the plan lives.
+void Plan::widen(Grant* grant, uint64_t bytes) {
+    State& s = *s_;
+    if (!s.governs) {
+        if (!bytes) return;
+        grant->held.fetch_add(Grant::kPlan, std::memory_order_relaxed);
+    }
+    s.grant = grant, s.granted = bytes;
+    grant->widen(bytes);
+}
+
 uint64_t Plan::claimed() const { return s_ && s_->claim ? s_->claim->bytes() : 0; }
 uint64_t Plan::floor() const { return s_ && s_->claim ? s_->claim->min() : 0; }
 
 uint64_t Plan::working() const {
     if (!s_) return 0;
     if (s_->is_part) return s_->part_work;
-    return s_->claim ? s_->claim->bytes() : s_->route.work_want;
+    return s_->claim ? s_->work : s_->route.work_want;
 }
 
 namespace {
@@ -1327,7 +1432,45 @@ Plan Plan::loop(uint64_t parts, uint64_t per_part, uint64_t shared) {
     const uint64_t at_once = std::min<uint64_t>(parts, std::max<size_t>(ThreadPool::get_num_threads(), 1));
     const uint64_t need = at_once * per_part + shared;
     if (need < budget::kSmallBytes) return Plan();  // (a small call reads no figure, as entry_plan's)
-    return step("loop", need, 0, need);
+    // One part is granted whatever the room (an overdraft, as a step's floor); past it the parts that run side by
+    // side follow the claim (side_by_side()).
+    const uint64_t least = std::min(need, std::max(shared + per_part, budget::room_giving_back_files() / 2));
+    Plan p = holding(least, std::min(need, budget::room() / 2));
+    if (per_part && p.claimed() < need) {  // (granted whole, nothing holds its threads back)
+        State& s = *p.s_;
+        s.per_part = per_part, s.shared = shared;
+        s.loop_around = std::exchange(t_loop, &s);
+    }
+    return p;
+}
+
+size_t Plan::side_by_side() {
+    const State* const s = t_loop;
+    if (!s) return std::numeric_limits<size_t>::max();
+    const uint64_t claim = s->claim->bytes();
+    return static_cast<size_t>(std::max<uint64_t>((std::max(claim, s->shared) - s->shared) / s->per_part, 1));
+}
+
+Plan::Plan(const Stores& stores) : stores_(stores) {
+    if (const uint64_t scratch = stores.scratch_bytes(); scratch >= budget::kSmallBytes && budget::known())
+        s_ = std::move(holding(scratch, scratch).s_), s_->work = 0;  // (declared: none of it is a route's to size by)
+}
+
+// A step of a claim alone: off the room the governing plan's Resident records still have, its buffers out of it.
+// `min` is granted past the room; with none, at most `useful` is no claim.
+Plan Plan::holding(uint64_t min, uint64_t want, uint64_t useful) {
+    auto claim = std::make_unique<budget::Claim>(min, want, budget::Min::overdraft);
+    if (claim->bytes() <= useful && !min) return Plan();
+    if (State* gov = t_governing) {
+        const std::lock_guard<std::mutex> lock(gov->records_m);
+        gov->resident_room -= std::min(gov->resident_room, claim->bytes());
+    }
+    Plan p;
+    p.s_ = std::make_unique<State>();
+    p.s_->claim = std::move(claim);
+    p.s_->work = p.claimed();
+    p.widen(governing_grant(), p.s_->work);
+    return p;
 }
 
 Plan Plan::step(const char*, uint64_t min, uint64_t useful, uint64_t want) {
@@ -1340,57 +1483,36 @@ Plan Plan::step(const char*, uint64_t min, uint64_t useful, uint64_t want) {
     if (min <= useful) min = 0;
     const uint64_t more = std::min(want, budget::room() / 2);
     if (more <= useful && !min) return p;
-    auto claim = std::make_unique<budget::Claim>(min, more > useful ? more : min, budget::Min::overdraft);
-    if (claim->bytes() <= useful && !min) return p;
-    if (State* gov = t_governing) {
-        const std::lock_guard<std::mutex> lock(gov->records_m);
-        gov->resident_room -= std::min(gov->resident_room, claim->bytes());
-    }
-    p.s_ = std::make_unique<State>();
-    p.s_->claim = std::move(claim);
-    if (t_governing && t_governing->scratch) {  // (the step's claim covers its scratch too)
-        p.s_->step_of = t_governing->scratch;
-        p.s_->step_of->refs.fetch_add(1, std::memory_order_relaxed);
-        p.s_->step_bytes = p.claimed();
-        p.s_->step_of->allowance.fetch_add(static_cast<int64_t>(p.s_->step_bytes), std::memory_order_relaxed);
-        p.s_->step_of->moved();
-    }
-    return p;
+    return holding(min, more > useful ? more : min, useful);
 }
+
 std::shared_ptr<void> Plan::draw_work(uint64_t bytes) {
-    State* const gov = t_governing;
-    if (!gov || !bytes) return nullptr;
-    const std::shared_ptr<std::atomic<uint64_t>> left = gov->work_left;
-    uint64_t have = left->load(std::memory_order_relaxed);
+    if (!t_governing || !bytes) return nullptr;
+    Grant* const g = governing_grant();
+    // (Of the governing plan's work alone: what a step or a loop granted is for the buffers it names.)
+    if (g->left() < bytes) return nullptr;
+    uint64_t left = g->work.load(std::memory_order_relaxed);
     do {
-        if (bytes > have) return nullptr;
-    } while (!left->compare_exchange_weak(have, have - bytes, std::memory_order_relaxed));
-    return std::shared_ptr<void>(left.get(), [left, bytes](void*) { left->fetch_add(bytes, std::memory_order_relaxed); });
+        if (bytes > left) return nullptr;
+    } while (!g->work.compare_exchange_weak(left, left - bytes, std::memory_order_relaxed));
+    const uint64_t held = (g->held.fetch_add(bytes, std::memory_order_relaxed) + bytes) % Grant::kPlan;
+    Grant::raise(g->most_held, held);
+    return std::shared_ptr<void>(g, [bytes](void* p) {
+        static_cast<Grant*>(p)->work.fetch_add(bytes, std::memory_order_relaxed);
+        static_cast<Grant*>(p)->drop(bytes);
+    });
 }
 
 bool Plan::derived_fits(uint64_t bytes) { return bytes <= budget::room() / 2; }
 
-ScratchTally* scratch_charge(size_t bytes) {
-    Plan::State* s = t_governing;
-    ScratchTally* t = s && s->scratch ? s->scratch : &g_unplanned;
-    if (t != &g_unplanned) t->refs.fetch_add(1, std::memory_order_relaxed);
-    t->in_use.fetch_add(static_cast<int64_t>(bytes), std::memory_order_relaxed);
-    t->moved();
-    return t;
-}
-
-void scratch_discharge(ScratchTally* t, size_t bytes) {
-    if (!t) return;
-    t->in_use.fetch_sub(static_cast<int64_t>(bytes), std::memory_order_relaxed);
-    if (t != &g_unplanned) t->unref();
-}
-
-Plan::ScratchRecord Plan::last_scratch(NameKey, bool reset_unplanned) {
+Plan::ScratchRecord Plan::last_scratch(NameKey, bool reset) {
     std::lock_guard<std::mutex> lock(g_last_scratch_m);
     ScratchRecord r = g_last_scratch;
-    r.unplanned = g_unplanned.peak.load(std::memory_order_relaxed);
-    if (reset_unplanned) {
-        g_unplanned.peak.store(static_cast<uint64_t>(std::max<int64_t>(g_unplanned.in_use.load(), 0)));
+    r.unplanned = g_unplanned_most.load(std::memory_order_relaxed);
+    r.over = g_late.load(std::memory_order_relaxed);
+    if (reset) {
+        g_unplanned_most.store(0);
+        g_late.store(0);
         g_last_scratch = {};
     }
     return r;
@@ -1425,10 +1547,10 @@ uint64_t Plan::keep(const void* p, uint64_t bytes, uint64_t in_flight) {
 
 void Plan::serve_only() { t_serves = true; }
 
-Plan::State* Plan::governing_state() { return t_governing; }
+Plan::State* Plan::governing_state() { return governing_or_own(); }
 
-Plan::OnWorker::OnWorker(State* s) : saved_(t_governing) { t_governing = s; }
-Plan::OnWorker::~OnWorker() { t_governing = saved_; }
+Plan::OnWorker::OnWorker(State* s) : saved_(t_governing ? t_governing : t_carried) { govern(s); }
+Plan::OnWorker::~OnWorker() { govern(saved_); }
 
 
 Plan::Outside::Outside() {
