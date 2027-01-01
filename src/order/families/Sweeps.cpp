@@ -521,9 +521,10 @@ std::shared_ptr<const Edges> dominance_links(const Relation& rel, const Dominanc
     // Slabs of the elements by a, one sweep each (a tree of its own, filled in O(n) with every
     // element above the slab): the sweeps run in parallel.
     // Their links, (i << 32 | j) per slab: how many is known once they are found. Granted n log2(n) while the sweeps run
-    // (points spread over a diamond have about n ln(n)), then what the lists hold.
+    // (points spread over a diamond have about n ln(n)), and what the lists hold past that.
     std::vector<GrowingList> found(slabs);
-    core::Plan lists = scratch_plan<uint64_t>(n * std::bit_width(n) + slabs * GrowingList::kBlock);
+    const uint64_t bound = n * std::bit_width(n) + slabs * GrowingList::kBlock;
+    const core::Plan lists = scratch_plan<uint64_t>(bound);
     ParallelBlocks(slabs, n * 64, [&](size_t t0, size_t t1) {
         RangeTree tree(n);
         for (size_t t = t0; t < t1; ++t) {
@@ -563,8 +564,7 @@ std::shared_ptr<const Edges> dominance_links(const Relation& rel, const Dominanc
     core::check_interrupt();
     uint64_t listed = 0;
     for (const GrowingList& f : found) listed += f.held();
-    lists = {};
-    lists = scratch_plan<uint64_t>(listed);
+    const core::Plan rest = scratch_plan<uint64_t>(listed > bound ? listed - bound : 0);
     // The lists, rows in label order, columns increasing.
     std::vector<uint64_t> ptr(n + 1, 0);
     for (const auto& f : found)

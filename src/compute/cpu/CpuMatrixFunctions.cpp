@@ -883,7 +883,7 @@ std::unique_ptr<MatrixBase> expm(const MatrixBase& a, bool upper, core::Plan& pl
 SchurCost schur_cost(uint64_t n, DataType dt, bool log, bool upper) {
     const double nn = static_cast<double>(n) * static_cast<double>(n) * (rules::element_bits(dt) / 8);
     const bool real = !is_complex_dtype(dt);
-    SchurCost c{lapack_cost(log ? "logm" : "sqrtm", dt, (log ? 7.0 : real ? 5.0 : 6.0) * (real ? 2.0 : 1.0) * nn), {}};
+    SchurCost c{lapack_cost(log ? "logm" : "sqrtm", dt, (log ? (real ? 14.0 : 7.0) : real ? 6.0 : 4.0) * nn), {}};
     const Structure st = upper ? Structure::TRIANGULAR : Structure::DENSE;
     c.complex = c.returned("result", {n, n, promotion::resolve_complex(dt), st, upper}, core::How::Once);
     if (real) c.real = c.returned("real result", {n, n, dt, st, upper}, core::How::Once);
