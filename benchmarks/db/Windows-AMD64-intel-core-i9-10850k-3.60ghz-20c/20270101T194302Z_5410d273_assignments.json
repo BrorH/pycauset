@@ -1,0 +1,318 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "5410d2731b8a6668968977942466c9e9a829658f",
+  "time": "2027-01-01T20:36:16+01:00",
+  "author_time": "2027-01-01T20:36:16+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-ap11rt",
+  "subject": "PC runs of 1 January, night: PRs 1203 and 1212 before they merge (#1216)"
+ },
+ "benchmarks": [
+  {
+   "group": "assignment",
+   "name": "M[...] = V[shape=[4000000, 1],dtype=float64,target=a new file, explicit writes]",
+   "fullname": "assignments::assignment::M[...] = V[shape=[4000000, 1],dtype=float64,target=a new file, explicit writes]",
+   "params": {
+    "shape": [
+     4000000,
+     1
+    ],
+    "dtype": "float64",
+    "target": "a new file, explicit writes"
+   },
+   "param": "[4000000, 1],float64,a new file, explicit writes",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "impl": "pycauset"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.08319209999899613,
+    "max": 0.13092730000062147,
+    "mean": 0.09719857499931095,
+    "stddev": 0.01673155329477402,
+    "rounds": 8,
+    "median": 0.09135924999827694,
+    "iqr": 0.020265725003810076,
+    "q1": 0.08434694999778003,
+    "q3": 0.1046126750015901,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.08319209999899613,
+    "hd15iqr": 0.13092730000062147,
+    "ops": 10.288216674031375,
+    "total": 0.7775885999944876,
+    "iterations": 1,
+    "data": [
+     0.13092730000062147,
+     0.10298940000211587,
+     0.08455449999746634,
+     0.08737469999687164,
+     0.1094825000000128,
+     0.08372429999872111,
+     0.09534379999968223,
+     0.08319209999899613
+    ]
+   }
+  },
+  {
+   "group": "assignment",
+   "name": "M[...] = V[shape=[1, 4000000],dtype=float64,target=a new file, explicit writes]",
+   "fullname": "assignments::assignment::M[...] = V[shape=[1, 4000000],dtype=float64,target=a new file, explicit writes]",
+   "params": {
+    "shape": [
+     1,
+     4000000
+    ],
+    "dtype": "float64",
+    "target": "a new file, explicit writes"
+   },
+   "param": "[1, 4000000],float64,a new file, explicit writes",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "impl": "pycauset"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.09141140000065207,
+    "max": 0.1797842000014498,
+    "mean": 0.13967668333377029,
+    "stddev": 0.035140978680173164,
+    "rounds": 6,
+    "median": 0.1399837999997544,
+    "iqr": 0.05076872500376339,
+    "q1": 0.11719792499843606,
+    "q3": 0.16796665000219946,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.09141140000065207,
+    "hd15iqr": 0.1797842000014498,
+    "ops": 7.159391074674991,
+    "total": 0.8380601000026218,
+    "iterations": 1,
+    "data": [
+     0.11568609999812907,
+     0.12173339999935706,
+     0.15823420000015176,
+     0.1797842000014498,
+     0.17121080000288202,
+     0.09141140000065207
+    ]
+   }
+  },
+  {
+   "group": "assignment",
+   "name": "M[...] = V[shape=[1000000, 4],dtype=float64,target=a new file, explicit writes]",
+   "fullname": "assignments::assignment::M[...] = V[shape=[1000000, 4],dtype=float64,target=a new file, explicit writes]",
+   "params": {
+    "shape": [
+     1000000,
+     4
+    ],
+    "dtype": "float64",
+    "target": "a new file, explicit writes"
+   },
+   "param": "[1000000, 4],float64,a new file, explicit writes",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "impl": "pycauset"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.09320049999951152,
+    "max": 0.12484450000192737,
+    "mean": 0.10519808749995718,
+    "stddev": 0.01245340659892579,
+    "rounds": 8,
+    "median": 0.10104864999993879,
+    "iqr": 0.02154795000114973,
+    "q1": 0.09433089999947697,
+    "q3": 0.1158788500006267,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.09320049999951152,
+    "hd15iqr": 0.12484450000192737,
+    "ops": 9.505876235634103,
+    "total": 0.8415846999996575,
+    "iterations": 1,
+    "data": [
+     0.11810139999943203,
+     0.09456030000001192,
+     0.11513800000102492,
+     0.10320100000171806,
+     0.09889629999815952,
+     0.12484450000192737,
+     0.09364269999787211,
+     0.09320049999951152
+    ]
+   }
+  },
+  {
+   "group": "assignment",
+   "name": "M[...] = V[shape=[4000000, 3],dtype=bool,target=a new file, explicit writes]",
+   "fullname": "assignments::assignment::M[...] = V[shape=[4000000, 3],dtype=bool,target=a new file, explicit writes]",
+   "params": {
+    "shape": [
+     4000000,
+     3
+    ],
+    "dtype": "bool",
+    "target": "a new file, explicit writes"
+   },
+   "param": "[4000000, 3],bool,a new file, explicit writes",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "impl": "pycauset"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.28589499999725376,
+    "max": 0.5029367000024649,
+    "mean": 0.3969822999992175,
+    "stddev": 0.10437236046690791,
+    "rounds": 5,
+    "median": 0.4206151999969734,
+    "iqr": 0.19635680000283173,
+    "q1": 0.28955389999828185,
+    "q3": 0.4859107000011136,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.28589499999725376,
+    "hd15iqr": 0.5029367000024649,
+    "ops": 2.519003995901004,
+    "total": 1.9849114999960875,
+    "iterations": 1,
+    "data": [
+     0.5029367000024649,
+     0.4859107000011136,
+     0.4206151999969734,
+     0.28589499999725376,
+     0.28955389999828185
+    ]
+   }
+  },
+  {
+   "group": "assignment",
+   "name": "M[...] = V[shape=[1000000, 40],dtype=int8,target=a new file, explicit writes]",
+   "fullname": "assignments::assignment::M[...] = V[shape=[1000000, 40],dtype=int8,target=a new file, explicit writes]",
+   "params": {
+    "shape": [
+     1000000,
+     40
+    ],
+    "dtype": "int8",
+    "target": "a new file, explicit writes"
+   },
+   "param": "[1000000, 40],int8,a new file, explicit writes",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "impl": "pycauset"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.12575920000017504,
+    "max": 0.2942960000000312,
+    "mean": 0.17988636000009137,
+    "stddev": 0.06909864775787522,
+    "rounds": 5,
+    "median": 0.14841050000177347,
+    "iqr": 0.05785390000164625,
+    "q1": 0.13655609999841545,
+    "q3": 0.1944100000000617,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.12575920000017504,
+    "hd15iqr": 0.1944100000000617,
+    "ops": 5.559065178702221,
+    "total": 0.8994318000004569,
+    "iterations": 1,
+    "data": [
+     0.2942960000000312,
+     0.1944100000000617,
+     0.12575920000017504,
+     0.14841050000177347,
+     0.13655609999841545
+    ]
+   }
+  }
+ ],
+ "datetime": "2027-01-01T19:43:02.631268+00:00",
+ "version": "5.1.0",
+ "suite": "assignments",
+ "argv": [
+  "--commit",
+  "1dd9f904",
+  "--short-rows"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "threads": 20,
+  "measured_commit": "1dd9f904",
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "19404"
+  }
+ },
+ "software": {
+  "python": "3.12.10",
+  "numpy": "2.4.0",
+  "pycauset": "unknown",
+  "pycauset_file": "installed",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "threads": 10
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Windows-11-10.0.26300-SP0",
+   "machine": "AMD64",
+   "python": "3.12.10",
+   "numpy": "2.4.0",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "sampler": 2,
+   "cores": 20,
+   "ram": 34202464256
+  },
+  "engine_threads": 20
+ },
+ "duration_s": 8.918
+}
