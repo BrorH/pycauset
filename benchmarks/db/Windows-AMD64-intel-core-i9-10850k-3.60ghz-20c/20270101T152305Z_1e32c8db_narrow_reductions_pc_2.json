@@ -1,0 +1,529 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "1e32c8db3109b0c342a4d3e8e04a96dd31142700",
+  "time": "2027-01-01T13:17:45Z",
+  "author_time": "2027-01-01T13:17:45Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-ap11rt",
+  "subject": "Benchmark database: batch run at a5b4ca0d [skip ci]"
+ },
+ "benchmarks": [
+  {
+   "group": "narrow_reductions_pc_2",
+   "name": "any ax0 262144x1 1t[op=any ax0 262144x1 1t]",
+   "fullname": "narrow_reductions_pc_2::narrow_reductions_pc_2::any ax0 262144x1 1t[op=any ax0 262144x1 1t]",
+   "params": {
+    "op": "any ax0 262144x1 1t"
+   },
+   "param": "any ax0 262144x1 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 714899456,
+    "digest": "0cb23a56882d066b",
+    "numpy_seconds": 0.00019447200000286102
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00035403000001679177,
+    "max": 0.0003794760000164388,
+    "mean": 0.0003637294285726966,
+    "stddev": 8.239604660724516e-06,
+    "rounds": 7,
+    "median": 0.0003607600000032107,
+    "iqr": 6.349999985104653e-06,
+    "q1": 0.00035978500000055647,
+    "q3": 0.0003661349999856611,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.00035403000001679177,
+    "hd15iqr": 0.0003686319999906118,
+    "ops": 2749.2963764963424,
+    "total": 0.0025461060000088764,
+    "iterations": 1,
+    "data": [
+     0.00035896800000045914,
+     0.0003794760000164388,
+     0.0003686319999906118,
+     0.0003607600000032107,
+     0.0003606020000006538,
+     0.0003636379999807104,
+     0.00035403000001679177
+    ]
+   }
+  },
+  {
+   "group": "narrow_reductions_pc_2",
+   "name": "all ax0 262144x1 1t[op=all ax0 262144x1 1t]",
+   "fullname": "narrow_reductions_pc_2::narrow_reductions_pc_2::all ax0 262144x1 1t[op=all ax0 262144x1 1t]",
+   "params": {
+    "op": "all ax0 262144x1 1t"
+   },
+   "param": "all ax0 262144x1 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 714899456,
+    "digest": "0cb23a56882d066b",
+    "numpy_seconds": 0.00019830599998385879
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0003546219999770983,
+    "max": 0.0003703620000305818,
+    "mean": 0.00036106085714501595,
+    "stddev": 6.1032817395413375e-06,
+    "rounds": 7,
+    "median": 0.0003597259999878588,
+    "iqr": 9.308000007877135e-06,
+    "q1": 0.0003560250000009546,
+    "q3": 0.0003653330000088317,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0003546219999770983,
+    "hd15iqr": 0.0003703620000305818,
+    "ops": 2769.616202396488,
+    "total": 0.0025274260000151118,
+    "iterations": 1,
+    "data": [
+     0.00036375600000610576,
+     0.0003703620000305818,
+     0.0003669100000115577,
+     0.0003546219999770983,
+     0.0003569060000154423,
+     0.00035514399998646693,
+     0.0003597259999878588
+    ]
+   }
+  },
+  {
+   "group": "narrow_reductions_pc_2",
+   "name": "nanmean ax0 262144x1 1t[op=nanmean ax0 262144x1 1t]",
+   "fullname": "narrow_reductions_pc_2::narrow_reductions_pc_2::nanmean ax0 262144x1 1t[op=nanmean ax0 262144x1 1t]",
+   "params": {
+    "op": "nanmean ax0 262144x1 1t"
+   },
+   "param": "nanmean ax0 262144x1 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 714899456,
+    "digest": "9c564e4f49351fe0",
+    "numpy_seconds": 0.0007882020000033662
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0006849159999910625,
+    "max": 0.0007179380000161472,
+    "mean": 0.0006910091428549744,
+    "stddev": 1.1931581007452708e-05,
+    "rounds": 7,
+    "median": 0.0006865420000031009,
+    "iqr": 2.0440000116651305e-06,
+    "q1": 0.000685894999987795,
+    "q3": 0.0006879389999994601,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0006849159999910625,
+    "hd15iqr": 0.0006885459999830346,
+    "ops": 1447.158855045533,
+    "total": 0.004837063999984821,
+    "iterations": 1,
+    "data": [
+     0.0006873320000158855,
+     0.0007179380000161472,
+     0.0006865420000031009,
+     0.0006849159999910625,
+     0.0006860239999878103,
+     0.0006857659999877796,
+     0.0006885459999830346
+    ]
+   }
+  },
+  {
+   "group": "narrow_reductions_pc_2",
+   "name": "max ax0 262144x1 1t[op=max ax0 262144x1 1t]",
+   "fullname": "narrow_reductions_pc_2::narrow_reductions_pc_2::max ax0 262144x1 1t[op=max ax0 262144x1 1t]",
+   "params": {
+    "op": "max ax0 262144x1 1t"
+   },
+   "param": "max ax0 262144x1 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 717070336,
+    "digest": "9c9ec02eddc92f38",
+    "numpy_seconds": 4.130600002099527e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0007761559999926249,
+    "max": 0.0008484080000198446,
+    "mean": 0.000793018285710007,
+    "stddev": 2.6095659121863453e-05,
+    "rounds": 7,
+    "median": 0.000778597999997146,
+    "iqr": 1.9176999994670058e-05,
+    "q1": 0.0007774029999927734,
+    "q3": 0.0007965799999874435,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0007761559999926249,
+    "hd15iqr": 0.0007990519999657408,
+    "ops": 1261.0049705281103,
+    "total": 0.005551127999970049,
+    "iterations": 1,
+    "data": [
+     0.0007941080000091461,
+     0.0008484080000198446,
+     0.0007990519999657408,
+     0.0007761559999926249,
+     0.0007769959999859566,
+     0.000778597999997146,
+     0.0007778099999995903
+    ]
+   }
+  },
+  {
+   "group": "narrow_reductions_pc_2",
+   "name": "sum ax0 262144x1 1t[op=sum ax0 262144x1 1t]",
+   "fullname": "narrow_reductions_pc_2::narrow_reductions_pc_2::sum ax0 262144x1 1t[op=sum ax0 262144x1 1t]",
+   "params": {
+    "op": "sum ax0 262144x1 1t"
+   },
+   "param": "sum ax0 262144x1 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 717070336,
+    "digest": "97ec70687c0502c0",
+    "numpy_seconds": 7.581800000480143e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0005055820000052335,
+    "max": 0.0005291520000173477,
+    "mean": 0.0005182671428597781,
+    "stddev": 9.40187895333319e-06,
+    "rounds": 7,
+    "median": 0.0005156759999954374,
+    "iqr": 1.5098000003490545e-05,
+    "q1": 0.0005118159999983618,
+    "q3": 0.0005269140000018523,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.0005055820000052335,
+    "hd15iqr": 0.0005291520000173477,
+    "ops": 1929.5068456048332,
+    "total": 0.003627870000018447,
+    "iterations": 1,
+    "data": [
+     0.000510098000013386,
+     0.0005291520000173477,
+     0.0005156759999954374,
+     0.0005285860000003595,
+     0.0005252420000033453,
+     0.0005135339999833377,
+     0.0005055820000052335
+    ]
+   }
+  },
+  {
+   "group": "narrow_reductions_pc_2",
+   "name": "any ax0 65536x4 1t[op=any ax0 65536x4 1t]",
+   "fullname": "narrow_reductions_pc_2::narrow_reductions_pc_2::any ax0 65536x4 1t[op=any ax0 65536x4 1t]",
+   "params": {
+    "op": "any ax0 65536x4 1t"
+   },
+   "param": "any ax0 65536x4 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 717070336,
+    "digest": "5a60a154a3467e88",
+    "numpy_seconds": 0.0009113019999858807
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00022460399999545187,
+    "max": 0.00023508599999331637,
+    "mean": 0.00022795542857888257,
+    "stddev": 3.9544450409798635e-06,
+    "rounds": 7,
+    "median": 0.00022574000002350658,
+    "iqr": 4.2529999882390235e-06,
+    "q1": 0.00022543800001585625,
+    "q3": 0.00022969100000409527,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.00022460399999545187,
+    "hd15iqr": 0.00023508599999331637,
+    "ops": 4386.822486457944,
+    "total": 0.001595688000052178,
+    "iterations": 1,
+    "data": [
+     0.00022574000002350658,
+     0.00023508599999331637,
+     0.00022460399999545187,
+     0.00023170600001321874,
+     0.000225540000028559,
+     0.00022533600000315345,
+     0.0002276759999949718
+    ]
+   }
+  },
+  {
+   "group": "narrow_reductions_pc_2",
+   "name": "all ax0 65536x4 1t[op=all ax0 65536x4 1t]",
+   "fullname": "narrow_reductions_pc_2::narrow_reductions_pc_2::all ax0 65536x4 1t[op=all ax0 65536x4 1t]",
+   "params": {
+    "op": "all ax0 65536x4 1t"
+   },
+   "param": "all ax0 65536x4 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 717070336,
+    "digest": "5a60a154a3467e88",
+    "numpy_seconds": 0.0009266960000240943
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00022270800000114832,
+    "max": 0.0003057660000195028,
+    "mean": 0.0002365728571489204,
+    "stddev": 3.0567022909124556e-05,
+    "rounds": 7,
+    "median": 0.0002251520000208984,
+    "iqr": 2.8659999952651224e-06,
+    "q1": 0.00022416300000259072,
+    "q3": 0.00022702899999785584,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.00022270800000114832,
+    "hd15iqr": 0.00022865400002046953,
+    "ops": 4227.027614459208,
+    "total": 0.0016560100000424427,
+    "iterations": 1,
+    "data": [
+     0.0002251520000208984,
+     0.0003057660000195028,
+     0.00022865400002046953,
+     0.00022270800000114832,
+     0.00022540399997524217,
+     0.0002245060000132071,
+     0.00022381999999197434
+    ]
+   }
+  },
+  {
+   "group": "narrow_reductions_pc_2",
+   "name": "nanmean ax0 65536x4 1t[op=nanmean ax0 65536x4 1t]",
+   "fullname": "narrow_reductions_pc_2::narrow_reductions_pc_2::nanmean ax0 65536x4 1t[op=nanmean ax0 65536x4 1t]",
+   "params": {
+    "op": "nanmean ax0 65536x4 1t"
+   },
+   "param": "nanmean ax0 65536x4 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 717070336,
+    "digest": "5d9fd0fb7a96769b",
+    "numpy_seconds": 0.0016632540000136942
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0005229479999979958,
+    "max": 0.0005585279999650083,
+    "mean": 0.0005320099999880768,
+    "stddev": 1.3496822579473235e-05,
+    "rounds": 7,
+    "median": 0.0005254759999661474,
+    "iqr": 1.0868999979720697e-05,
+    "q1": 0.000523845000006986,
+    "q3": 0.0005347139999867067,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0005229479999979958,
+    "hd15iqr": 0.0005423399999926915,
+    "ops": 1879.6639161339292,
+    "total": 0.003724069999916537,
+    "iterations": 1,
+    "data": [
+     0.0005254759999661474,
+     0.0005585279999650083,
+     0.0005232539999997243,
+     0.0005270879999807221,
+     0.0005244360000142478,
+     0.0005229479999979958,
+     0.0005423399999926915
+    ]
+   }
+  },
+  {
+   "group": "narrow_reductions_pc_2",
+   "name": "max ax0 65536x4 1t[op=max ax0 65536x4 1t]",
+   "fullname": "narrow_reductions_pc_2::narrow_reductions_pc_2::max ax0 65536x4 1t[op=max ax0 65536x4 1t]",
+   "params": {
+    "op": "max ax0 65536x4 1t"
+   },
+   "param": "max ax0 65536x4 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 719171584,
+    "digest": "a9bafc7b8aee6650",
+    "numpy_seconds": 0.001202661999996053
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0002937480000036885,
+    "max": 0.00033025600001565183,
+    "mean": 0.0003043491428668079,
+    "stddev": 1.2502226306869008e-05,
+    "rounds": 7,
+    "median": 0.0003008440000121482,
+    "iqr": 1.0306000021955656e-05,
+    "q1": 0.0002962459999980638,
+    "q3": 0.00030655200002001944,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0002937480000036885,
+    "hd15iqr": 0.0003066160000162199,
+    "ops": 3285.700069928008,
+    "total": 0.002130444000067655,
+    "iterations": 1,
+    "data": [
+     0.00030648800002381905,
+     0.00033025600001565183,
+     0.0003066160000162199,
+     0.0002937480000036885,
+     0.0002955519999886747,
+     0.0003008440000121482,
+     0.0002969400000074529
+    ]
+   }
+  },
+  {
+   "group": "narrow_reductions_pc_2",
+   "name": "sum ax0 65536x4 1t[op=sum ax0 65536x4 1t]",
+   "fullname": "narrow_reductions_pc_2::narrow_reductions_pc_2::sum ax0 65536x4 1t[op=sum ax0 65536x4 1t]",
+   "params": {
+    "op": "sum ax0 65536x4 1t"
+   },
+   "param": "sum ax0 65536x4 1t",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "numpy": true,
+    "kernel_peak_after": 719171584,
+    "digest": "2c090c2120c44ad3",
+    "numpy_seconds": 0.0005537560000084341
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00015871400002652082,
+    "max": 0.00017272000000957634,
+    "mean": 0.00016507257143530296,
+    "stddev": 5.615064570824654e-06,
+    "rounds": 7,
+    "median": 0.00016468800000438933,
+    "iqr": 7.646999965800201e-06,
+    "q1": 0.00016102300001875848,
+    "q3": 0.00016866999998455868,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.00015871400002652082,
+    "hd15iqr": 0.00017272000000957634,
+    "ops": 6057.941615042514,
+    "total": 0.0011555080000471207,
+    "iterations": 1,
+    "data": [
+     0.0001624920000176644,
+     0.00017235199997230665,
+     0.00015955400001985254,
+     0.00017272000000957634,
+     0.00016498799999681068,
+     0.00016468800000438933,
+     0.00015871400002652082
+    ]
+   }
+  }
+ ],
+ "datetime": "2027-01-01T15:23:01.820021+00:00",
+ "version": "5.1.0",
+ "suite": "narrow_reductions_pc_2",
+ "argv": [],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "r2-df262eb5, MSVC 19.51",
+  "pycauset": "C:\\scratch\\r2_df262eb5",
+  "script": "narrow_op.py",
+  "sample": "median of one process",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.159
+}
