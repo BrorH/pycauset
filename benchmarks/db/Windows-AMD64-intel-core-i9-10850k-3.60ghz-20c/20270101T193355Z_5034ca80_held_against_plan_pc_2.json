@@ -1,0 +1,1126 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "5034ca808965011a617e87bf4ec2bad0366fb9d3",
+  "time": "2027-01-01T19:14:56+01:00",
+  "author_time": "2027-01-01T19:14:56+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-ap11rt",
+  "subject": "PC runs of 1 January, evening: PRs 1187 to 1212, old against new (records only) (#1213)"
+ },
+ "benchmarks": [
+  {
+   "group": "held_against_plan_pc_2",
+   "name": "lu:1500 call 1[op=lu:1500 call 1]",
+   "fullname": "held_against_plan_pc_2::held_against_plan_pc_2::lu:1500 call 1[op=lu:1500 call 1]",
+   "params": {
+    "op": "lu:1500 call 1"
+   },
+   "param": "lu:1500 call 1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_wset_before": 89456640,
+    "kernel_peak_before": 747536384,
+    "scratch": {
+     "op": "LU decomposition",
+     "claimed": 41233216,
+     "peak": 16789224,
+     "over": 0,
+     "unplanned": 0
+    },
+    "wset_before": 89456640,
+    "account": {
+     "op": "LU decomposition",
+     "claimed": 69577216,
+     "grown": 698888192,
+     "unaccounted": 646086976,
+     "unaccounted_resident": 0,
+     "tolerance": 67108864,
+     "samples": 4,
+     "within": false,
+     "within_resident": true
+    },
+    "private_before": 747536384,
+    "kernel_peak_after": 1464492032,
+    "sampled_peak": 1464492032,
+    "sampled_wset": 143433728,
+    "private_after": 1464475648,
+    "peak_wset_after": 144080896,
+    "wset_after": 144080896
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.042721600002550986,
+    "max": 0.04488640000272426,
+    "mean": 0.04380400000263762,
+    "stddev": 0.0015307447600351604,
+    "rounds": 2,
+    "median": 0.04380400000263762,
+    "iqr": 0.0010824000000866363,
+    "q1": 0.043262800002594304,
+    "q3": 0.04434520000268094,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.042721600002550986,
+    "hd15iqr": 0.04488640000272426,
+    "ops": 22.82896538991384,
+    "total": 0.08760800000527524,
+    "iterations": 1,
+    "data": [
+     0.04488640000272426,
+     0.042721600002550986
+    ]
+   }
+  },
+  {
+   "group": "held_against_plan_pc_2",
+   "name": "lu:1500 call 2[op=lu:1500 call 2]",
+   "fullname": "held_against_plan_pc_2::held_against_plan_pc_2::lu:1500 call 2[op=lu:1500 call 2]",
+   "params": {
+    "op": "lu:1500 call 2"
+   },
+   "param": "lu:1500 call 2",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_wset_before": 144084992,
+    "kernel_peak_before": 1464492032,
+    "scratch": {
+     "op": "LU decomposition",
+     "claimed": 41233216,
+     "peak": 16788160,
+     "over": 0,
+     "unplanned": 0
+    },
+    "wset_before": 144068608,
+    "account": {
+     "op": "LU decomposition",
+     "claimed": 52801216,
+     "grown": 25821184,
+     "unaccounted": 0,
+     "unaccounted_resident": 0,
+     "tolerance": 67108864,
+     "samples": 3,
+     "within": true,
+     "within_resident": true
+    },
+    "private_before": 1464446976,
+    "kernel_peak_after": 1464492032,
+    "sampled_peak": 1464492032,
+    "sampled_wset": 145240064,
+    "private_after": 1464475648,
+    "peak_wset_after": 145240064,
+    "wset_after": 145235968
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.023853099999541882,
+    "max": 0.025055099999008235,
+    "mean": 0.02445409999927506,
+    "stddev": 0.0008499423506088842,
+    "rounds": 2,
+    "median": 0.02445409999927506,
+    "iqr": 0.0006009999997331761,
+    "q1": 0.02415359999940847,
+    "q3": 0.024754599999141647,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.023853099999541882,
+    "hd15iqr": 0.025055099999008235,
+    "ops": 40.89293819971477,
+    "total": 0.04890819999855012,
+    "iterations": 1,
+    "data": [
+     0.023853099999541882,
+     0.025055099999008235
+    ]
+   }
+  },
+  {
+   "group": "held_against_plan_pc_2",
+   "name": "inv:1500 call 1[op=inv:1500 call 1]",
+   "fullname": "held_against_plan_pc_2::held_against_plan_pc_2::inv:1500 call 1[op=inv:1500 call 1]",
+   "params": {
+    "op": "inv:1500 call 1"
+   },
+   "param": "inv:1500 call 1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_wset_before": 88461312,
+    "kernel_peak_before": 746762240,
+    "scratch": {
+     "op": "inverse",
+     "claimed": 64056000,
+     "peak": 16789224,
+     "over": 0,
+     "unplanned": 0
+    },
+    "wset_before": 88461312,
+    "account": {
+     "op": "inverse",
+     "claimed": 75600000,
+     "grown": 727175168,
+     "unaccounted": 651575168,
+     "unaccounted_resident": 3411840,
+     "tolerance": 67108864,
+     "samples": 4,
+     "within": false,
+     "within_resident": true
+    },
+    "private_before": 746762240,
+    "kernel_peak_after": 1482371072,
+    "sampled_peak": 1482371072,
+    "sampled_wset": 188010496,
+    "private_after": 1482354688,
+    "peak_wset_after": 188030976,
+    "wset_after": 188030976
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.05917810000028112,
+    "max": 0.07664970000041649,
+    "mean": 0.0679139000003488,
+    "stddev": 0.012354286838274603,
+    "rounds": 2,
+    "median": 0.0679139000003488,
+    "iqr": 0.008735800000067684,
+    "q1": 0.06354600000031496,
+    "q3": 0.07228180000038265,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.05917810000028112,
+    "hd15iqr": 0.07664970000041649,
+    "ops": 14.724526201482524,
+    "total": 0.1358278000006976,
+    "iterations": 1,
+    "data": [
+     0.07664970000041649,
+     0.05917810000028112
+    ]
+   }
+  },
+  {
+   "group": "held_against_plan_pc_2",
+   "name": "inv:1500 call 2[op=inv:1500 call 2]",
+   "fullname": "held_against_plan_pc_2::held_against_plan_pc_2::inv:1500 call 2[op=inv:1500 call 2]",
+   "params": {
+    "op": "inv:1500 call 2"
+   },
+   "param": "inv:1500 call 2",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_wset_before": 188035072,
+    "kernel_peak_before": 1482371072,
+    "scratch": {
+     "op": "inverse",
+     "claimed": 64056000,
+     "peak": 16788168,
+     "over": 0,
+     "unplanned": 0
+    },
+    "wset_before": 188018688,
+    "account": {
+     "op": "inverse",
+     "claimed": 75600000,
+     "grown": 54067200,
+     "unaccounted": 0,
+     "unaccounted_resident": 0,
+     "tolerance": 67108864,
+     "samples": 5,
+     "within": true,
+     "within_resident": true
+    },
+    "private_before": 1482326016,
+    "kernel_peak_after": 1482371072,
+    "sampled_peak": 1482371072,
+    "sampled_wset": 191315968,
+    "private_after": 1482354688,
+    "peak_wset_after": 191315968,
+    "wset_after": 191311872
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.05336099999840371,
+    "max": 0.06121989999883226,
+    "mean": 0.05729044999861799,
+    "stddev": 0.005557081482969988,
+    "rounds": 2,
+    "median": 0.05729044999861799,
+    "iqr": 0.003929450000214274,
+    "q1": 0.05532572499851085,
+    "q3": 0.059255174998725124,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.05336099999840371,
+    "hd15iqr": 0.06121989999883226,
+    "ops": 17.45491613391277,
+    "total": 0.11458089999723597,
+    "iterations": 1,
+    "data": [
+     0.05336099999840371,
+     0.06121989999883226
+    ]
+   }
+  },
+  {
+   "group": "held_against_plan_pc_2",
+   "name": "solve:3000 call 1[op=solve:3000 call 1]",
+   "fullname": "held_against_plan_pc_2::held_against_plan_pc_2::solve:3000 call 1[op=solve:3000 call 1]",
+   "params": {
+    "op": "solve:3000 call 1"
+   },
+   "param": "solve:3000 call 1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_wset_before": 195452928,
+    "kernel_peak_before": 854282240,
+    "scratch": {
+     "op": "linear solve",
+     "claimed": 111415200,
+     "peak": 16801224,
+     "over": 0,
+     "unplanned": 0
+    },
+    "wset_before": 195452928,
+    "account": {
+     "op": "linear solve",
+     "claimed": 151363200,
+     "grown": 745148416,
+     "unaccounted": 593785216,
+     "unaccounted_resident": 0,
+     "tolerance": 67108864,
+     "samples": 10,
+     "within": false,
+     "within_resident": true
+    },
+    "private_before": 854282240,
+    "kernel_peak_after": 1624645632,
+    "sampled_peak": 1624637440,
+    "sampled_wset": 322220032,
+    "private_after": 1624621056,
+    "peak_wset_after": 322236416,
+    "wset_after": 322236416
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.12666499999977532,
+    "max": 0.13406820000091102,
+    "mean": 0.13036660000034317,
+    "stddev": 0.005234852923283311,
+    "rounds": 2,
+    "median": 0.13036660000034317,
+    "iqr": 0.0037016000005678507,
+    "q1": 0.12851580000005924,
+    "q3": 0.1322174000006271,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.12666499999977532,
+    "hd15iqr": 0.13406820000091102,
+    "ops": 7.670676384882076,
+    "total": 0.26073320000068634,
+    "iterations": 1,
+    "data": [
+     0.13406820000091102,
+     0.12666499999977532
+    ]
+   }
+  },
+  {
+   "group": "held_against_plan_pc_2",
+   "name": "solve:3000 call 2[op=solve:3000 call 2]",
+   "fullname": "held_against_plan_pc_2::held_against_plan_pc_2::solve:3000 call 2[op=solve:3000 call 2]",
+   "params": {
+    "op": "solve:3000 call 2"
+   },
+   "param": "solve:3000 call 2",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_wset_before": 322240512,
+    "kernel_peak_before": 1624645632,
+    "scratch": {
+     "op": "linear solve",
+     "claimed": 111415200,
+     "peak": 16800168,
+     "over": 0,
+     "unplanned": 0
+    },
+    "wset_before": 322224128,
+    "account": {
+     "op": "linear solve",
+     "claimed": 151363200,
+     "grown": 72024064,
+     "unaccounted": 0,
+     "unaccounted_resident": 0,
+     "tolerance": 67108864,
+     "samples": 9,
+     "within": true,
+     "within_resident": true
+    },
+    "private_before": 1624588288,
+    "kernel_peak_after": 1624645632,
+    "sampled_peak": 1624633344,
+    "sampled_wset": 333643776,
+    "private_after": 1624616960,
+    "peak_wset_after": 333643776,
+    "wset_after": 333639680
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.11226989999704529,
+    "max": 0.11254379999809316,
+    "mean": 0.11240684999756922,
+    "stddev": 0.00019367654810795672,
+    "rounds": 2,
+    "median": 0.11240684999756922,
+    "iqr": 0.0001369500005239388,
+    "q1": 0.11233837499730726,
+    "q3": 0.1124753249978312,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.11226989999704529,
+    "hd15iqr": 0.11254379999809316,
+    "ops": 8.896254988211348,
+    "total": 0.22481369999513845,
+    "iterations": 1,
+    "data": [
+     0.11226989999704529,
+     0.11254379999809316
+    ]
+   }
+  },
+  {
+   "group": "held_against_plan_pc_2",
+   "name": "qr:3000 call 1[op=qr:3000 call 1]",
+   "fullname": "held_against_plan_pc_2::held_against_plan_pc_2::qr:3000 call 1[op=qr:3000 call 1]",
+   "params": {
+    "op": "qr:3000 call 1"
+   },
+   "param": "qr:3000 call 1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_wset_before": 198295552,
+    "kernel_peak_before": 856719360,
+    "scratch": {
+     "op": "QR decomposition",
+     "claimed": 109492160,
+     "peak": 88801216,
+     "over": 0,
+     "unplanned": 0
+    },
+    "wset_before": 198295552,
+    "account": {
+     "op": "QR decomposition",
+     "claimed": 217504160,
+     "grown": 853884928,
+     "unaccounted": 636380768,
+     "unaccounted_resident": 0,
+     "tolerance": 67108864,
+     "samples": 55,
+     "within": false,
+     "within_resident": true
+    },
+    "private_before": 856719360,
+    "kernel_peak_after": 1727438848,
+    "sampled_peak": 1727430656,
+    "sampled_wset": 404017152,
+    "private_after": 1726738432,
+    "peak_wset_after": 406364160,
+    "wset_after": 406364160
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.8568433000000368,
+    "max": 0.8611555999996199,
+    "mean": 0.8589994499998284,
+    "stddev": 0.0030492565722159185,
+    "rounds": 2,
+    "median": 0.8589994499998284,
+    "iqr": 0.0021561499997915234,
+    "q1": 0.8579213749999326,
+    "q3": 0.8600775249997241,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.8568433000000368,
+    "hd15iqr": 0.8611555999996199,
+    "ops": 1.1641450992782356,
+    "total": 1.7179988999996567,
+    "iterations": 1,
+    "data": [
+     0.8568433000000368,
+     0.8611555999996199
+    ]
+   }
+  },
+  {
+   "group": "held_against_plan_pc_2",
+   "name": "qr:3000 call 2[op=qr:3000 call 2]",
+   "fullname": "held_against_plan_pc_2::held_against_plan_pc_2::qr:3000 call 2[op=qr:3000 call 2]",
+   "params": {
+    "op": "qr:3000 call 2"
+   },
+   "param": "qr:3000 call 2",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_wset_before": 406368256,
+    "kernel_peak_before": 1727438848,
+    "scratch": {
+     "op": "QR decomposition",
+     "claimed": 109492160,
+     "peak": 72024000,
+     "over": 0,
+     "unplanned": 0
+    },
+    "wset_before": 406355968,
+    "account": {
+     "op": "QR decomposition",
+     "claimed": 217504160,
+     "grown": 180215808,
+     "unaccounted": 0,
+     "unaccounted_resident": 0,
+     "tolerance": 67108864,
+     "samples": 54,
+     "within": true,
+     "within_resident": true
+    },
+    "private_before": 1726705664,
+    "kernel_peak_after": 1727438848,
+    "sampled_peak": 1726877696,
+    "sampled_wset": 406532096,
+    "private_after": 1726738432,
+    "peak_wset_after": 406532096,
+    "wset_after": 406425600
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.8092266999992717,
+    "max": 0.8287199000005785,
+    "mean": 0.8189732999999251,
+    "stddev": 0.013783773907949678,
+    "rounds": 2,
+    "median": 0.8189732999999251,
+    "iqr": 0.009746600000653416,
+    "q1": 0.8140999999995984,
+    "q3": 0.8238466000002518,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.8092266999992717,
+    "hd15iqr": 0.8287199000005785,
+    "ops": 1.2210410278333756,
+    "total": 1.6379465999998502,
+    "iterations": 1,
+    "data": [
+     0.8092266999992717,
+     0.8287199000005785
+    ]
+   }
+  },
+  {
+   "group": "held_against_plan_pc_2",
+   "name": "cholesky:3000 call 1[op=cholesky:3000 call 1]",
+   "fullname": "held_against_plan_pc_2::held_against_plan_pc_2::cholesky:3000 call 1[op=cholesky:3000 call 1]",
+   "params": {
+    "op": "cholesky:3000 call 1"
+   },
+   "param": "cholesky:3000 call 1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_wset_before": 196882432,
+    "kernel_peak_before": 855588864,
+    "scratch": {
+     "op": "computing a lazy result",
+     "claimed": 1920000,
+     "peak": 160,
+     "over": 0,
+     "unplanned": 0
+    },
+    "wset_before": 196882432,
+    "account": {
+     "op": "Cholesky decomposition",
+     "claimed": 156925216,
+     "grown": 780976128,
+     "unaccounted": 656186912,
+     "unaccounted_resident": 0,
+     "tolerance": 67108864,
+     "samples": 6,
+     "within": false,
+     "within_resident": true
+    },
+    "private_before": 855588864,
+    "kernel_peak_after": 1661788160,
+    "sampled_peak": 1661779968,
+    "sampled_wset": 343838720,
+    "private_after": 1661763584,
+    "peak_wset_after": 343846912,
+    "wset_after": 343846912
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.06134139999994659,
+    "max": 0.06172529999821563,
+    "mean": 0.06153334999908111,
+    "stddev": 0.0002714582920735448,
+    "rounds": 2,
+    "median": 0.06153334999908111,
+    "iqr": 0.00019194999913452193,
+    "q1": 0.06143737499951385,
+    "q3": 0.06162932499864837,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.06134139999994659,
+    "hd15iqr": 0.06172529999821563,
+    "ops": 16.251349877991906,
+    "total": 0.12306669999816222,
+    "iterations": 1,
+    "data": [
+     0.06172529999821563,
+     0.06134139999994659
+    ]
+   }
+  },
+  {
+   "group": "held_against_plan_pc_2",
+   "name": "cholesky:3000 call 2[op=cholesky:3000 call 2]",
+   "fullname": "held_against_plan_pc_2::held_against_plan_pc_2::cholesky:3000 call 2[op=cholesky:3000 call 2]",
+   "params": {
+    "op": "cholesky:3000 call 2"
+   },
+   "param": "cholesky:3000 call 2",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_wset_before": 343851008,
+    "kernel_peak_before": 1661788160,
+    "scratch": {
+     "op": "computing a lazy result",
+     "claimed": 1920000,
+     "peak": 160,
+     "over": 0,
+     "unplanned": 0
+    },
+    "wset_before": 343838720,
+    "account": {
+     "op": "computing a lazy result",
+     "claimed": 36012000,
+     "grown": 72024064,
+     "unaccounted": 36012064,
+     "unaccounted_resident": 36012064,
+     "tolerance": 67108864,
+     "samples": 2,
+     "within": true,
+     "within_resident": true
+    },
+    "private_before": 1661730816,
+    "kernel_peak_after": 1661788160,
+    "sampled_peak": 1661779968,
+    "sampled_wset": 345018368,
+    "private_after": 1661763584,
+    "peak_wset_after": 345018368,
+    "wset_after": 345014272
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.05121129999679397,
+    "max": 0.0515687999977672,
+    "mean": 0.051390049997280585,
+    "stddev": 0.00025279067496236977,
+    "rounds": 2,
+    "median": 0.051390049997280585,
+    "iqr": 0.00017875000048661605,
+    "q1": 0.05130067499703728,
+    "q3": 0.05147942499752389,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.05121129999679397,
+    "hd15iqr": 0.0515687999977672,
+    "ops": 19.459019791825796,
+    "total": 0.10278009999456117,
+    "iterations": 1,
+    "data": [
+     0.0515687999977672,
+     0.05121129999679397
+    ]
+   }
+  },
+  {
+   "group": "held_against_plan_pc_2",
+   "name": "eigh:3000 call 1[op=eigh:3000 call 1]",
+   "fullname": "held_against_plan_pc_2::held_against_plan_pc_2::eigh:3000 call 1[op=eigh:3000 call 1]",
+   "params": {
+    "op": "eigh:3000 call 1"
+   },
+   "param": "eigh:3000 call 1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_wset_before": 196857856,
+    "kernel_peak_before": 855388160,
+    "scratch": {
+     "op": "eigenvalues and vectors",
+     "claimed": 252964192,
+     "peak": 88777216,
+     "over": 0,
+     "unplanned": 0
+    },
+    "wset_before": 196857856,
+    "account": {
+     "op": "eigenvalues and vectors",
+     "claimed": 324988192,
+     "grown": 961585152,
+     "unaccounted": 636596960,
+     "unaccounted_resident": 0,
+     "tolerance": 67108864,
+     "samples": 102,
+     "within": false,
+     "within_resident": true
+    },
+    "private_before": 855388160,
+    "kernel_peak_after": 1833807872,
+    "sampled_peak": 1833799680,
+    "sampled_wset": 443842560,
+    "private_after": 1689231360,
+    "peak_wset_after": 443842560,
+    "wset_after": 371638272
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.5241752000001725,
+    "max": 1.5970078999998805,
+    "mean": 1.5605915500000265,
+    "stddev": 0.05150049606191898,
+    "rounds": 2,
+    "median": 1.5605915500000265,
+    "iqr": 0.03641634999985399,
+    "q1": 1.5423833750000995,
+    "q3": 1.5787997249999535,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.5241752000001725,
+    "hd15iqr": 1.5970078999998805,
+    "ops": 0.6407826570635878,
+    "total": 3.121183100000053,
+    "iterations": 1,
+    "data": [
+     1.5241752000001725,
+     1.5970078999998805
+    ]
+   }
+  },
+  {
+   "group": "held_against_plan_pc_2",
+   "name": "eigh:3000 call 2[op=eigh:3000 call 2]",
+   "fullname": "held_against_plan_pc_2::held_against_plan_pc_2::eigh:3000 call 2[op=eigh:3000 call 2]",
+   "params": {
+    "op": "eigh:3000 call 2"
+   },
+   "param": "eigh:3000 call 2",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_wset_before": 443842560,
+    "kernel_peak_before": 1833807872,
+    "scratch": {
+     "op": "eigenvalues and vectors",
+     "claimed": 252964192,
+     "peak": 72000000,
+     "over": 0,
+     "unplanned": 0
+    },
+    "wset_before": 371630080,
+    "account": {
+     "op": "eigenvalues and vectors",
+     "claimed": 324988192,
+     "grown": 288600064,
+     "unaccounted": 0,
+     "unaccounted_resident": 0,
+     "tolerance": 67108864,
+     "samples": 98,
+     "within": true,
+     "within_resident": true
+    },
+    "private_before": 1689198592,
+    "kernel_peak_after": 1833807872,
+    "sampled_peak": 1833799680,
+    "sampled_wset": 515842048,
+    "private_after": 1689231360,
+    "peak_wset_after": 515842048,
+    "wset_after": 371646464
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.528574200001458,
+    "max": 1.6109644999996817,
+    "mean": 1.5697693500005698,
+    "stddev": 0.05825873983273803,
+    "rounds": 2,
+    "median": 1.5697693500005698,
+    "iqr": 0.04119514999911189,
+    "q1": 1.5491717750010139,
+    "q3": 1.5903669250001258,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.528574200001458,
+    "hd15iqr": 1.6109644999996817,
+    "ops": 0.6370362626838376,
+    "total": 3.1395387000011397,
+    "iterations": 1,
+    "data": [
+     1.6109644999996817,
+     1.528574200001458
+    ]
+   }
+  },
+  {
+   "group": "held_against_plan_pc_2",
+   "name": "svd:3000 call 1[op=svd:3000 call 1]",
+   "fullname": "held_against_plan_pc_2::held_against_plan_pc_2::svd:3000 call 1[op=svd:3000 call 1]",
+   "params": {
+    "op": "svd:3000 call 1"
+   },
+   "param": "svd:3000 call 1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_wset_before": 197378048,
+    "kernel_peak_before": 855957504,
+    "scratch": {
+     "op": "singular value decomp.",
+     "claimed": 469060160,
+     "peak": 232777216,
+     "over": 0,
+     "unplanned": 0
+    },
+    "wset_before": 197378048,
+    "account": {
+     "op": "singular value decomp.",
+     "claimed": 613084160,
+     "grown": 1250217984,
+     "unaccounted": 637133824,
+     "unaccounted_resident": 0,
+     "tolerance": 67108864,
+     "samples": 354,
+     "within": false,
+     "within_resident": true
+    },
+    "private_before": 855957504,
+    "kernel_peak_after": 2123022336,
+    "sampled_peak": 2123014144,
+    "sampled_wset": 643244032,
+    "private_after": 1906286592,
+    "peak_wset_after": 643244032,
+    "wset_after": 590770176
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.66210940000019,
+    "max": 5.671926999999414,
+    "mean": 5.667018199999802,
+    "stddev": 0.006942091534428053,
+    "rounds": 2,
+    "median": 5.667018199999802,
+    "iqr": 0.0049087999996118015,
+    "q1": 5.664563799999996,
+    "q3": 5.669472599999608,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 5.66210940000019,
+    "hd15iqr": 5.671926999999414,
+    "ops": 0.17645964150953933,
+    "total": 11.334036399999604,
+    "iterations": 1,
+    "data": [
+     5.66210940000019,
+     5.671926999999414
+    ]
+   }
+  },
+  {
+   "group": "held_against_plan_pc_2",
+   "name": "svd:3000 call 2[op=svd:3000 call 2]",
+   "fullname": "held_against_plan_pc_2::held_against_plan_pc_2::svd:3000 call 2[op=svd:3000 call 2]",
+   "params": {
+    "op": "svd:3000 call 2"
+   },
+   "param": "svd:3000 call 2",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_wset_before": 643244032,
+    "kernel_peak_before": 2123022336,
+    "scratch": {
+     "op": "singular value decomp.",
+     "claimed": 469060160,
+     "peak": 216000000,
+     "over": 0,
+     "unplanned": 0
+    },
+    "wset_before": 429957120,
+    "account": {
+     "op": "singular value decomp.",
+     "claimed": 613084160,
+     "grown": 577126400,
+     "unaccounted": 0,
+     "unaccounted_resident": 0,
+     "tolerance": 67108864,
+     "samples": 353,
+     "within": true,
+     "within_resident": true
+    },
+    "private_before": 1745100800,
+    "kernel_peak_after": 2123022336,
+    "sampled_peak": 2106208256,
+    "sampled_wset": 770613248,
+    "private_after": 1889472512,
+    "peak_wset_after": 770613248,
+    "wset_after": 574152704
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.548778099997435,
+    "max": 5.683902100001433,
+    "mean": 5.616340099999434,
+    "stddev": 0.09554709670387801,
+    "rounds": 2,
+    "median": 5.616340099999434,
+    "iqr": 0.06756200000199897,
+    "q1": 5.582559099998434,
+    "q3": 5.650121100000433,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 5.548778099997435,
+    "hd15iqr": 5.683902100001433,
+    "ops": 0.17805189539716457,
+    "total": 11.232680199998867,
+    "iterations": 1,
+    "data": [
+     5.548778099997435,
+     5.683902100001433
+    ]
+   }
+  },
+  {
+   "group": "held_against_plan_pc_2",
+   "name": "expm:3000 call 1[op=expm:3000 call 1]",
+   "fullname": "held_against_plan_pc_2::held_against_plan_pc_2::expm:3000 call 1[op=expm:3000 call 1]",
+   "params": {
+    "op": "expm:3000 call 1"
+   },
+   "param": "expm:3000 call 1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_wset_before": 197685248,
+    "kernel_peak_before": 856289280,
+    "scratch": {
+     "op": "matrix exponential",
+     "claimed": 664777216,
+     "peak": 664801216,
+     "over": 0,
+     "unplanned": 0
+    },
+    "wset_before": 197685248,
+    "account": {
+     "op": "matrix exponential",
+     "claimed": 736777216,
+     "grown": 1483239424,
+     "unaccounted": 746818560,
+     "unaccounted_resident": 20999168,
+     "tolerance": 67108864,
+     "samples": 68,
+     "within": false,
+     "within_resident": true
+    },
+    "private_before": 856289280,
+    "kernel_peak_after": 2339942400,
+    "sampled_peak": 2339934208,
+    "sampled_wset": 1025875968,
+    "private_after": 1817919488,
+    "peak_wset_after": 1028022272,
+    "wset_after": 507138048
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.99656590000086,
+    "max": 1.0560536999983015,
+    "mean": 1.0263097999995807,
+    "stddev": 0.04206422677605995,
+    "rounds": 2,
+    "median": 1.0263097999995807,
+    "iqr": 0.029743899998720735,
+    "q1": 1.0114378500002204,
+    "q3": 1.041181749998941,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.99656590000086,
+    "hd15iqr": 1.0560536999983015,
+    "ops": 0.9743646606515971,
+    "total": 2.0526195999991614,
+    "iterations": 1,
+    "data": [
+     0.99656590000086,
+     1.0560536999983015
+    ]
+   }
+  },
+  {
+   "group": "held_against_plan_pc_2",
+   "name": "expm:3000 call 2[op=expm:3000 call 2]",
+   "fullname": "held_against_plan_pc_2::held_against_plan_pc_2::expm:3000 call 2[op=expm:3000 call 2]",
+   "params": {
+    "op": "expm:3000 call 2"
+   },
+   "param": "expm:3000 call 2",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_wset_before": 1028022272,
+    "kernel_peak_before": 2339942400,
+    "scratch": {
+     "op": "matrix exponential",
+     "claimed": 648000000,
+     "peak": 648024000,
+     "over": 0,
+     "unplanned": 0
+    },
+    "wset_before": 435118080,
+    "account": {
+     "op": "matrix exponential",
+     "claimed": 720000000,
+     "grown": 793419776,
+     "unaccounted": 73419776,
+     "unaccounted_resident": 72834048,
+     "tolerance": 67108864,
+     "samples": 65,
+     "within": false,
+     "within_resident": false
+    },
+    "private_before": 1745719296,
+    "kernel_peak_after": 2339942400,
+    "sampled_peak": 2323116032,
+    "sampled_wset": 1011900416,
+    "private_after": 1817919488,
+    "peak_wset_after": 1028022272,
+    "wset_after": 507789312
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.0363891999986663,
+    "max": 1.0521885000016482,
+    "mean": 1.0442888500001573,
+    "stddev": 0.011171792170109149,
+    "rounds": 2,
+    "median": 1.0442888500001573,
+    "iqr": 0.007899650001490954,
+    "q1": 1.0403390249994118,
+    "q3": 1.0482386750009027,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.0363891999986663,
+    "hd15iqr": 1.0521885000016482,
+    "ops": 0.9575894638728063,
+    "total": 2.0885777000003145,
+    "iterations": 1,
+    "data": [
+     1.0521885000016482,
+     1.0363891999986663
+    ]
+   }
+  }
+ ],
+ "datetime": "2027-01-01T19:33:54.718764+00:00",
+ "version": "5.1.0",
+ "suite": "held_against_plan_pc_2",
+ "argv": [
+  "past_memory_lapack_pc",
+  "held_against_plan_pc_2",
+  "solvers_memory_pc",
+  "reductions_scratch_pc_2"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "r2-08da701f, MSVC 19.51",
+  "pycauset": "C:\\scratch\\r2_08da701f",
+  "script": "c_op.py, first and second call of a process",
+  "sample": "median of one process",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.108
+}
