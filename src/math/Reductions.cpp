@@ -488,20 +488,21 @@ Extremes widest_extremes(const MatrixBase& m) {
 }
 }  // namespace
 
-std::optional<Extremes> kept_extremes(const MatrixBase& m) {
-    const auto slot = extremes_slot(m);
+static std::optional<Extremes> kept_in(const std::optional<ExtremesSlot>& slot) {
     std::any hit;
     if (!slot || !slot->mapper->cache_get(slot->key, hit)) return std::nullopt;
     if (const auto* e = std::any_cast<Extremes>(&hit)) return *e;
     return std::nullopt;
 }
 
+std::optional<Extremes> kept_extremes(const MatrixBase& m) { return kept_in(extremes_slot(m)); }
+
 Extremes extremes(const MatrixBase& m) {
-    if (const auto e = kept_extremes(m)) {
+    const auto slot = extremes_slot(m);
+    if (const auto e = kept_in(slot)) {
         derived_cache::hits().fetch_add(1, std::memory_order_relaxed);
         return *e;
     }
-    const auto slot = extremes_slot(m);
     const uint64_t version = slot ? slot->mapper->version() : 0;
     return core::Plan::answer([&] {
         const Extremes e = extremes_compute(m);
@@ -618,9 +619,10 @@ template void span_magnitudes<std::complex<float>>(StoredMagnitudes&, const std:
 template void span_magnitudes<std::complex<double>>(StoredMagnitudes&, const std::complex<double>*, uint64_t);
 
 namespace {
-// The storage's, whatever the view: the key names the stored values only.
+// The storage's, whatever the view: the key names the stored values only. (Every product asks: short enough that the
+// string allocates nothing.)
 std::string magnitudes_key(const MatrixBase& m) {
-    return std::string("magnitudes|") + dtype_name(m.get_data_type()) + "|" + std::to_string(static_cast<int>(m.get_structure()));
+    return {'m', 'a', 'g', '|', static_cast<char>('0' + static_cast<int>(m.get_data_type())), '|', static_cast<char>('0' + static_cast<int>(m.get_structure()))};
 }
 }  // namespace
 

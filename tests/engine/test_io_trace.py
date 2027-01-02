@@ -62,7 +62,7 @@ def test_trace_records_operands_and_kernels():
 
 
 def test_trace_kernels_are_the_engines_log():
-    a = pc.matrix(np.eye(3) * 2.0)
+    a = pc.matrix(np.eye(400) * 2.0)  # (past 1 MiB: a small call weighs no plan)
     native._debug_kernel_log_start()
     pc.determinant(a)
     outer = list(native._debug_kernel_log_stop())

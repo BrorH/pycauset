@@ -54,14 +54,32 @@ core::Route rows_route(uint64_t work, Work need, double passes) {
     r.passes = passes;
     return r;
 }
+
+// Whether all a call makes, holds (`work`) and reads (`in`, and the `n` storages `named(i)`) is small: below
+// budget::kSmallBytes each, in memory and resident whatever the room, so its plan is the trivial one. (In a preview, a call
+// that reads what an earlier step would have made is a step too, whatever its size: the preview goes on past it.)
+template <typename In, typename Named>
+bool small_call(const core::Stores& makes, uint64_t work, const In& in, const Named& named, int n) {
+    bool tiny = std::max(makes.largest(), work) < core::budget::kSmallBytes;
+    const auto read = [&](const core::Operand& o) { tiny = tiny && o.bytes < core::budget::kSmallBytes && !core::Plan::only_imagined(o); };
+    for (int i = 0; tiny && i < n; ++i) read(named(i));
+    for (const MatrixBase* m : in)
+        if (tiny && m) storages_of(*m, read);
+    return tiny;
+}
+// The largest of what a routine's route in memory (its first) holds beside its results, each part's of a composed one.
+uint64_t held_in_memory(const core::Cost& c) {
+    uint64_t most = c.largest();
+    for (int p = 0; p < c.n_parts; ++p) most = std::max(most, held_in_memory(*c.parts[p].cost));
+    if (c.n_parts) return most;
+    const core::Route& r = c.routes[0];
+    return std::max({most, r.work_want, r.work_min, r.temp_bytes});
+}
 }  // namespace
 
 core::Plan entry_plan(const EntryCost& c) {
-    bool tiny = c.largest() < core::budget::kSmallBytes && c.work < core::budget::kSmallBytes;
-    for (const MatrixBase* m : c.in)
-        if (tiny && m) storages_of(*m, [&](const core::Operand& o) { tiny = tiny && o.bytes < core::budget::kSmallBytes; });
-    for (const core::Operand& o : c.storages) tiny = tiny && o.bytes < core::budget::kSmallBytes;
-    if (tiny) return core::Plan(static_cast<const core::Stores&>(c));
+    if (small_call(c, c.work, c.in, [&](int i) { return c.storages[static_cast<size_t>(i)]; }, static_cast<int>(c.storages.size())))
+        return core::Plan(c, c.work);
     std::vector<core::Operand> ops;
     operands_of(c.in, ops);
     ops.insert(ops.end(), c.storages.begin(), c.storages.end());
@@ -100,6 +118,10 @@ std::unique_ptr<MatrixBase> made_matrix(const core::Shape& shape, core::How how)
 std::unique_ptr<VectorBase> made_vector(uint64_t n, DataType dtype, core::How how) { return new_vector(n, dtype, how).out; }
 
 core::Plan entry_plan(std::initializer_list<const MatrixBase*> reads, core::Cost&& cost, core::Plan::Handed part) {
+    // (A part handed its decision has one to take; the parts of a small composed call are small calls. Where a request puts
+    // small storages in files too, a routine has a route to choose; a family's one route it has not.)
+    if (!part && !core::Plan::small_in_files() && small_call(cost, held_in_memory(cost), reads, [&](int i) { return cost.operand(i); }, cost.n_operands))
+        return core::Plan(cost, cost.n_parts ? 0 : std::max(cost.routes[0].work_want, cost.routes[0].work_min));
     std::vector<core::Operand> ops;
     for (int i = 0; i < cost.n_operands; ++i) ops.push_back(cost.operand(i));
     if (cost.n_parts == 0) {

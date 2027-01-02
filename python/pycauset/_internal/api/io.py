@@ -408,11 +408,12 @@ def _write_npy(obj: Any, f: Any, dtype: Any, staging: Any, path: Path, what: str
         _persistence._write_payload(src, staging.part, f.tell(), path)
         return
     step = _panel_rows(width * item.itemsize)
-    with _native._file_plan(src, nbytes):
-        _write_npy_values(src, f, dtype, item, staging, path, step)
+    with _native._file_plan(src, nbytes) as plan:
+        _write_npy_values(src, f, dtype, item, staging, path, step, plan)
 
 
-def _write_npy_values(src: Any, f: Any, dtype: Any, item: Any, staging: Any, path: Path, step: int) -> None:
+def _write_npy_values(src: Any, f: Any, dtype: Any, item: Any, staging: Any, path: Path, step: int,
+                      plan: Any) -> None:
     """`_write_npy`'s payload for values that are not the storage's bytes, under its plan."""
     # Any other matrix in its own dtype: written out dense straight into the payload, each value
     # written once (a panel was a new storage first: past the memory a file of its own, 600).
@@ -425,8 +426,12 @@ def _write_npy_values(src: Any, f: Any, dtype: Any, item: Any, staging: Any, pat
         except OSError as e:
             raise OSError(e.errno, e.strerror, str(path)) from None
     n = len(src)
+    own = _export_guard._numpy_dtype(src.dtype)
+    row = (src.shape[1] if len(src.shape) > 1 else 1) * (own.itemsize + (item.itemsize if item != own else 0))
     for i in range(0, n, step):
-        f.write(memoryview(_export_guard.own_values(src[i:min(n, i + step)], dtype)).cast("B"))
+        panel = src[i:min(n, i + step)]
+        if not plan.holds(panel, len(panel) * row):  # (its array, and the one converted to `dtype`)
+            f.write(memoryview(_export_guard.own_values(panel, dtype)).cast("B"))
 
 
 def load_npy(path: str | Path, *, mmap_mode: str | None = "c") -> Any:
