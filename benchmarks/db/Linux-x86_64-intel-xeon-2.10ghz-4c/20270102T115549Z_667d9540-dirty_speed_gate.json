@@ -1,0 +1,284 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5796",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868573184,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "667d95409a5bd40616fb0a8f44e9098f9bc94f38",
+  "time": "2027-01-02T11:31:04+00:00",
+  "author_time": "2027-01-02T12:31:04+01:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-7k1t06",
+  "subject": "A small call weighs no memory plan, whichever cost its entry states (#1244)"
+ },
+ "benchmarks": [
+  {
+   "group": "instructions",
+   "name": "int8 A*B",
+   "fullname": "speed_gate::instructions::int8 A*B",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 7421549.0,
+    "max": 7421549.0,
+    "mean": 7421549.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 7421549.0,
+    "iqr": 0.0,
+    "q1": 7421549.0,
+    "q3": 7421549.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 7421549.0,
+    "hd15iqr": 7421549.0,
+    "ops": 1.3474276057464553e-07,
+    "total": 7421549.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "int8 sum axis1",
+   "fullname": "speed_gate::instructions::int8 sum axis1",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 578309.0,
+    "max": 578309.0,
+    "mean": 578309.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 578309.0,
+    "iqr": 0.0,
+    "q1": 578309.0,
+    "q3": 578309.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 578309.0,
+    "hd15iqr": 578309.0,
+    "ops": 1.7291793833400483e-06,
+    "total": 578309.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "int64 A+B, computed",
+   "fullname": "speed_gate::instructions::int64 A+B, computed",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 17454145.0,
+    "max": 17454145.0,
+    "mean": 17454145.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 17454145.0,
+    "iqr": 0.0,
+    "q1": 17454145.0,
+    "q3": 17454145.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 17454145.0,
+    "hd15iqr": 17454145.0,
+    "ops": 5.729298112282211e-08,
+    "total": 17454145.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "uint8 A*B",
+   "fullname": "speed_gate::instructions::uint8 A*B",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 7067539.0,
+    "max": 7067539.0,
+    "mean": 7067539.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 7067539.0,
+    "iqr": 0.0,
+    "q1": 7067539.0,
+    "q3": 7067539.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 7067539.0,
+    "hd15iqr": 7067539.0,
+    "ops": 1.4149196771323088e-07,
+    "total": 7067539.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "uint8 sum axis1",
+   "fullname": "speed_gate::instructions::uint8 sum axis1",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 504967.0,
+    "max": 504967.0,
+    "mean": 504967.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 504967.0,
+    "iqr": 0.0,
+    "q1": 504967.0,
+    "q3": 504967.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 504967.0,
+    "hd15iqr": 504967.0,
+    "ops": 1.9803274273368358e-06,
+    "total": 504967.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "float32 A.T[idx]",
+   "fullname": "speed_gate::instructions::float32 A.T[idx]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 4122287.0,
+    "max": 4122287.0,
+    "mean": 4122287.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4122287.0,
+    "iqr": 0.0,
+    "q1": 4122287.0,
+    "q3": 4122287.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4122287.0,
+    "hd15iqr": 4122287.0,
+    "ops": 2.425837890471964e-07,
+    "total": 4122287.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "float64 svd",
+   "fullname": "speed_gate::instructions::float64 svd",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 19049948.0,
+    "max": 19049948.0,
+    "mean": 19049948.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 19049948.0,
+    "iqr": 0.0,
+    "q1": 19049948.0,
+    "q3": 19049948.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 19049948.0,
+    "hd15iqr": 19049948.0,
+    "ops": 5.249358160977657e-08,
+    "total": 19049948.0,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2027-01-02T11:55:49.134380+00:00",
+ "version": "5.1.0",
+ "suite": "speed_gate",
+ "argv": [
+  "/tmp/f7/base",
+  "/tmp/f7/gov",
+  "--cases",
+  "int8 sum axis1,int8 A*B,int64 A+B,float64 svd,float32 A.T[idx]",
+  "--jobs",
+  "2"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "tool": "valgrind callgrind",
+  "threads": 1,
+  "n": 1024,
+  "reps": 6,
+  "build": "/tmp/f7/gov",
+  "env": {
+   "PYCAUSET_GUARD_PID": "32262"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 0.215
+}
