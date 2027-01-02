@@ -3,7 +3,9 @@
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
 #include <algorithm>
+#include <charconv>
 #include <fstream>
+#include <string_view>
 
 #include <mutex>
 
@@ -38,49 +40,73 @@ namespace {
 // When refresh_system_stats last read the system (0: read on the next call).
 std::atomic<int64_t> g_stats_ns{0};
 
-std::optional<uint64_t> read_u64(const std::string& path) {
-    std::ifstream f(path);
-    std::string word;
-    if (!(f >> word) || word == "max") return std::nullopt;
-    try {
-        return static_cast<uint64_t>(std::stoull(word));
-    } catch (const std::exception&) {
-        return std::nullopt;
-    }
+// A file of /proc or of a cgroup, whole, and the figures in it: one read and a search for each figure. Taken from the stream
+// a word at a time, every word of every line, a reading was 73,000 instructions, more than most calls that ask for it.
+std::string text_of(const std::string& path) {
+    std::ifstream f(path, std::ios::binary);
+    std::string text;
+    char part[4096];
+    while (f.read(part, sizeof part), f.gcount() > 0) text.append(part, static_cast<size_t>(f.gcount()));
+    return text;
 }
+// The number at `at`, past blanks, which then stands behind it. None: no number ("max", the end of the text).
+std::optional<uint64_t> number(std::string_view text, size_t& at) {
+    at = std::min(text.find_first_not_of(" \t", at), text.size());
+    uint64_t v = 0;
+    const auto [end, error] = std::from_chars(text.data() + at, text.data() + text.size(), v);
+    if (error != std::errc()) return std::nullopt;
+    at = static_cast<size_t>(end - text.data());
+    return v;
+}
+std::optional<uint64_t> number(std::string_view text) {
+    size_t at = 0;
+    return number(text, at);
+}
+// The number on the line that starts with the word `key`; 0 without one.
+uint64_t figure(std::string_view text, std::string_view key) {
+    for (size_t at = text.find(key); at != std::string_view::npos; at = text.find(key, at + 1)) {
+        const size_t end = at + key.size();
+        if ((at == 0 || text[at - 1] == '\n') && end < text.size() && text[end] == ' ') return number(text.substr(end)).value_or(0);
+    }
+    return 0;
+}
+
+#if !defined(_WIN32) && !defined(__APPLE__)
+// This process's resident bytes: private memory, and pages of mapped files (statm's shared: RssFile + RssShmem).
+struct OwnPages {
+    uint64_t anonymous = 0, files = 0;
+};
+OwnPages own_pages() {
+    const std::string text = text_of("/proc/self/statm");
+    size_t at = 0;
+    number(text, at);  // (the address space)
+    const uint64_t resident = number(text, at).value_or(0), shared = std::min(resident, number(text, at).value_or(0));
+    const uint64_t page = static_cast<uint64_t>(sysconf(_SC_PAGESIZE));
+    return {(resident - shared) * page, shared * page};
+}
+#endif
 }  // namespace
 
 bool read_psi_totals(const std::string& path, uint64_t& some_us, uint64_t& full_us) {
-    std::ifstream f(path);
-    if (!f) return false;
-    std::string kind, field;
-    bool some = false, full = false;
-    while (f >> kind) {
-        // kind avg10=.. avg60=.. avg300=.. total=N
-        for (int i = 0; i < 4 && (f >> field); ++i) {
-            if (field.rfind("total=", 0) != 0) continue;
-            uint64_t v = 0;
-            try {
-                v = std::stoull(field.substr(6));
-            } catch (const std::exception&) {
-                return false;
-            }
-            if (kind == "some") some_us = v, some = true;
-            else if (kind == "full") full_us = v, full = true;
-        }
-    }
-    return some && full;
+    const std::string text = text_of(path);
+    // kind avg10=.. avg60=.. avg300=.. total=N
+    const auto total = [&](const char* kind, uint64_t& us) {
+        size_t at = text.find("total=", std::min(text.find(kind), text.size()));
+        if (at == std::string::npos) return false;
+        const auto v = number(text, at += 6);
+        if (v) us = *v;
+        return v.has_value();
+    };
+    return total("some ", some_us) && total("full ", full_us);
 }
 
 std::optional<CgroupMemory> read_cgroup_memory(const std::string& self_cgroup_file, const std::string& cgroup_root) {
-    std::ifstream self(self_cgroup_file);
-    std::string line;
     std::optional<CgroupMemory> best;
     auto consider = [&](const std::string& dir, const char* limit_name, const char* usage_name, const char* prefix) {
-        const auto limit = read_u64(dir + "/" + limit_name);
+        const auto limit = number(text_of(dir + "/" + limit_name));
         // v1 reports "no limit" as a huge number (PAGE_COUNTER_MAX pages).
         if (!limit || *limit >= (uint64_t{1} << 62)) return;
-        uint64_t usage = read_u64(dir + "/" + usage_name).value_or(0);
+        uint64_t usage = number(text_of(dir + "/" + usage_name)).value_or(0);
         // Usage counts the page cache. Its clean part, active or inactive, is reclaimed before an
         // OOM kill, as MemAvailable counts it on the host; dirty and under-writeback pages are
         // not (yet). Counting only the inactive part as room (the working-set figure docker and
@@ -90,13 +116,9 @@ std::optional<CgroupMemory> read_cgroup_memory(const std::string& self_cgroup_fi
         // hierarchical total_active_file / total_inactive_file / total_dirty / total_writeback.
         const std::string p = prefix;
         const bool v1 = !p.empty();
-        std::ifstream stat(dir + "/memory.stat");
-        std::string key;
-        uint64_t value = 0, file = 0, unclean = 0;
-        while (stat >> key >> value) {
-            if (key == p + "active_file" || key == p + "inactive_file") file += value;
-            else if (key == (v1 ? p + "dirty" : "file_dirty") || key == (v1 ? p + "writeback" : "file_writeback")) unclean += value;
-        }
+        const std::string stat = text_of(dir + "/memory.stat");
+        const uint64_t file = figure(stat, p + "active_file") + figure(stat, p + "inactive_file");
+        const uint64_t unclean = figure(stat, v1 ? p + "dirty" : "file_dirty") + figure(stat, v1 ? p + "writeback" : "file_writeback");
         const uint64_t reclaimable = std::min(usage, file > unclean ? file - unclean : 0);
         usage -= reclaimable;
         if (!best || (*limit > usage ? *limit - usage : 0) < (best->limit > best->usage ? best->limit - best->usage : 0)) {
@@ -111,7 +133,9 @@ std::optional<CgroupMemory> read_cgroup_memory(const std::string& self_cgroup_fi
             rel = rel.substr(0, rel.find_last_of('/'));
         }
     };
-    while (std::getline(self, line)) {
+    const std::string self = text_of(self_cgroup_file) + "\n";
+    for (size_t start = 0, end; (end = self.find('\n', start)) != std::string::npos; start = end + 1) {
+        const std::string line = self.substr(start, end - start);
         // "hierarchy-id:controllers:path"; v2 is "0::path".
         const auto a = line.find(':'), b = line.find(':', a + 1);
         if (a == std::string::npos || b == std::string::npos) continue;
@@ -208,20 +232,8 @@ void MemoryGovernor::refresh_system_stats() const {
     // bit-matrix operations to disk/streaming. Use MemAvailable from
     // /proc/meminfo (the kernel's "memory available without swapping" estimate)
     // instead. Fall back to sysinfo() if /proc/meminfo is unavailable.
-    uint64_t mem_available = 0;
-    uint64_t mem_total = 0;
-    {
-        std::ifstream meminfo("/proc/meminfo");
-        std::string key;
-        uint64_t kb = 0;
-        while (meminfo >> key) {
-            if (key == "MemAvailable:") {
-                if (meminfo >> kb) mem_available = kb * 1024;
-            } else if (key == "MemTotal:") {
-                if (meminfo >> kb) mem_total = kb * 1024;
-            }
-        }
-    }
+    const std::string meminfo = text_of("/proc/meminfo");
+    uint64_t mem_available = figure(meminfo, "MemAvailable:") * 1024, mem_total = figure(meminfo, "MemTotal:") * 1024;
     const bool from_meminfo = mem_available != 0;
     if (mem_available == 0) {
         struct sysinfo info;
@@ -236,12 +248,7 @@ void MemoryGovernor::refresh_system_stats() const {
     // Windows (get_available_system_ram): MemAvailable counts the whole file cache as available,
     // and a cgroup's room its clean part, so they are taken off (from the cgroup's at most
     // that clean part: dirty pages are in its usage already).
-    uint64_t own_files = 0;
-    {
-        std::ifstream statm("/proc/self/statm");
-        uint64_t size = 0, resident = 0, shared = 0;
-        if (statm >> size >> resident >> shared) own_files = std::min(resident, shared) * static_cast<uint64_t>(sysconf(_SC_PAGESIZE));
-    }
+    const uint64_t own_files = own_pages().files;
     if (from_meminfo) mem_available -= std::min(mem_available, own_files);  // (sysinfo's free RAM has no cache)
     if (const auto cg = read_cgroup_memory()) {
         // The cgroup's room (limit minus working set).
@@ -287,14 +294,8 @@ ProcessPrivate read_process_private() {
         p.resident = pmc.PrivateWorkingSetSize != 0 ? pmc.PrivateWorkingSetSize : pmc.ex.PrivateUsage;
     }
 #elif !defined(__APPLE__)
-    // statm's resident less shared: RssAnon (shared is RssFile + RssShmem). One read, no parsing
-    // of /proc/self/status: the account's sampler reads it every few milliseconds during a call.
-    std::ifstream statm("/proc/self/statm");
-    uint64_t size = 0, resident = 0, shared = 0;
-    if (statm >> size >> resident >> shared) {
-        const uint64_t page = static_cast<uint64_t>(sysconf(_SC_PAGESIZE));
-        p.committed = p.resident = (resident - std::min(resident, shared)) * page;
-    }
+    // One read, no parsing of /proc/self/status: the account's sampler reads it every few milliseconds during a call.
+    p.committed = p.resident = own_pages().anonymous;
 #endif
     return p;
 }
@@ -464,24 +465,11 @@ PressureReading MemoryGovernor::read_pressure() const {
         r.stall = st.some_ema;
         r.full_stall = st.full_ema;
     }
-    {
-        std::ifstream meminfo("/proc/meminfo");
-        std::string key;
-        uint64_t kb = 0;
-        while (meminfo >> key >> kb) {
-            if (key == "Dirty:" || key == "Writeback:") r.system_dirty += kb * 1024;
-            meminfo.ignore(64, '\n');
-        }
-    }
-    {
-        std::ifstream statm("/proc/self/statm");
-        uint64_t size = 0, resident = 0, shared = 0;
-        if (statm >> size >> resident >> shared) {
-            const uint64_t page = static_cast<uint64_t>(sysconf(_SC_PAGESIZE));
-            r.process_private = (resident - std::min(resident, shared)) * page;
-            r.process_file_resident = std::min(resident, shared) * page;
-        }
-    }
+    const std::string meminfo = text_of("/proc/meminfo");
+    r.system_dirty = (figure(meminfo, "Dirty:") + figure(meminfo, "Writeback:")) * 1024;
+    const OwnPages own = own_pages();
+    r.process_private = own.anonymous;
+    r.process_file_resident = own.files;
 #endif
     // The levels. High: the available memory below the floor, the OS's low-memory signal, or
     // tasks waiting for memory a large part of the time (PSI: a third of the time for some task,

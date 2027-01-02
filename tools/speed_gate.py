@@ -7,7 +7,7 @@ operands and the engine's background thread are not in the count. (It was the di
 whole runs, with and without the calls: their start-ups differ by more than a small case costs, so
 cheap cases came out at or below zero, catalog 869.) The case's cost is the cheapest of `reps`
 calls, each begun with a fresh reading of the machine's memory: a call that finds the last one
-older than 50 ms takes its own, about 68,000 instructions, and how often depends on the machine's
+older than 50 ms takes its own, about 12,000 instructions, and how often depends on the machine's
 load. A result that would be lazy is computed; a case that leaves one uncomputed is an error, since
 it would count only the building of the expression. Two builds are compared case by case.
 
