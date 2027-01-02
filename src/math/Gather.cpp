@@ -203,15 +203,15 @@ void grid_dense(const DenseMatrix<T>& a, Positions rows, Positions cols, LoopRun
         const MemoryMapper* mp = pin.get();
         const uint64_t pitch = bc * sizeof(T), first = a.row_offset() + cp[0];
         const bool walk = cols.is_run() && mp && !mp->is_pending() && pitch > 0;
-        const uint64_t at0 = static_cast<uint64_t>(base + cp[0] * bc - a.data(PYCAUSET_READ)) * sizeof(T);
-        const std::optional<io::Walk> by = walk ? io::walk_of(a, a.data(PYCAUSET_READ), at0, nc * pitch) : std::nullopt;
+        const access::Layout L = walk ? io::pitched_rows(a.data(PYCAUSET_READ), mp->get_data_size() / pitch, pitch, &a) : access::Layout{};
+        const io::Path path = walk ? io::path_of(mp, L, io::Style::Stream, first, first + nc) : io::Path();
         const auto sorted = [&](auto before) {
             for (uint64_t r = 1; r < nr; ++r)
                 if (before(rp[r], rp[r - 1])) return false;
             return true;
         };
         const bool ordered = rows.step() || sorted(std::less<>()) || sorted(std::greater<>());
-        if (ordered && !by) {
+        if (ordered && !path.by_pieces()) {
             // Rows in order (A.T[::2], A.T[::-3], a slice) of a source in memory: a band's rows in
             // 32 x 32 tiles (the writes down a tile's columns stay in cache; a band of 32 rows at
             // least, or a stored row's line was read a band of rows at a time).
@@ -270,10 +270,8 @@ void grid_dense(const DenseMatrix<T>& a, Positions rows, Positions cols, LoopRun
                         }
                     });
                 };
-                if (by && band.rows >= nr) {
-                    const access::Layout L = io::pitched_rows(a.data(PYCAUSET_READ), mp->get_data_size() / pitch, pitch, true);
-                    io::StoredRows(L, io::pieces_by_bytes(L, first, first + nc, 1, uint64_t{16} << 20), io::Passes::once, {},
-                                   by->explicit_route())
+                if (path.by_pieces() && band.rows >= nr) {
+                    io::StoredRows(L, io::pieces_by_bytes(L, first, first + nc, 1, uint64_t{16} << 20), path)
                         .for_each([&](const io::RowPiece& q) {
                             columns(q.r0 - first, q.r1 - first, reinterpret_cast<const T*>(q.data) + a.col_offset());
                         });

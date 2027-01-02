@@ -469,9 +469,8 @@ void bind_diagnostics(py::module_& m) {
         pycauset::io::Pieces pieces{starts};
         pieces.backward = backward;
         for (size_t p = 0; p < j0.size(); ++p) pieces.cols.push_back({j0[p], j1[p]});
-        const auto route = pycauset::io::explicit_route(&a, L->base);
         std::vector<double> sums(j0.size(), 0.0);
-        pycauset::io::StoredRows(*L, std::move(pieces), pycauset::io::Passes::once, {}, route ? &*route : nullptr)
+        pycauset::io::StoredRows(*L, std::move(pieces), pycauset::io::path_of(&a, *L, pycauset::io::Style::Stream))
             .for_each([&](const pycauset::io::RowPiece& q) {
                 const double* x = reinterpret_cast<const double*>(q.data);
                 for (uint64_t r = q.r0; r < q.r1; ++r)
@@ -496,10 +495,10 @@ void bind_diagnostics(py::module_& m) {
                 for (uint64_t k = 0; k < L->bytes / sizeof(double); k += 512 / sizeof(double)) sum += x[k];
                 return py::float_(sum);
             }
-            const auto route = pycauset::io::explicit_route(&a, L->base);
+            const pycauset::io::Path path = pycauset::io::path_of(&a, *L, pycauset::io::Style::Stream);
             for (int pass = 0; pass < 2; ++pass)
                 pycauset::io::StoredRows(*L, pycauset::io::pieces_by_bytes(*L, 0, rows, 1, std::max<uint64_t>(L->bytes / 16, 4096)),
-                                         pycauset::io::Passes::once, {}, route ? &*route : nullptr)
+                                         path)
                     .for_each([&](const pycauset::io::RowPiece& q) {
                         const double* x = reinterpret_cast<const double*>(q.data);
                         for (uint64_t k = 0; k < (q.r1 - q.r0) * cols; ++k) sum += x[k];

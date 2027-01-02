@@ -599,21 +599,21 @@ static uint64_t own(const ElementwiseRows& s, const MatrixBase& x, uint64_t b) {
 }
 
 // The files s's bytes between the boundaries `at` are read from (a pending operand's own, in turn).
-static void inputs_of(const ElementwiseRows& s, const std::vector<uint64_t>& at, std::vector<io::MadeInput>& out) {
+static void inputs_of(const ElementwiseRows& s, const std::vector<uint64_t>& at, std::vector<io::MadeInput>& out,
+                      std::vector<const MemoryMapper*>& seen) {
     for (const MatrixBase* x : {s.a.get(), s.b.get()}) {
         if (!x) continue;
         std::vector<uint64_t> in(at.size());
         for (size_t k = 0; k < at.size(); ++k) in[k] = own(s, *x, at[k]);
         if (x->shared_mapper()->is_pending()) {
-            if (const auto inner = elementwise_rows(*x)) inputs_of(*inner, in, out);
+            if (const auto inner = elementwise_rows(*x)) inputs_of(*inner, in, out, seen);
             continue;
         }
         const MemoryMapper* m = x->require_mapper();
-        const auto* base = static_cast<const char*>(m->get_data(PYCAUSET_READ));
-        const access::Layout bytes = io::pitched_rows(base, m->get_data_size(), 1, x);
-        if (!bytes.file || std::any_of(out.begin(), out.end(), [&](const io::MadeInput& i) { return i.bytes.base == base; }))
-            continue;  // (one storage twice, S + S: walked once)
-        out.push_back({bytes, std::move(in), core::choose_read_route(*m)});
+        const access::Layout bytes = io::bytes_of(*m);
+        if (!bytes.file || std::find(seen.begin(), seen.end(), m) != seen.end()) continue;  // (one storage twice, S + S: walked once)
+        seen.push_back(m);
+        out.push_back({bytes, std::move(in), io::path_of(m, bytes, io::Style::Sweeps)});
     }
 }
 
@@ -708,7 +708,8 @@ io::MadeRows made_rows(const ElementwiseRows& s) {
             },
             [](const void* c, const std::vector<uint64_t>& at) {
                 std::vector<io::MadeInput> out;
-                inputs_of(*static_cast<const ElementwiseRows*>(c), at, out);
+                std::vector<const MemoryMapper*> seen;
+                inputs_of(*static_cast<const ElementwiseRows*>(c), at, out, seen);
                 return out;
             },
             &s};

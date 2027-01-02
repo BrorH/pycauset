@@ -1,6 +1,6 @@
 // The stored-rows source (core/StoredRows.hpp): the routine's pieces, in its order, at their
 // stored rows' addresses, for dense and packed layouts, windows (a run), backward walks and empty
-// ones, in RAM and flagged as a file, whatever it says of its passes.
+// ones, in RAM and flagged as a file, whatever its style.
 #include <gtest/gtest.h>
 
 #include <cstdint>
@@ -14,15 +14,28 @@
 #include <vector>
 
 #include "../src/compute/ooc/Panels.hpp"
-#include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/ReadRoute.hpp"
 #include "pycauset/core/StoredRows.hpp"
 
 using namespace pycauset;
 
+// The path of a file that the test opened itself (path_of takes an engine's storage).
+namespace pycauset::io {
+struct PathOfTest {
+    static Path make(const core::ReadRoute& route) {
+        Path p;
+        p.route_ = route, p.asked_ = true;
+        return p;
+    }
+};
+}  // namespace pycauset::io
+
 namespace {
 
 using Seen = std::vector<std::tuple<size_t, uint64_t, uint64_t, const char*>>;
+
+// The path of bytes of no storage (the mapped half of the table).
+io::Path path(const access::Layout& L, io::Style style) { return io::path_of(static_cast<const MemoryMapper*>(nullptr), L, style); }
 
 void expect_walk(const access::Layout& L, const std::vector<uint64_t>& starts, uint64_t run, bool backward) {
     Seen want;
@@ -31,9 +44,9 @@ void expect_walk(const access::Layout& L, const std::vector<uint64_t>& starts, u
         const size_t p = backward ? np - 1 - k : k;
         want.emplace_back(p, starts[p], starts[p + 1], L.base + L.offset(starts[p]));
     }
-    for (const io::Passes passes : {io::Passes::once, io::Passes::again}) {
+    for (const io::Style style : {io::Style::Once, io::Style::Stream, io::Style::Sweeps, io::Style::Rewritten, io::Style::Mapped}) {
         Seen got;
-        io::StoredRows(L, io::Pieces{starts, run, backward}, passes).for_each([&](const io::RowPiece& q) {
+        io::StoredRows(L, io::Pieces{starts, run, backward}, path(L, style)).for_each([&](const io::RowPiece& q) {
             got.emplace_back(q.index, q.r0, q.r1, q.data);
         });
         EXPECT_EQ(got, want);
@@ -87,13 +100,13 @@ TEST(StoredRows, AnEmptyWalkCallsNothing) {
     const access::Layout L = dense(buf, 8, 1, 8, 8, true);
     for (const std::vector<uint64_t>& starts : {std::vector<uint64_t>{0}, std::vector<uint64_t>{8}}) {
         int calls = 0;
-        io::StoredRows(L, io::Pieces{starts}, io::Passes::again).for_each([&](const io::RowPiece&) { ++calls; });
+        io::StoredRows(L, io::Pieces{starts}, path(L, io::Style::Sweeps)).for_each([&](const io::RowPiece&) { ++calls; });
         EXPECT_EQ(calls, 0);
     }
     // (No start at all, or starts that fall or pass the stored rows, are the caller's bug.)
-    EXPECT_THROW(io::StoredRows(L, io::Pieces{}, io::Passes::once), std::logic_error);
-    EXPECT_THROW(io::StoredRows(L, io::Pieces{{0, 5, 3}}, io::Passes::once), std::logic_error);
-    EXPECT_THROW(io::StoredRows(L, io::Pieces{{0, 9}}, io::Passes::once), std::logic_error);
+    EXPECT_THROW(io::StoredRows(L, io::Pieces{}), std::logic_error);
+    EXPECT_THROW(io::StoredRows(L, io::Pieces{{0, 5, 3}}), std::logic_error);
+    EXPECT_THROW(io::StoredRows(L, io::Pieces{{0, 9}}), std::logic_error);
 }
 
 TEST(StoredRows, AWindowEndsAtItsLastRowsRun) {
@@ -101,7 +114,7 @@ TEST(StoredRows, AWindowEndsAtItsLastRowsRun) {
     // a stride past it (past the storage: x @ A[::-2] read its own resident pages as 0).
     const std::vector<char> buf(640);
     const access::Layout L = dense(buf, 10, 8, 8, 64, true);
-    const io::StoredRows s(L, io::Pieces{{0, 4, 10}, 16, false}, io::Passes::again);
+    const io::StoredRows s(L, io::Pieces{{0, 4, 10}, 16, false}, path(L, io::Style::Sweeps));
     EXPECT_EQ(s.end_of(4, 10), 9 * 64 + 16);
     EXPECT_EQ(s.end_of(0, 4), 3 * 64 + 16);
     EXPECT_EQ(s.begin_of(4), 4 * 64);
@@ -115,7 +128,7 @@ TEST(StoredRows, ARoutineThatOwnsItsLoopSaysWhereItIs) {
     for (const bool file : {false, true}) {
         const access::Layout L = dense(buf, 1000, 8, 8, 64, file);
         for (const bool backward : {false, true}) {
-            const io::StoredRows s(L, io::Pieces{{0, 100, 600, 1000}, 0, backward}, io::Passes::once);
+            const io::StoredRows s(L, io::Pieces{{0, 100, 600, 1000}, 0, backward}, path(L, io::Style::Reached));
             for (size_t p : {0, 1, 2, 3, 2, 0}) {
                 EXPECT_NO_THROW(s.reached(p));
                 EXPECT_NO_THROW(s.reached(p, 16, 40));
@@ -125,7 +138,7 @@ TEST(StoredRows, ARoutineThatOwnsItsLoopSaysWhereItIs) {
     std::vector<uint64_t> offsets{0, 32, 56, 72};
     access::Layout P;
     P.base = buf.data(), P.elem = 8, P.rows = P.cols = 4, P.offsets = offsets.data(), P.bytes = 80, P.file = true;
-    const io::StoredRows packed(P, io::Pieces{{0, 2, 4}}, io::Passes::once);
+    const io::StoredRows packed(P, io::Pieces{{0, 2, 4}}, path(P, io::Style::Reached));
     EXPECT_NO_THROW(packed.reached(0));
     EXPECT_THROW(packed.reached(0, 0, 8), std::logic_error);
 }
@@ -151,20 +164,20 @@ TEST(StoredRows, MadeRowsAreMadeAPieceAtATime) {
                                 x->at = at;
                                 std::vector<uint64_t> half;  // (an input of half the element size)
                                 for (uint64_t b : at) half.push_back(b / 2);
-                                return std::vector<io::MadeInput>{{io::pitched_rows(x->file.data(), 40, 1, true), half}};
+                                return std::vector<io::MadeInput>{{io::pitched_rows(x->file.data(), 40, 1, true), half, path(io::pitched_rows(x->file.data(), 40, 1, true), io::Style::Sweeps)}};
                             },
                             &ctx};
     std::vector<std::pair<uint64_t, uint64_t>> pieces;
-    io::StoredRows(P, io::Pieces{{0, 1, 3, 4}}, io::Passes::once, made).for_each([&](const io::RowPiece& q) {
+    io::StoredRows(P, io::Pieces{{0, 1, 3, 4}}, made).for_each([&](const io::RowPiece& q) {
         pieces.emplace_back(q.r0, q.r1);
         for (uint64_t b = P.offset(q.r0); b < P.offset(q.r1); ++b) EXPECT_EQ(q.data[b - P.offset(q.r0)], static_cast<char>(b));
     });
     EXPECT_EQ(pieces, (std::vector<std::pair<uint64_t, uint64_t>>{{0, 1}, {1, 3}, {3, 4}}));
     EXPECT_EQ(ctx.made, (std::vector<std::pair<uint64_t, uint64_t>>{{0, 32}, {32, 72}, {72, 80}}));
     EXPECT_EQ(ctx.at, (std::vector<uint64_t>{0, 32, 72, 80}));
-    EXPECT_THROW(io::StoredRows(P, io::Pieces{{0, 4}, 0, true}, io::Passes::once, made), std::logic_error);
+    EXPECT_THROW(io::StoredRows(P, io::Pieces{{0, 4}, 0, true}, made), std::logic_error);
     P.file = true;
-    EXPECT_THROW(io::StoredRows(P, io::Pieces{{0, 4}}, io::Passes::once, made), std::logic_error);
+    EXPECT_THROW(io::StoredRows(P, io::Pieces{{0, 4}}, made), std::logic_error);
 }
 
 TEST(StoredRows, PitchedRowsAreADenseLayout) {
@@ -178,28 +191,25 @@ TEST(StoredRows, PitchedRowsAreADenseLayout) {
     expect_walk(L, {0, 2, 7}, 8, true);
 }
 
-TEST(StoredRows, ReadByPiecesOnlyForAFileThatDoesNotStay) {
-    const std::vector<char> buf(4096);
-    EXPECT_FALSE(io::read_by_pieces(false, buf.data(), buf.size()));  // RAM: one piece
-    core::MemoryGovernor& g = core::MemoryGovernor::instance();
-    g.set_available_override(1);  // a full machine: nothing stays
-    const bool full = io::read_by_pieces(true, buf.data(), uint64_t{1} << 30);
-    g.set_available_override(0);
-    EXPECT_TRUE(full);
+TEST(StoredRows, AFilesRowsNeedAPath) {
+    const std::vector<char> buf(640);
+    const auto nothing = [](const io::RowPiece&) {};
+    EXPECT_NO_THROW(io::StoredRows(dense(buf, 10, 8, 8, 64, false), io::Pieces{{0, 4, 10}}).for_each(nothing));
+    EXPECT_THROW(io::StoredRows(dense(buf, 10, 8, 8, 64, true), io::Pieces{{0, 4, 10}}).for_each(nothing), std::logic_error);
 }
 
 namespace {
 
 // The pull form's walk of `s` over `route`: its pieces' bytes end to end.
-std::string pull(const io::StoredRows& s, const core::ReadRoute& route, uint64_t file_offset) {
+std::string pull(const io::StoredRows& s, const io::Path& path, uint64_t file_offset) {
     std::string got;
-    io::StoredRows::Cursor c(s, route);
+    io::StoredRows::Cursor c(s, path);
     for (size_t p = 0; p < s.pieces(); ++p) {
         const io::RowPiece q = c.get(p);
         if (p + 1 < s.pieces()) c.prefetch(p + 1);
         const uint64_t b0 = s.begin_of(q.r0), b1 = s.end_of(q.r0, q.r1);
         got.append(q.data, b1 - b0);
-        if (!route.explicit_route()) continue;
+        if (!path.reads()) continue;
         EXPECT_EQ(reinterpret_cast<uintptr_t>(q.data) % 4096, (file_offset + b0) % 4096);  // rule 5
         if (p + 1 == s.pieces()) {  // 64 readable bytes after a file's last piece (touched: a fault would show)
             volatile char sink = 0;
@@ -246,14 +256,12 @@ TEST(StoredRows, ACursorWalksBytesTheSameAtAnyPieceSize) {
     // Save's payload and load's checksum walk a storage as plain bytes: whatever the piece size,
     // the bytes end to end are the storage's (so the checksum, fed pieces of 32-byte blocks, is too).
     const std::string data = pattern((uint64_t{3} << 20) + 17);
-    core::ReadRoute ram;
-    ram.data = data.data(), ram.size = data.size();
     for (const uint64_t piece : {uint64_t{32}, uint64_t{4096}, (uint64_t{1} << 20) + 32, io::kStreamPieceBytes}) {
         const access::Layout L = io::pitched_rows(data.data(), data.size(), 1, false);
-        const io::StoredRows s(L, io::pieces_by_bytes(L, 0, data.size(), 1, piece), io::Passes::once);
-        EXPECT_EQ(pull(s, ram, 0), data) << piece;
+        const io::StoredRows s(L, io::pieces_by_bytes(L, 0, data.size(), 1, piece));
+        EXPECT_EQ(pull(s, path(L, io::Style::Stream), 0), data) << piece;
     }
-    const io::StoredRows none(io::pitched_rows(data.data(), 0, 1, false), io::Pieces{{0}}, io::Passes::once);
+    const io::StoredRows none(io::pitched_rows(data.data(), 0, 1, false), io::Pieces{{0}});
     EXPECT_EQ(none.pieces(), 0u);
 }
 
@@ -272,16 +280,17 @@ TEST(StoredRows, ACursorReadsExplicitlyTheSameBytes) {
     core::ReadRoute route;
     route.data = data.data(), route.size = data.size(), route.file_backed = true, route.file_offset = head.size();
     route.handle = reinterpret_cast<void*>(static_cast<intptr_t>(fd) + 1);  // (ReadRoute.cpp: the descriptor + 1)
+    const io::Path read = io::PathOfTest::make(route);
     const uint64_t before = core::explicit_reads_issued();
     for (const uint64_t piece : {uint64_t{4096}, uint64_t{300000}, io::kScanPieceBytes}) {
         const access::Layout L = io::pitched_rows(data.data(), data.size(), 1, true);
-        const io::StoredRows s(L, io::pieces_by_bytes(L, 0, data.size(), 1, piece), io::Passes::once);
-        EXPECT_EQ(pull(s, route, head.size()), data) << piece;
+        const io::StoredRows s(L, io::pieces_by_bytes(L, 0, data.size(), 1, piece));
+        EXPECT_EQ(pull(s, read, head.size()), data) << piece;
     }
     // Rows of a dense layout too: a window's runs, from row 3 on.
     const access::Layout R = io::pitched_rows(data.data(), data.size() / 1000, 1000, true);
-    const io::StoredRows w(R, io::pieces_by_bytes(R, 3, R.rows, 2, 50000, 600), io::Passes::once);
-    io::StoredRows::Cursor c(w, route);
+    const io::StoredRows w(R, io::pieces_by_bytes(R, 3, R.rows, 2, 50000, 600));
+    io::StoredRows::Cursor c(w, read);
     for (size_t p = 0; p < w.pieces(); ++p) {
         const io::RowPiece q = c.get(p);
         for (uint64_t r = q.r0; r < q.r1; ++r)

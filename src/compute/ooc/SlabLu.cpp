@@ -269,19 +269,13 @@ void copy_rows(const T* src, T* dst, uint64_t ld, uint64_t cols, uint64_t r0, ui
 
 // The factor's stored rows for the stored-rows source: its columns, `rows` values each (column-major
 // F, `cols` of them from f), every byte of F's storage. A chunk of them is a piece, the rows it uses
-// its window (io::Pieces::cols): its file bytes read on F's read route, only the window's, past the
+// its window (io::Pieces::cols): its file bytes read on the walk's path, only the window's, past the
 // memory (no fault's read-around over the rows a pass skips; the I/O ledger counts them).
 access::Layout factor_rows(const void* f, uint64_t rows, uint64_t cols, uint64_t elem, bool file) {
     access::Layout L;
     L.base = static_cast<const char*>(f), L.elem = elem, L.rows = cols, L.cols = rows, L.stride = rows * elem;
     L.bytes = rows * cols * elem, L.file = file;
     return L;
-}
-
-// F's read route for walks from now on (none in memory): chosen once F's bytes read next are
-// written (a direct read sees the file, so the mapping's writes are flushed first: Windows).
-std::optional<core::ReadRoute> factor_route(const MatrixBase& fs, const access::Layout& L) {
-    return L.file ? io::explicit_route(&fs, L.base) : std::nullopt;
 }
 
 // Chunks [c0, c1) of the factor's stored rows as a walk's pieces, each with its window of rows
@@ -296,12 +290,13 @@ struct ChunkPieces {
     }
 };
 
-// go(piece) for each chunk of the walk (on `route`: F's; none: the mapping, its runs asked for and
-// let go past what stays in memory), the next one read meanwhile.
+// go(piece) for each chunk of the walk over the factor's rows L, which are fs's, the next one read
+// meanwhile. The path is chosen here, once the bytes the walk reads are written (a direct read sees the
+// file, so the mapping's writes are flushed first: Windows).
 template <typename Go>
-void walk(const access::Layout& L, io::Pieces pieces, io::Passes passes, const std::optional<core::ReadRoute>& route, Go&& go) {
+void walk(const MatrixBase& fs, const access::Layout& L, io::Pieces pieces, io::Style style, Go&& go) {
     if (pieces.starts.size() < 2) return;
-    io::StoredRows(L, std::move(pieces), passes, {}, route ? &*route : nullptr).for_each(go);
+    io::StoredRows(L, std::move(pieces), io::path_of(&fs, L, style)).for_each(go);
 }
 
 // Rows [r0, r1) of `cols` columns of `buf` written into the factor's file at column c0, each
@@ -395,8 +390,7 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, MatrixBase& fs, uint
         }
         if (f_file && g0 < na) read_columns<T>(a, 0, m, g0, std::min(g1, na), slab(g0).get(), reader_bytes());
         if (f_file && g1 > na) read_columns<T>(*rhs, 0, m, std::max(g0, na) - na, g1 - na, (slab(g0) + (std::max(g0, na) - g0) * m).get(), reader_bytes());
-        // (F's columns before g0 are written by now: its route chosen here.)
-        walk(F, std::move(earlier.pieces), io::Passes::again, factor_route(fs, F), [&](const io::RowPiece& piece) {
+        walk(fs, F, std::move(earlier.pieces), io::Style::Sweeps, [&](const io::RowPiece& piece) {
             const size_t q = piece.index;
             const core::Ram<const T> l = piece.block<T>();
             for (uint64_t j0 = g0; j0 < g1; j0 += w) apply(cs[q], l, slab(j0), j0, std::min(n, j0 + w) - j0);
@@ -435,12 +429,11 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, MatrixBase& fs, uint
     // the slab buffer and written back. Read through the mapping (its runs asked for): the bytes
     // are rewritten where they were read, and pages a direct read let go were read again by the
     // write's faults (lu_factor at n = 8,000 under 500 MB: 2.29 GB read against 1.63).
-    const std::optional<core::ReadRoute> fix_route;
     for (uint64_t k0 = 0; want_l && k0 + w < k; k0 += w) {
         const uint64_t k1 = k0 + w;
         ChunkPieces fix;
         for (uint64_t c0 = k0; c0 < k1; c0 += u) fix.add(c0, std::min(k1, c0 + u), k1, m);
-        walk(F, std::move(fix.pieces), io::Passes::once, fix_route, [&](const io::RowPiece& piece) {
+        walk(fs, F, std::move(fix.pieces), io::Style::Rewritten, [&](const io::RowPiece& piece) {
             const uint64_t c0 = piece.r0, kc = piece.r1 - piece.r0;
             const core::Ram<T> l = f_file ? core::Ram<T>(sbuf) : own + c0 * m;
             if (f_file) copy_rows(reinterpret_cast<const T*>(piece.data), l.get(), m, kc, k1, m);
@@ -494,7 +487,6 @@ void solve_by_chunks(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, 
     const core::Line<lapack_int> ipiv(piv ? n : 0);
     for (uint64_t i = 0; i < ipiv.size(); ++i) ipiv[i] = static_cast<lapack_int>(piv[i] + 1);
     const access::Layout F = factor_rows(f, n, folded ? n + nrhs : n, sizeof(T), f_file);
-    const std::optional<core::ReadRoute> route = factor_route(fs, F);  // (F is only read)
     const blas_int N = static_cast<blas_int>(n);
     const uint64_t units = (n + u - 1) / u;
     core::LoopProgress progress(static_cast<size_t>(((nrhs + span - 1) / span) * (folded ? 1 : 2) * units));
@@ -516,7 +508,7 @@ void solve_by_chunks(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, 
         ChunkPieces chunks;
         for (uint64_t k0 = 0; k0 < n; k0 += u) chunks.add(k0, std::min(n, k0 + u), r0(k0), r1(k0));
         chunks.pieces.backward = backward;
-        walk(F, std::move(chunks.pieces), io::Passes::again, route, [&](const io::RowPiece& piece) {
+        walk(fs, F, std::move(chunks.pieces), io::Style::Sweeps, [&](const io::RowPiece& piece) {
             const uint64_t k0 = piece.r0, kc = piece.r1 - piece.r0;
             for (const Block& blk : blocks)
                 step(k0, kc, piece.block<T>(), blk.xb, static_cast<blas_int>(blk.wc), inverse ? blk.c0 : 0);
@@ -540,7 +532,7 @@ void solve_by_chunks(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, 
         if (folded) {  // L^-1 P B's columns, the factor's past n: the group's, by chunks into xbuf
             ChunkPieces cols;
             for (uint64_t c0 = g0; c0 < g1; c0 += u) cols.add(n + c0, n + std::min(g1, c0 + u), 0, n);
-            walk(F, std::move(cols.pieces), io::Passes::once, route, [&](const io::RowPiece& piece) {
+            walk(fs, F, std::move(cols.pieces), io::Style::Stream, [&](const io::RowPiece& piece) {
                 std::memcpy(xbuf.get() + (piece.r0 - n - g0) * n, piece.data, (piece.r1 - piece.r0) * n * sizeof(T));
             });
         }
@@ -671,7 +663,7 @@ void raise_on_zero_pivot(const T* f, bool f_file, const MatrixBase& fs, uint64_t
     const uint64_t u = chunk_columns(slab_columns(n, n, sizeof(T)));
     ChunkPieces diag;
     for (uint64_t k0 = 0; k0 < n; k0 += u) diag.add(k0, std::min(n, k0 + u), k0, std::min(n, k0 + u));
-    walk(F, std::move(diag.pieces), io::Passes::once, factor_route(fs, F), [&](const io::RowPiece& piece) {
+    walk(fs, F, std::move(diag.pieces), io::Style::Stream, [&](const io::RowPiece& piece) {
         const T* l = reinterpret_cast<const T*>(piece.data);
         for (uint64_t j = piece.r0; j < piece.r1; ++j)
             if (l[(j - piece.r0) * n + j] == T(0))
@@ -745,8 +737,7 @@ void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uin
         ChunkPieces earlier;
         for (uint64_t k0 = 0; k0 < g0; k0 += u) earlier.add(k0, std::min(g0, k0 + u), g0, n);
         core::Ram<const T> across;
-        // (L^T's rows before g0 are written by now: its route chosen here.)
-        walk(LT, std::move(earlier.pieces), io::Passes::again, factor_route(lt, LT), [&](const io::RowPiece& piece) {
+        walk(lt, LT, std::move(earlier.pieces), io::Style::Sweeps, [&](const io::RowPiece& piece) {
             const uint64_t k0 = piece.r0, k1 = piece.r1, wk = k1 - k0;
             const core::Ram<T> l = chunk;
             ParallelFor(static_cast<size_t>(k0), static_cast<size_t>(k1), [&](size_t c) {
@@ -853,7 +844,7 @@ void slab_lu_unpack(const T* f, bool f_file, const MatrixBase& fs, uint64_t m, u
     // (By columns: pieces of the rows of U and of a dense L; a square L's are its stored rows, in their order.)
     io::Stored ls(l, /*whole=*/true, /*scattered=*/m != k), us(u, /*whole=*/true, /*scattered=*/true);
     auto lr = ls.rows<T>(), ur = us.rows<T>();
-    walk(F, std::move(chunks.pieces), io::Passes::once, factor_route(fs, F), [&](const io::RowPiece& piece) {
+    walk(fs, F, std::move(chunks.pieces), io::Style::Stream, [&](const io::RowPiece& piece) {
         const uint64_t j0 = piece.r0, j1 = piece.r1;
         const T* s = reinterpret_cast<const T*>(piece.data);
         // U's rows [0, k) and L's rows [0, m), columns [j0, j1).

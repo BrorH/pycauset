@@ -4,10 +4,11 @@
 //
 // A routine that walks an operand's stored rows piece by piece (the panel routines, later the
 // causal scans and the reductions' workers) says three things: where the rows are (the
-// operand's access::Layout, as it is), the pieces (stored-row boundaries it chose), and whether
-// it walks the operand again (Passes). The source decides everything else: which bytes are asked
-// for ahead, which used ones are let go, and later (E2) whether the bytes come through the
-// mapping or through explicit reads. The routine's loop is the same on every route.
+// operand's access::Layout, as it is), the pieces (stored-row boundaries it chose), and the style
+// of its walk (io::Style; io::path_of reads the path table for it: core/AccessPaths.hpp). The source
+// decides everything else: which bytes are asked for ahead, which used ones are let go, and whether
+// the bytes come through the mapping or through explicit reads. The routine's loop is the same on
+// every path.
 //
 // Rules:
 // 1. Values never depend on the source. The pieces are the routine's, a function of shape and
@@ -18,16 +19,14 @@
 // 3. The first piece walked is asked for too (unless it is in memory already), as every later
 //    one is asked for while the one before it is computed on.
 // 4. Nothing below the source asks the memory budget about the walk: the source asks it, once
-//    per walk (core::Plan::keep for Passes::again: once a call).
+//    per walk (core::Plan::keep).
 // 5. The piece contract: RowPiece::data has the same address modulo 4096 as the file offset of
 //    row r0 (on the mapped route: it is the mapping). The explicit route (E2) also guarantees 64
 //    readable bytes after the piece; on the mapped route they are there when the mapping has
 //    them (no caller relies on them yet).
-// The routes (core/ReadRoute.hpp): the pull form (Cursor: the causal scans, save) reads on the
-// operand's read route; the push form (for_each) too when the routine gives it one (E2: the
-// reductions' flat span so far), otherwise on the mapped route (read_soon / read_done). On the
-// explicit route a piece is read into one of the cursor's two pooled buffers while the one before
-// it is computed on (pieces of at most 64 MB: one read each).
+// Both forms, the pull form (Cursor: the causal scans, save) and the push form (for_each), walk on the
+// path they are opened with. On the explicit route a piece is read into one of the cursor's two
+// pooled buffers while the one before it is computed on (pieces of at most 64 MB: one read each).
 
 #include <algorithm>
 #include <cstddef>
@@ -37,6 +36,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -45,6 +45,7 @@
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
+#include "pycauset/core/AccessPaths.hpp"
 #include "pycauset/core/ReadRoute.hpp"
 #include "pycauset/core/IOAccelerator.hpp"  // AskedScope
 #include "pycauset/math/Access.hpp"
@@ -59,10 +60,8 @@ namespace pycauset::io {
 // in flight keep an NVMe at its ceiling) and a single stream's (save's payload, load's checksum).
 inline constexpr uint64_t kScanPieceBytes = uint64_t{4} << 20;
 inline constexpr uint64_t kStreamPieceBytes = uint64_t{64} << 20;
-
-// What the routine knows about its walks of the operand: one pass, or it walks it again (an
-// iterative solver's products, a reduction per row block). The source turns it into keeping.
-enum class Passes { once, again };
+// The bytes in memory beside the kept part while a piece is used: it and the next one asked for.
+inline constexpr uint64_t kInFlight = 2 * kStreamPieceBytes;
 
 // The pieces: stored-row boundaries [starts[p], starts[p + 1]), starts.front() the first row,
 // starts.back() the end.
@@ -108,36 +107,14 @@ inline access::Layout pitched_rows(const void* base, uint64_t rows, uint64_t pit
     return pitched_rows(base, rows, pitch, core::detail::in_file(m));
 }
 
-// The read route of m's storage for one call (choose_read_route) when it is the explicit one (a
-// file that does not stay in memory) and `first` is the storage's first byte; else none (the
-// mapped route). On the calling thread, before the walk.
-std::optional<core::ReadRoute> explicit_route(const MatrixBase* m, const void* first);
+// The bytes of a storage, all of them, as rows of one byte (a copy's, a save's, a checksum's).
+access::Layout bytes_of(const MemoryMapper& m);
 
 // m's stored rows when m is a plain dense file (dense, not transposed, not a window, a file's
 // storage that is not pending, at least one row): pitched_rows of its mapping, its rows a stride
 // apart. None otherwise (a routine that reads values from stored bytes also needs the reader's
 // reads_stored).
 std::optional<access::Layout> dense_file_rows(const MatrixBase& m);
-
-// Whether a routine whose values do not depend on its pieces (the packed kernel's chunks; not
-// ?gemv, whose last bits depend on its row count) walks [p, p + bytes) by pieces: a file that does
-// not stay in memory whole (core::Plan::keep). In RAM, or a file that stays, one piece: each
-// piece waits for its slowest thread (the packed product of a 1.02 GB file in the page cache:
-// 25.8 ms by panels, 18.0 in one).
-PYCAUSET_DOOR(hint) bool read_by_pieces(bool file, const void* p, uint64_t bytes);
-
-// How a walk over [first + at, first + at + bytes) of m's storage (`first` its first byte) reads
-// it, asked once on the calling thread: none when it is read in place at once (RAM, or a file
-// that stays in memory: read_by_pieces), else by pieces of the stored-rows source, on the
-// explicit route when that is m's (explicit_route(): the route a StoredRows takes; null for the
-// mapping, whose route is `route`, choose_read_route's).
-struct Walk {
-    core::ReadRoute route;
-    const core::ReadRoute* explicit_route() const { return route.explicit_route() ? &route : nullptr; }
-};
-std::optional<Walk> walk_of(const MatrixBase& m, const void* first, uint64_t at, uint64_t bytes);
-// The same over all the rows of L, m's storage from its first byte (dense_file_rows).
-std::optional<Walk> walk_of(const MatrixBase& m, const access::Layout& L);
 
 // Stored rows [r0, r1) of L (rows of `storage`), just read through the mapping by a routine that
 // reads a band at a time (the value reader's rows, a fresh reader per band): where the governing plan streams the storage (Plan::of: Streamed), their
@@ -158,7 +135,7 @@ Pieces pieces_by_bytes(const access::Layout& L, uint64_t r0, uint64_t r1, uint64
 struct MadeInput {
     access::Layout bytes;
     std::vector<uint64_t> starts;
-    core::ReadRoute route;  // (choose_read_route of the storage; the explicit route: its pieces read)
+    Path path;
 };
 
 // Bytes of an input in hand while a made piece is made: the storage's bytes [begin, end) (the
@@ -195,7 +172,7 @@ struct MadeRows {
 // the I/O ledger as the stored-rows source's reads are. ReadRoute.cpp.
 class HeldPiece {
 public:
-    HeldPiece(const core::ReadRoute& route, const access::Layout& L, const access::Region& g, const access::Piece& p);
+    HeldPiece(const Path& path, const access::Layout& L, const access::Region& g, const access::Piece& p);
     ~HeldPiece();
     HeldPiece(const HeldPiece&) = delete;
     HeldPiece& operator=(const HeldPiece&) = delete;
@@ -216,7 +193,7 @@ private:
 // byte of a band is read once. Pieces of one region plan (access::plan) are aligned for it.
 class HeldTiles {
 public:
-    explicit HeldTiles(const core::ReadRoute& route) : route_(route) {}
+    explicit HeldTiles(const Path& path) : path_(path) {}  // (io::Style::Turned, one that reads)
     struct Taken {
         std::shared_ptr<const HeldPiece> held;
         std::vector<const char*> mirror;  // (a pair's mirror runs, from the direct ones)
@@ -225,7 +202,7 @@ public:
     Taken take(const access::Layout& L, const access::Region& g, const access::Piece& p);
 
 private:
-    core::ReadRoute route_;
+    Path path_;
     std::mutex m_;
     std::map<std::array<uint64_t, 4>, std::shared_ptr<const HeldPiece>> waiting_;  // (g.i0, g.j0, g.j1, r0): the other one's
 };
@@ -235,10 +212,11 @@ public:
     // `made`: the walk's rows are made, not stored (the layout's offsets only; no base, no file):
     // each piece made into one buffer of the walk's widest piece, the next one's bytes asked for.
     // A made walk runs forward.
-    // `route`: the stored rows' read route for this call (choose_read_route of the storage whose
-    // bytes the layout's base is; it outlives the walk): the push form reads on it.
-    StoredRows(const access::Layout& layout, Pieces pieces, Passes passes, MadeRows made = {},
-               const core::ReadRoute* route = nullptr);
+    // `path`: path_of the same layout's bytes. Without one the rows are made, or memory of no storage,
+    // or a Cursor's (which is given the path itself): a push walk of a file without a path throws.
+    StoredRows(const access::Layout& layout, Pieces pieces, const Path& path, MadeRows made = {});
+    explicit StoredRows(const access::Layout& layout, Pieces pieces, MadeRows made = {})
+        : StoredRows(layout, std::move(pieces), Path(), made) {}
 
     // f(piece) for every piece in order, on the calling thread (f runs its own ParallelFor). The
     // next piece is asked for while f runs; a used piece is let go past what stays resident.
@@ -285,11 +263,12 @@ public:
     static void together(size_t np, const std::vector<const StoredRows*>& walks, F&& go) {
         if (np == 0) return;
         const size_t nw = walks.size();
+        for (const StoredRows* w : walks) w->need_path();
         const bool back = nw && walks[0]->pieces_.backward;
         std::vector<uint64_t> keep(nw);
         std::vector<std::unique_ptr<Cursor>> read(nw);
         for (size_t k = 0; k < nw; ++k) {
-            if (walks[k]->explicit_walk()) read[k] = std::make_unique<Cursor>(*walks[k], *walks[k]->route_);
+            if (walks[k]->explicit_walk()) read[k] = std::make_unique<Cursor>(*walks[k], walks[k]->path_);
             else keep[k] = walks[k]->keep_from();
         }
         std::vector<const char*> at(nw);
@@ -348,13 +327,13 @@ public:
         }
     }
 
-    // Pull form: a cursor per worker over the route chosen once per call (choose_read_route).
+    // Pull form: a cursor per worker over the path asked for once per call.
     // get(p): piece p, in the mapping (read ahead) or read into one of two pooled buffers (rule 5),
     // valid until the next get. prefetch(q): piece q's read starts now, for the next get. A failed
     // or short read throws io_error (never stale bytes, never another route). ReadRoute.cpp.
     class Cursor {
     public:
-        Cursor(const StoredRows& rows, const core::ReadRoute& route);
+        Cursor(const StoredRows& rows, const Path& path);
         ~Cursor();
         Cursor(const Cursor&) = delete;
         Cursor& operator=(const Cursor&) = delete;
@@ -379,7 +358,7 @@ public:
         void finish(Buffer& b);  // wait for it; throw on failure or a short read
         void cancel();           // a pending read: cancel it and wait (before its buffer is freed)
         const StoredRows& s_;
-        const core::ReadRoute& r_;
+        const core::ReadRoute r_;
         Buffer buf_[2];
         int cur_ = 0;            // buf_[cur_] holds the last get()'s bytes
         bool pending_ = false;   // buf_[1 - cur_] has piece pending_p_ in flight
@@ -393,7 +372,10 @@ public:
     };
 
 private:
-    bool explicit_walk() const { return route_ && route_->explicit_route(); }  // for_each reads on it
+    void need_path() const {  // (a file's rows are walked on path_of's answer: core/AccessPaths.hpp)
+        if (layout_.file && !path_.asked_) throw std::logic_error("StoredRows: a file's rows walked without a path");
+    }
+    bool explicit_walk() const { return path_.reads(); }  // for_each reads on it
     uint64_t widest() const;       // the widest piece's bytes
     uint64_t keep_from() const;    // the kept bytes' edge: they end there (forward) or begin there (backward)
     void ask_first(size_t p) const;
@@ -402,10 +384,9 @@ private:
     void let_go_part(size_t p, uint64_t b0, uint64_t b1) const;  // each row's part [b0, b1) of piece p
     access::Layout layout_;
     Pieces pieces_;
-    Passes passes_;
     MadeRows made_;
     std::vector<StoredRows> inputs_;  // (made rows: the storages they are read from)
-    std::optional<core::ReadRoute> route_;
+    Path path_;
     std::shared_ptr<core::budget::Claim> claim_;  // (the explicit route's two buffers, from the plan)
     std::shared_ptr<void> drawn_;                 // (or drawn from the governing plan's work: Plan::draw_work)
     uint64_t done_from_ = UINT64_MAX;             // (a walk read once in the mapping: reached() lets go from here)
@@ -414,7 +395,7 @@ private:
 // f(r0, r1, rows) over all of m once, in order, on the calling thread: m plain dense (as stored, no
 // view or window), stored rows [r0, r1) at `rows`, each cols() values of T (a bool matrix's: T =
 // uint64_t, a stride of words). For a routine that copies an operand whole into memory of its own.
-// In RAM, or a file that stays in memory, one piece, in place (walk_of); else pieces of 16 MB.
+// In RAM, or a file that stays in memory, one piece, in place; else pieces of 16 MB.
 template <typename T, class F>
 void dense_rows(const MatrixBase& m, F&& f) {
     const MemoryMapper& mp = *m.require_mapper();
@@ -422,9 +403,8 @@ void dense_rows(const MatrixBase& m, F&& f) {
     const void* data = mp.get_data(PYCAUSET_READ);
     const access::Layout L = pitched_rows(data, m.rows(), mp.get_data_size() / m.rows(), &m);
     if (!L.file) return f(uint64_t{0}, m.rows(), static_cast<const T*>(data));  // (nothing to read ahead of)
-    const std::optional<Walk> walk = walk_of(m, L);
-    StoredRows(L, walk ? pieces_by_bytes(L, 0, m.rows(), 1, uint64_t{16} << 20) : Pieces{{0, m.rows()}}, Passes::once, {},
-               walk ? walk->explicit_route() : nullptr)
+    const Path path = path_of(&m, L, Style::Stream);
+    StoredRows(L, path.by_pieces() ? pieces_by_bytes(L, 0, m.rows(), 1, uint64_t{16} << 20) : Pieces{{0, m.rows()}}, path)
         .for_each([&](const RowPiece& q) { f(q.r0, q.r1, reinterpret_cast<const T*>(q.data)); });
 }
 

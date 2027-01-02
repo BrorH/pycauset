@@ -35,7 +35,7 @@ flowchart LR
     sb --> pair & pass & cur & res
     ed --> pair & pass & cur & spa
     wc --> pair & pass & cur & res
-    sb -.-> srows["io::StoredRows cursor + choose_read_route"]
+    sb -.-> srows["io::StoredRows cursor + path_of"]
     subgraph fams["families (src/order/families)"]
         prod["products: product, product_int, closure_product"]
         cnt["counts: count_product, relation_count"]
@@ -140,7 +140,7 @@ sequenceDiagram
 | Component | Files | Owns or decides | Key entry points | Called by | Calls | Deeper doc |
 |---|---|---|---|---|---|---|
 | Relation waist | `include/pycauset/order/Relation.hpp` | the tile form (`BitRows`), the four schedules, the capabilities | `Relation::pair/pass/cursor/resident/dominance/sparse/probe`, `RowPass::rows`, `RowSource::next`, `parallel_size` | every family, `edit_violation`, `natural_labelling`, `_order_line` | (interfaces) | `documentation/internals/Order Layer.md` "Tiles" |
-| StoredBits | `include/pycauset/order/StoredBits.hpp`, `src/order/StoredBits.cpp` | the stored representation; the read route of a pass | `StoredBits::of`, `pass`, `cursor`, `resident` | `relation_of` | `cls::bit_triangle`, `cls::dense_bits`, `access::packed_layout`, `core::choose_read_route`, `io::StoredRows`, `io::pieces_by_bytes` | Order Layer.md; `core/StoredRows.hpp` |
+| StoredBits | `include/pycauset/order/StoredBits.hpp`, `src/order/StoredBits.cpp` | the stored representation; the read route of a pass | `StoredBits::of`, `pass`, `cursor`, `resident` | `relation_of` | `cls::bit_triangle`, `cls::dense_bits`, `access::packed_layout`, `io::path_of`, `io::StoredRows`, `io::pieces_by_bytes` | Order Layer.md; `core/StoredRows.hpp` |
 | EmbeddedPoints | `include/pycauset/order/EmbeddedPoints.hpp`, `src/order/EmbeddedPoints.cpp` | points in natural labelling; rows by the row test; chart; probe | constructor, `pair`, `pass`, `cursor`, `probe`, `coords` | `_EmbeddedPoints`, `_sprinkle_points`, `relation_matrix` | `CausalSpacetime::row_test/causality/any_precedes/dominance_chart`, `DominanceChart::build`, `PoolScratch`, `ParallelFor` | Order Layer.md "Spaces" |
 | Edges, EdgesBuilder | `include/pycauset/order/Edges.hpp`, `src/order/Edges.cpp` | sparse relations; transposed lists once | `Edges(n, ptr, cols)`, `sparse`, `sparse_transposed`, `EdgesBuilder::add/finish` | reduction, intervals, sweeps (`dominance_links`), `_Edges`, the derived-cache import | `PoolScratch`, `triangular_layout` | Order Layer.md "lists capability" |
 | WithoutChart | `src/order/RelationMatrix.cpp:33-43` | the PointsRows route (no chart, lists, probe) | (internal) | `relation_of` | the wrapped relation | Order Layer.md "Forcing" |
@@ -190,9 +190,9 @@ sequenceDiagram
 - **StoredBits** (`src/order/StoredBits.cpp`): `of()` accepts a `DenseMatrix<bool>` (rectangular
   rows, `stride`) or a `TriangularMatrix<bool>` (offsets, `diag`) through
   `cls::bit_triangle` / `cls::dense_bits` (`:15-35`). Its `pass()` asks
-  `core::choose_read_route(*mapper)` itself (`:87`) and serves each range through an
-  `io::StoredRows` cursor with `io::pieces_by_bytes(..., io::kScanPieceBytes, ...)` and
-  `Passes::once` (`:58-63`), read ahead one piece (`:68`). `from_memory` reports the resident
+  `io::path_of(mapper, ...)` itself (`:87`) and serves each range through an
+  `io::StoredRows` cursor with `io::pieces_by_bytes(..., io::kScanPieceBytes, ...)`
+  (`Style::Stream`, `:58-63`), read ahead one piece (`:68`). `from_memory` reports the resident
   prefix of a file on the explicit route (`:92-94`). `cursor()` and `resident()` are raw
   pointers into the mapping (`:102-109`, `StoredBits.hpp:28`): every rows-on-demand family (reduction,
   intervals, restriction, closure input, `edit_violation`, `natural_labelling`) and the

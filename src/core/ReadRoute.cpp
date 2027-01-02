@@ -1,4 +1,5 @@
 #include "pycauset/core/ReadRoute.hpp"
+#include "pycauset/core/AccessPaths.hpp"
 #include "pycauset/core/IoLedger.hpp"
 
 #include "pycauset/core/StoredRows.hpp"
@@ -7,6 +8,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <future>
+#include <iterator>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -18,6 +20,7 @@
 #include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/WriteBehind.hpp"
+#include "pycauset/matrix/MatrixBase.hpp"
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -163,7 +166,9 @@ uint64_t explicit_read_min_bytes() { return g_min_bytes.load(); }
 
 uint64_t explicit_reads_issued() { return g_reads.load(std::memory_order_relaxed); }
 
-ReadRoute choose_read_route(const MemoryMapper& m) {
+namespace {
+// The read route of `m`'s storage for one call, chosen and logged. (Here and nowhere else.)
+ReadRoute route_of(const MemoryMapper& m) {
     ReadRoute r;
     r.data = static_cast<const char*>(m.get_data(PYCAUSET_READ));
     r.size = m.get_data_size();
@@ -203,13 +208,68 @@ ReadRoute choose_read_route(const MemoryMapper& m) {
     debug_trace::log_only((std::string("io.") + r.reason).c_str());  // (not the call's kernel: get_last unchanged)
     return r;
 }
+}  // namespace
 
 }  // namespace pycauset::core
 
-// The stored-rows source's pull form (core/StoredRows.hpp): its reads, on either route.
+// The path table read (core/AccessPaths.hpp).
 namespace pycauset::io {
 
 using namespace core;
+
+namespace {
+
+enum class How : uint8_t {
+    InPlace,  // where the mapping has them, nothing asked for
+    Ahead,    // the same, the next piece asked for while one is used, the used ones let go
+    Read,     // pieces read into buffers of the walk's
+    Runs,     // a tile's runs of each stored row read into a buffer of the tile's (HeldTiles)
+};
+enum class Passes : uint8_t { Once, Again };
+
+struct Row {
+    Style style;
+    Passes passes;
+    How mapping, file;
+};
+constexpr Row kPaths[] = {
+#define PATH(style, passes, mapping, file, why) {Style::style, Passes::passes, How::mapping, How::file},
+#include "pycauset/core/AccessPaths.inc"
+#undef PATH
+};
+constexpr bool in_order() {
+    for (size_t k = 0; k < std::size(kPaths); ++k)
+        if (static_cast<size_t>(kPaths[k].style) != k) return false;
+    return true;
+}
+static_assert(in_order() && std::size(kPaths) == static_cast<size_t>(Style::Mapped) + 1,
+              "core/AccessPaths.inc has one row for each io::Style, in its order");
+
+// Whether bytes [p, p + bytes) of a file stay in memory whole (core::Plan::keep), so that a walk uses them in
+// place at once: each piece waits for its slowest thread (the packed product of a 1.02 GB file in the
+// page cache: 25.8 ms by panels, 18.0 in one).
+bool stays(const char* p, uint64_t bytes) { return core::Plan::keep(p, bytes, kInFlight) >= bytes; }
+
+}  // namespace
+
+void Path::of_file(const MemoryMapper* storage, const access::Layout& L, Style style, uint64_t r0, uint64_t r1) {
+    const Row& row = kPaths[static_cast<size_t>(style)];
+    again_ = row.passes == Passes::Again, ahead_ = row.mapping == How::Ahead;
+    const char* const data = L.base ? L.base - L.origin : nullptr;
+    route_.data = data, route_.size = L.bytes;
+    if (row.file == How::Ahead || !storage || !data || storage->get_data(PYCAUSET_READ) != data) return;
+    route_ = route_of(*storage);
+    if (row.file != How::Read) return;
+    r1 = std::min(r1, L.stored_rows());
+    const uint64_t at = L.offset(r0);
+    pieces_ = reads() || (ahead_ && !stays(data + at, L.offset(r1) - at));
+}
+
+void Path::of_file(const MatrixBase* m, const access::Layout& L, Style style, uint64_t r0, uint64_t r1) {
+    of_file(m ? m->shared_mapper().get() : nullptr, L, style, r0, r1);
+}
+
+// The stored-rows source's pull form (core/StoredRows.hpp): its reads, on either route.
 
 // The one read in flight (a piece of at most kMaxRead bytes is one read; on Windows one ReadFile,
 // with its buffer's event); `active` while it holds a slot.
@@ -326,7 +386,13 @@ void read_lanes(const ReadRoute& r, char* p, uint64_t origin, const std::vector<
 }
 }  // namespace
 
-StoredRows::Cursor::Cursor(const StoredRows& rows, const ReadRoute& route) : s_(rows), r_(route) {
+StoredRows::Cursor::Cursor(const StoredRows& rows, const Path& path)
+    : s_(rows), r_([&] {
+          core::ReadRoute r = path.route_;
+          if (path.asked_ && !rows.layout_.file && !r.data && rows.layout_.base)  // (in memory: where the rows are)
+              r.data = rows.layout_.base - rows.layout_.origin, r.size = rows.layout_.bytes;
+          return r;
+      }()) {
     if (rows.layout_.base && rows.layout_.base - rows.layout_.origin != r_.data)
         throw std::logic_error("StoredRows::Cursor: the route is another storage's");
 #ifndef _WIN32
@@ -636,8 +702,9 @@ namespace pycauset::io {
 using namespace core;
 
 
-HeldPiece::HeldPiece(const ReadRoute& route, const access::Layout& L, const access::Region& g, const access::Piece& p)
+HeldPiece::HeldPiece(const Path& path, const access::Layout& L, const access::Region& g, const access::Piece& p)
     : at_(p.r1 - p.r0, nullptr) {
+    const ReadRoute& route = path.route_;
     // The runs as file offsets, those in the resident part taken from the mapping; the others'
     // sectors grouped into reads (a group's sectors touch: a direct piece's rows are one read).
     struct Run {
@@ -706,7 +773,7 @@ HeldTiles::Taken HeldTiles::take(const access::Layout& L, const access::Region& 
     const uint64_t d1 = std::min(g.i1, g.j1), m1 = std::min(g.j1, g.i1 - 1);
     const bool pair = L.folded() && g.j1 >= g.i1 && p.r0 >= std::max(g.i0, g.j0) && p.r0 < m1 && p.r0 < d1;
     if (!pair) {
-        if (worth(route_, L, g, p)) t.held = std::make_shared<const HeldPiece>(route_, L, g, p);
+        if (worth(path_.route_, L, g, p)) t.held = std::make_shared<const HeldPiece>(path_, L, g, p);
         return t;
     }
     const std::array<uint64_t, 4> key{g.i0, g.j0, g.j1, p.r0};
@@ -719,10 +786,10 @@ HeldTiles::Taken HeldTiles::take(const access::Layout& L, const access::Region& 
     // mirror piece's rows when it comes first (a direct piece one row longer reads its own then).
     // (The last mirror piece ends at m1, a row before the direct rows' end d1.)
     const access::Piece direct{p.r0, p.mirror ? (p.r1 == m1 ? d1 : std::min(p.r1, d1)) : p.r1, false};
-    if (!worth(route_, L, g, direct)) return t;  // (both of the pair in the mapping)
+    if (!worth(path_.route_, L, g, direct)) return t;  // (both of the pair in the mapping)
     std::shared_ptr<const HeldPiece> held = other;
     const uint64_t other_rows = other ? other->rows() : 0;
-    if (!held || (!p.mirror && other_rows < p.r1 - p.r0)) held = std::make_shared<const HeldPiece>(route_, L, g, direct);
+    if (!held || (!p.mirror && other_rows < p.r1 - p.r0)) held = std::make_shared<const HeldPiece>(path_, L, g, direct);
     if (!other) {
         std::lock_guard<std::mutex> lk(m_);
         waiting_[key] = held;

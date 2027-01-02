@@ -4,7 +4,6 @@
 #include "pycauset/order/StoredBits.hpp"
 
 #include "pycauset/core/MemoryMapper.hpp"
-#include "pycauset/core/ReadRoute.hpp"
 #include "pycauset/core/StoredRows.hpp"
 #include "pycauset/math/Access.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
@@ -57,12 +56,11 @@ access::Layout rows_of(const BitRows& b, bool file) {
 // the next piece read while the caller computes on this one.
 class StoredSource final : public RowSource {
 public:
-    StoredSource(const BitRows& all, const access::Layout& L, const core::ReadRoute& route, uint64_t i0, uint64_t i1,
+    StoredSource(const BitRows& all, const access::Layout& L, const io::Path& path, uint64_t i0, uint64_t i1,
                  uint64_t min_rows)
         : all_(all),
-          rows_(L, io::pieces_by_bytes(L, i0, i1, min_rows, io::kScanPieceBytes, all.triangle() ? 0 : words_of(all.cols) * 8),
-                io::Passes::once),
-          cursor_(rows_, route) {}
+          rows_(L, io::pieces_by_bytes(L, i0, i1, min_rows, io::kScanPieceBytes, all.triangle() ? 0 : words_of(all.cols) * 8)),
+          cursor_(rows_, path) {}
 
     bool next(BitRows& block, uint64_t& r0, uint64_t& r1) override {
         if (p_ == rows_.pieces()) return false;
@@ -86,20 +84,20 @@ class StoredPass final : public RowPass {
 public:
     StoredPass(const BitRows& all, const MemoryMapper* mapper)
         : all_(all),
-          route_(mapper ? core::choose_read_route(*mapper) : core::ReadRoute{all.base, ~uint64_t{0} / 2}),
-          layout_(rows_of(all, route_.file_backed)) {}
+          layout_(rows_of(all, mapper && !mapper->is_heap())),
+          path_(io::path_of(mapper, layout_, io::Style::Stream)) {}
     std::unique_ptr<RowSource> rows(uint64_t i0, uint64_t i1, uint64_t min_rows) const override {
-        return std::make_unique<StoredSource>(all_, layout_, route_, i0, i1, min_rows);
+        return std::make_unique<StoredSource>(all_, layout_, path_, i0, i1, min_rows);
     }
     bool from_memory(uint64_t i0, uint64_t i1) const override {
-        return i1 > i0 && route_.explicit_route() && all_.offset(i1 - 1) < route_.resident;
+        return i1 > i0 && path_.reads() && all_.offset(i1 - 1) < path_.resident();
     }
-    bool explicit_reads() const override { return route_.explicit_route(); }
+    bool explicit_reads() const override { return path_.reads(); }
 
 private:
     const BitRows& all_;
-    core::ReadRoute route_;
     access::Layout layout_;
+    io::Path path_;
 };
 
 class StoredCursor final : public RowCursor {

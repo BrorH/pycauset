@@ -352,21 +352,27 @@ inline io::Pieces flat_pieces(uint64_t total, uint64_t part, uint64_t elem, bool
 template <typename C, size_t N, typename Body>
 void flat_walk(uint64_t total, uint64_t block, const std::array<const C*, N>& flat,
                const std::array<const MatrixBase*, N>& m, const Body& body) {
-    std::array<std::optional<core::ReadRoute>, N> route;
-    std::vector<io::StoredRows> walk;
-    std::array<size_t, N> slot{};
-    bool split = false;
-    for (size_t q = 0; q < N; ++q)  // (every operand's route is asked for, whatever the others')
-        if ((route[q] = io::explicit_route(m[q], flat[q]))) split = true;
-    if (!split) {  // every operand in memory or in its mapping: one piece, nothing read ahead (no walk to set up)
+    const auto at_once = [&] {  // in place, in one piece, nothing read ahead (no walk to set up)
         ParallelFor(0, (total + block - 1) / block, [&](size_t t) {
             const uint64_t k0 = t * block, k1 = std::min(total, k0 + block);
             std::array<const C*, N> x;
             for (size_t q = 0; q < N; ++q) x[q] = flat[q] ? flat[q] + k0 : nullptr;
             body(t, k0, k1, x);
         });
-        return;
+    };
+    bool file = false, split = false;
+    for (size_t q = 0; q < N; ++q) file = file || (flat[q] && core::detail::in_file(m[q]));
+    if (!file) return at_once();
+    std::array<access::Layout, N> rows;
+    std::array<io::Path, N> path;
+    for (size_t q = 0; q < N; ++q) {  // (every operand's path is asked for, whatever the others')
+        if (!flat[q]) continue;
+        rows[q] = io::pitched_rows(flat[q], total, sizeof(C), m[q]);
+        if ((path[q] = io::path_of(m[q], rows[q], io::Style::Once)).by_pieces()) split = true;
     }
+    if (!split) return at_once();
+    std::vector<io::StoredRows> walk;
+    std::array<size_t, N> slot{};
     const io::Pieces pieces = flat_pieces(total, block, sizeof(C), split);
     walk.reserve(N);
     for (size_t q = 0; q < N; ++q) {
@@ -378,8 +384,7 @@ void flat_walk(uint64_t total, uint64_t block, const std::array<const C*, N>& fl
             continue;
         }
         slot[q] = walk.size();
-        walk.emplace_back(io::pitched_rows(flat[q], total, sizeof(C), route[q].has_value()), pieces, io::Passes::once,
-                          io::MadeRows{}, route[q] ? &*route[q] : nullptr);
+        walk.emplace_back(rows[q], pieces, path[q]);
     }
     std::vector<const io::StoredRows*> walks;
     for (const io::StoredRows& w : walk) walks.push_back(&w);
@@ -1240,11 +1245,11 @@ typename Step::State flat_total(const Step& step, uint64_t total, const C* flat,
                                               std::min<uint64_t>((total + 255) / 256, io::kScanPieceBytes / sizeof(C)));
     const uint64_t parts = (total + chunk - 1) / chunk;  // (256 up to 1 GB, then one per scan piece)
     std::vector<St> part(parts, step.begin(0));
-    const std::optional<core::ReadRoute> route = io::explicit_route(stored, flat);  // (a file that does not stay in memory)
-    io::Pieces pieces = flat_pieces(total, chunk, sizeof(C), made.make || route);
+    const access::Layout L = io::pitched_rows(flat, total, sizeof(C), stored);
+    const io::Path path = made.make ? io::Path() : io::path_of(stored, L, io::Style::Once);
+    io::Pieces pieces = flat_pieces(total, chunk, sizeof(C), made.make || path.by_pieces());
     std::atomic<bool> stop{false};
-    io::StoredRows(io::pitched_rows(flat, total, sizeof(C), route.has_value()), std::move(pieces), io::Passes::once, made,
-                   route ? &*route : nullptr)
+    io::StoredRows(L, std::move(pieces), path, made)
         .for_each_while([&](const io::RowPiece& q) {
             const uint64_t c0 = q.r0 / chunk;
             ParallelForFew((q.r1 + chunk - 1) / chunk - c0, [&](size_t i) {  // (a piece may hold a few parts)
@@ -1290,7 +1295,7 @@ std::optional<typename Step::State> made_total(const Step& step, const Elementwi
         if (L.offset(t * pt.tile) - L.offset(pieces.starts.back()) >= io::kStreamPieceBytes) pieces.starts.push_back(t * pt.tile);
     pieces.starts.push_back(rows);
     std::vector<St> part(pt.tiles, step.begin(0));
-    io::StoredRows(L, std::move(pieces), io::Passes::once, made_rows(src)).for_each([&](const io::RowPiece& q) {
+    io::StoredRows(L, std::move(pieces), made_rows(src)).for_each([&](const io::RowPiece& q) {
         ParallelFor(q.r0 / pt.tile, (q.r1 + pt.tile - 1) / pt.tile, [&](size_t t) {
             St st = step.begin(0);
             for (uint64_t i = t * pt.tile; i < std::min(rows, (t + 1) * pt.tile); ++i) {
@@ -1317,14 +1322,14 @@ struct PartRows {
     uint64_t n;
     bool on = false;
     access::Layout stored;
-    core::ReadRoute route;
+    io::Path path;
     PartRows(const MatrixBase& a, const Side<C>& s, bool allowed) : S(s), n(a.cols()) {
         bool dense = allowed && !S.bits && S.r.reads_stored();
         if constexpr (rules::Rules<C>::scaled_reads) dense = dense && !S.r.scaled_row(0, 0);
         const auto L = dense ? io::dense_file_rows(a) : std::nullopt;
         if (!L) return;
-        const std::optional<io::Walk> walk = io::walk_of(a, *L);
-        if ((on = walk.has_value())) stored = *L, route = walk->route;
+        path = io::path_of(&a, *L, io::Style::Stream);
+        if ((on = path.by_pieces())) stored = *L;
     }
     // Rows [i0, i1) in pieces of whole groups of `step` rows from i0: f(r0, r1, x) while it returns true.
     template <typename F>
@@ -1332,8 +1337,8 @@ struct PartRows {
         const uint64_t per = piece_rows(step);
         io::Pieces pieces{{i0}};
         for (uint64_t r = i0; r < i1;) pieces.starts.push_back(r = std::min(i1, r + per));
-        const io::StoredRows rs(stored, std::move(pieces), io::Passes::once);
-        io::StoredRows::Cursor cur(rs, route);
+        const io::StoredRows rs(stored, std::move(pieces));
+        io::StoredRows::Cursor cur(rs, path);
         for (size_t p = 0; p < rs.pieces(); ++p) {
             const io::RowPiece q = cur.get(p);
             if (p + 1 < rs.pieces()) cur.prefetch(p + 1);
@@ -1359,18 +1364,20 @@ struct PackedRows {
     const MatrixBase& a;
     const access::Layout& L;
     uint64_t piece = 0;
-    std::optional<core::ReadRoute> route;
+    bool on = false;
+    io::Path path;
     PackedRows(const MatrixBase& m, const Side<C>& S, bool allowed) : a(m), L(S.r.band_layout()) {
-        if (allowed && L.stored_rows() == a.rows()) route = S.r.band_route();
-        if (route) piece = std::min(io::kStreamPieceBytes / kSide, route->size / 32);
-        if (piece < io::kScanPieceBytes / 2) route.reset();  // (a small file: the band walk)
+        if (!allowed || L.stored_rows() != a.rows()) return;
+        path = S.r.band_path();
+        if (path.by_pieces()) piece = std::min(io::kStreamPieceBytes / kSide, L.bytes / 32);
+        on = piece >= io::kScanPieceBytes / 2;  // (not a small file: the band walk)
     }
     // Rows [i0, i1) in pieces: f(X, r0, r1) while it returns true, X the operand with those rows held.
     template <typename F>
     void rows(uint64_t i0, uint64_t i1, F&& f) const {
         const Side<C> mine(a, a.rows(), a.cols());
         access::Layout held;
-        io::StoredRows(L, io::pieces_by_bytes(L, i0, i1, 1, piece), io::Passes::once, io::MadeRows{}, &*route)
+        io::StoredRows(L, io::pieces_by_bytes(L, i0, i1, 1, piece), path)
             .for_each_while([&](const io::RowPiece& q) {
                 held = L.rebased(q.data, q.r0);
                 mine.r.hold(&held);
@@ -1450,7 +1457,7 @@ typename Step::State one_total(const Step& step, const MatrixBase& a, Side<C>& S
         };
         if (file.on) {
             file.rows(i0, i1, 1, some);
-        } else if (packed.route) {
+        } else if (packed.on) {
             packed.rows(i0, i1, [&](const Side<C>& mine, uint64_t r0, uint64_t r1) { return X = &mine, some(r0, r1, nullptr); });
         } else {
             const core::PoolScratch<C> buf(bulk ? (i1 - i0) * n : 0);
@@ -1468,7 +1475,7 @@ typename Step::State one_total(const Step& step, const MatrixBase& a, Side<C>& S
         if (!stop.load(std::memory_order_relaxed)) ParallelFor(first, last, one_part);
         return !stop.load(std::memory_order_relaxed);  // (stopped: the walk reads no later band)
     };
-    if (packed.route) ParallelForFew(parts, one_part, packed.kSide);
+    if (packed.on) ParallelForFew(parts, one_part, packed.kSide);
     else if (file.on) run_parts(0, pt.tiles);
     else values::walk_bands(rows, pt.tile, run_parts, S.r);
     return merge_parts(part, 0, part.size());
@@ -1518,7 +1525,7 @@ void row_totals(const Step& step, const MatrixBase& a, Side<C>& S, uint64_t rows
     };
     const uint64_t lines = std::min(rows, kLines), lines_bytes = lines * sizeof(St);
     const uint64_t part = (rows + 63) / 64, parts = (rows + part - 1) / part;  // (a file's)
-    if (const PackedRows<C> packed(a, S, by == Rows::Single && !lower); packed.route) {
+    if (const PackedRows<C> packed(a, S, by == Rows::Single && !lower); packed.on) {
         const core::Plan held = core::Plan::loop(parts, scratch_bytes(S, n, n) + lines_bytes);
         return ParallelForFew(parts, [&](size_t t) {
             Scratch<C> sc(n, n);

@@ -21,7 +21,7 @@
 
 #include "StreamFamily.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
-#include "pycauset/core/ReadRoute.hpp"
+#include "pycauset/core/StoredRows.hpp"
 #include "pycauset/math/EntryPlan.hpp"
 
 namespace pycauset::reduce {
@@ -140,14 +140,14 @@ Acc run(const MatrixBase& a, const Acc& init) {
     return stream::total(Totals<C, Acc, Start<Acc>>{{init}}, a);
 }
 
-// Whether a's bits are read from a file with explicit reads (core/ReadRoute.hpp): the lines below
+// Whether a's bits are a file's read by pieces (past the memory): the lines below
 // read them through the mapping (the same values), the bit product kernels (a sum's route) by the
 // explicit reads.
 template <typename C>
 bool explicit_bits(const MatrixBase& a, const stream::Side<C>& S) {
     if (!S.r.two_valued()) return false;
     const MemoryMapper* mp = S.r.bit_triangle() ? S.r.bit_triangle()->require_mapper() : a.require_mapper();
-    return core::choose_read_route(*mp).explicit_route();
+    return io::path_of(mp, io::bytes_of(*mp), io::Style::Once).by_pieces();
 }
 
 // Whether a's line sums are best read by each_row / each_column (not bits read with explicit reads).

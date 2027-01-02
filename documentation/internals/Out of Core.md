@@ -38,14 +38,19 @@ numbers when even its projected problem does not fit.
 
 The panels are walked by **one stored-rows source**, `io::StoredRows`
 (`core/StoredRows.hpp`): the routine gives the operand's `access::Layout`, its pieces (stored-row
-boundaries it chose, so values never depend on the source) and whether it walks the operand
-again (`Passes::once` / `Passes::again`); the source asks for each piece ahead, the first one
+boundaries it chose, so values never depend on the source) and the path of its walk; the source asks for each piece ahead, the first one
 included, and lets used pieces go past what `budget::keep_resident` keeps. Every panel routine
 walks through it (the panel products and the selection's, the tiled GEMM's strips, the half and
 the transposed solver matvec, the packed product and substitution); a stored operand that is no
-class's storage (a BLAS operand's strips, a selection's rows) gives `io::pitched_rows`. A routine
-that gives the walk its operand's read route (`core::choose_read_route`) is walked on it: on the
-explicit route each piece is read into one of two pooled buffers while the one before it is
+class's storage (a BLAS operand's strips, a selection's rows) gives `io::pitched_rows`.
+
+The path comes from one table (`core/AccessPaths.inc`, read by `io::path_of`): a routine names the
+style of its walk (`io::Style`: once through the whole operand, a stream front to back, sweeps, tiles of a
+turned storage, rows written back where they are read, ...) and the table says how the bytes are reached
+where they are now: in memory in place, in the mapping, or read past it. Nothing else chooses a read route, a
+file's rows are not walked without a path, and a row that leaves the general path names its measurement.
+`Path::by_pieces()` is what a routine may ask: whether to cut its walk into pieces, or use the bytes in
+place at once. On the explicit route each piece is read into one of two pooled buffers while the one before it is
 computed on. The reductions' flat span does (`sum`, `max`, `norm` ... of a dense file past the
 memory: the 18.4 GB file's `sum` 10.8 s mapped, 7.2 s explicit, at the disk's speed, the same
 bits), and so does a pending element-wise result's walk for its operands: each operand's piece is
@@ -53,11 +58,9 @@ read beside the made piece and `make_rows` takes its bytes from there (`io::held
 13 s mapped, 6.3 s explicit; `sum((C + C) * C)` 14.5 s, 7.1 s). An element-wise result's flat span
 (`C + 1`, `C * D`: a dense operand stored as one span into a dense result) walks its stored
 operands together (`stream::flat_walk`, `StoredRows::together`), and the panel product (`C @ v`, a
-thin `C @ X`: `ooc::panel_gemm`) gives its walk the operand's route (`io::explicit_route`, the one
-route choice). A routine that reads a file's rows in place when they stay in memory, and by the
+thin `C @ X`: `ooc::panel_gemm`) sweeps its operand. A routine that reads a file's rows in place when they stay in memory, and by the
 source's pieces otherwise (`v @ H` of float16, `A @ v` of another dtype's dense file, a reduction
-of a file's stored values), asks `io::walk_of` once: none (in place at once), or the walk and its
-route. The explicit route's two buffers stay small beside the storage: a flat span's
+of a file's stored values), asks the path's `by_pieces()`. The explicit route's two buffers stay small beside the storage: a flat span's
 pieces are at most a 32nd of it, and a walk whose widest piece is more than an eighth of its bytes
 reads through the mapping (a 72 MB file past the memory). On Linux a piece is read as 4 MB preads,
 8 in flight (one 64 MB pread stream got ~1 GB/s from a cloud disk that gives many 2 GB/s). On a
@@ -264,7 +267,7 @@ computes, and the prefetch hint cannot help them). The mapping's own limit on Li
 faults: a pass through it stays near 1.8-2.2 GB/s where `pread` reaches 3.1-3.6 GB/s on the same
 file (cloud VM, 4 threads, `benchmarks/disk_read_probe.py`-style reads of 4 MB).
 
-A walk made again (an iterative solver's products: `io::Passes::again`) keeps its first rows in
+A walk made again (an iterative solver's products: `io::Style::Sweeps`) keeps its first rows in
 memory on the explicit route as on the mapped one (`keep_from`, the plan's `keep`): they are the
 route's resident part, read through the mapping, so the budget counts their pages as the process's.
 On Linux every `pread` past them lets its pages go after the read (`posix_fadvise(DONTNEED)`, as the
