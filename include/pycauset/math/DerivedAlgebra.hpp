@@ -98,8 +98,7 @@ inline bool pattern_unit(const MatrixBase& m, std::complex<double>& one) {
 }
 
 inline std::optional<Basis> basis_of(const MatrixBase& m, Rule rule, const char* quantity, const std::string& params) {
-    if (!derived_cache::enabled().load(std::memory_order_relaxed) || m.is_subview() || !m.shared_mapper())
-        return std::nullopt;
+    if (!derived_cache::enabled().load(std::memory_order_relaxed) || !derived_cache::keeper(m)) return std::nullopt;
     Basis b;
     b.dt = m.get_data_type();
     b.structure = m.get_structure();
@@ -111,7 +110,6 @@ inline std::optional<Basis> basis_of(const MatrixBase& m, Rule rule, const char*
     b.t = m.is_transposed();
     std::string pattern;
     if (const auto* v = cls::bit_view(m)) {
-        if (v->is_materialized()) return std::nullopt;
         std::complex<double> one;
         if (pattern_unit(m, one)) {
             const std::complex<double> z = one * s;  // the set cells' value (the pattern is real)
@@ -393,12 +391,6 @@ inline std::unique_ptr<MatrixBase> derive_inverse(const MatrixBase& r0, const Re
     return out;
 }
 
-// The record of `b` in m's storage, if any.
-template <typename V>
-const Record<V>* find_record(const std::shared_ptr<MemoryMapper>& mapper, const Basis& b, std::any& slot) {
-    if (!mapper->cache_get(b.key, slot)) return nullptr;
-    return std::any_cast<Record<V>>(&slot);
-}
 template <typename V>
 void keep_record(const std::shared_ptr<MemoryMapper>& mapper, uint64_t version, const Basis& b, V value) {
     std::any slot;
@@ -416,7 +408,7 @@ V scalar(const MatrixBase& m, Rule rule, const char* quantity, const std::string
     bool computed = false;
     V out = cached<V>(m, quantity, params, [&]() -> V {
         std::any slot;
-        if (const auto* rec = find_record<V>(mapper, *b, slot)) {
+        if (const auto* rec = derived_cache::find<Record<V>>(*mapper, b->key, slot)) {
             const auto rel = relation(rec->basis, *b, rule);
             if (rel && factors_in_range(m, rec->basis, *b, rule)) {
                 if (auto d = derive_scalar(rec->value, *rel, rule, m)) {
@@ -443,7 +435,7 @@ std::unique_ptr<VectorBase> vector(const MatrixBase& m, Rule rule, const char* q
     bool computed = false;
     auto out = cached_vector(m, quantity, [&]() -> std::unique_ptr<VectorBase> {
         std::any slot;
-        if (const auto* rec = find_record<Held>(mapper, *b, slot)) {
+        if (const auto* rec = derived_cache::find<Record<Held>>(*mapper, b->key, slot)) {
             const auto rel = relation(rec->basis, *b, rule);
             if (rel && factors_in_range(m, rec->basis, *b, rule)) {
                 if (auto d = derive_vector(*rec->value, *rel, rule)) {
@@ -471,7 +463,7 @@ std::unique_ptr<MatrixBase> inverse(const MatrixBase& m, const char* quantity, F
     bool computed = false;
     auto out = cached_matrix(m, quantity, [&]() -> std::unique_ptr<MatrixBase> {
         std::any slot;
-        if (const auto* rec = find_record<Held>(mapper, *b, slot)) {
+        if (const auto* rec = derived_cache::find<Record<Held>>(*mapper, b->key, slot)) {
             const auto rel = relation(rec->basis, *b, Rule::Inv);
             if (rel && factors_in_range(m, rec->basis, *b, Rule::Inv)) {
                 if (auto d = derive_inverse(*rec->value, *rel)) {

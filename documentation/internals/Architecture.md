@@ -748,6 +748,7 @@ products, sums, abs, casts, the bit closures and shifts, integer factor views an
 Under `A += x` or `out=` (`_internal/api/inplace.py`, matrices only) the call has a destination
 (`core/Destination.hpp`, thread-local): a family's result is the destination's own storage when its
 class, dtype and shape are the result's, and otherwise the destination takes the result's storage.
+Values a pending operand still needs are copied aside first (`hold`), by a plan that states the copy.
 A product's dense kernel result is one too (its operand copies never are: `Destination::Aside`),
 and so is a pending result's payload section when `save` computes it into its file. That section
 (and `save_npy`'s) is a fresh destination: `PersistentObject::new_storage`, where every new
@@ -1303,7 +1304,7 @@ date.
 **`read.route_direct`**: the read route asked directly, beside the source (core/ReadRoute); 0 files outside its own.
 
 
-**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 31 files outside its own.
+**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 32 files outside its own.
 
 - `include/pycauset/core/PersistentObject.hpp`
 - `include/pycauset/math/ViewRead.hpp`
@@ -1316,6 +1317,7 @@ date.
 - `src/compute/cpu/CpuMatvecPacked.cpp`
 - `src/compute/cpu/CpuSolver.cpp`
 - `src/compute/cpu/WorkEstimate.cpp`
+- `src/core/Destination.cpp`
 - `src/core/PersistentObject.cpp`
 - `src/math/Conversions.cpp`
 - `src/math/Decompositions.cpp`
@@ -1337,15 +1339,17 @@ date.
 - `src/order/RelationMatrix.cpp`
 - `src/order/families/Products.cpp`
 
-**`plan.sizes`**: pass, panel or band sizes taken from the plan (working memory, a step's claim); 15 files outside its own.
+**`plan.sizes`**: pass, panel or band sizes taken from the plan (working memory, a step's claim); 17 files outside its own.
 
 - `include/pycauset/core/Stored.hpp`
 - `include/pycauset/math/Access.hpp`
 - `src/causet/Sprinkler.cpp`
 - `src/compute/cpu/WorkEstimate.cpp`
 - `src/compute/ooc/SlabLu.cpp`
+- `src/core/Destination.cpp`
 - `src/core/PersistentObject.cpp`
 - `src/core/Stored.cpp`
+- `src/math/Conversions.cpp`
 - `src/math/Decompositions.cpp`
 - `src/math/Gather.cpp`
 - `src/math/LinearAlgebra.cpp`
@@ -1837,13 +1841,14 @@ its line (and the matching cell of its chapter's adoption table).
 
 ### Reads
 
-- **Walks that stay in the mapping past the memory.** The tiled GEMM's strips and a stepped window's
-  rows (`io::Style::Mapped` in `core/AccessPaths.inc`).
+- **Walks that stay in the mapping past the memory.** The tiled GEMM's strips, a stepped window's
+  rows, and the values assigned where the target's stored bytes do not take them in their order: a transposed
+  target, positions in no order, bits that are not whole lines (`AssignedValues`, `Gather.cpp`; all
+  `io::Style::Mapped` in `core/AccessPaths.inc`).
 - **File-backed storage read by pointer.** The order layer's `cursor()` and `resident()` (raw
   pointers into the mapping, `StoredBits.cpp:102-109`) for reduction, intervals, restriction,
   closure, `count_product` and `natural_labelling`; the products' unpacks and BLAS on mapped
-  operands (`CpuMatmul.cpp:288-332`, `:708-1000`); NumPy export (`bind_matrix.cpp:164-224`);
-  `copy_into`'s source (`RangeWriter.cpp:130-150`).
+  operands (`CpuMatmul.cpp:288-332`, `:708-1000`); NumPy export (`bind_matrix.cpp:164-224`).
 - **Whole operands copied into vectors.** `int_matmul_exact` (`LinearAlgebra.cpp:143-144`), `dot`
   (`VectorProducts.cpp:98-100`), the exact int64 path (`Elementwise.cpp:201`).
 - **Reader threads outside the pool.** POSIX explicit reads start `std::async` lanes and

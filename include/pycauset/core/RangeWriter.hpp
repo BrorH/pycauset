@@ -127,6 +127,8 @@ WriteRoute choose_write_route(MemoryMapper& m, bool whole, bool scattered = fals
 void copy_into(MemoryMapper& m, const void* src, size_t bytes);
 // What that reading holds of a file of `bytes`, its caller's plan's to declare: a piece being written and the next one.
 uint64_t copy_held(uint64_t bytes);
+// The same of a copy of src: nothing of one in memory.
+uint64_t copy_held(const MemoryMapper& src);
 
 // A write into part of a storage whose bytes are copied first, put into each piece of the copy before the piece goes
 // out: the new file is then written once. (Copied whole and written into after, a mask write over a loaded 23.3 GB file
@@ -141,11 +143,12 @@ public:
     virtual uint64_t ready(uint64_t /*b0*/, uint64_t b1) { return b1; }
     // From any thread: the values that lie in the storage's bytes [b0, b1), whose copy is at p. b0 begins an element (a word).
     virtual void write(char* p, uint64_t b0, uint64_t b1) const = 0;
+    uint64_t work = 0;  // what the write's plan granted of the work it stated itself
     bool done = false;  // the copy took them
 };
 // (All of m's bytes, from the first of src's, read as the stored-rows source reads a storage once, holding `held` of
 // them: what the caller's plan granted of copy_held().)
-void copy_into(MemoryMapper& m, const MemoryMapper& src, uint64_t held = UINT64_MAX, CopyEdit* edit = nullptr);
+void copy_into(MemoryMapper& m, const MemoryMapper& src, uint64_t held, CopyEdit* edit = nullptr);
 
 class RangeWriter {
 public:

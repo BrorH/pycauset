@@ -203,7 +203,8 @@ def test_the_ledger_has_the_read_of_a_written_matrix(key):
     finally:
         entries = nat._io_ledger_stop()
     mine = [e for e in entries if e["key"] == nat._storage_key(values)[0]]
-    assert sum(e["read"] + e["mapped_read"] for e in mine) == np.asarray(values).nbytes
+    nbytes = np.asarray(values).nbytes  # (and a page more at each band's end)
+    assert nbytes <= sum(e["read"] + e["mapped_read"] for e in mine) <= nbytes * 1.01
 
 
 @pytest.mark.parametrize("name", ["mask", "matrix mask", "window"])
@@ -225,3 +226,104 @@ def test_with_little_room_such_a_write_holds_what_it_claims(name, tmp_path):
     x[mask if "mask" in name else key] = -1.0
     assert np.array_equal(np.asarray(a), x)
     assert account["claimed"] <= 20 * MB and account["grown"] <= account["claimed"] + 3 * MB, account
+
+
+def _sources(call, target):
+    """The call's bytes read of every storage but the target's: (explicitly, through a mapping); and its kernel log."""
+    nat._debug_kernel_log_start()
+    nat._io_ledger_start()
+    try:
+        call()
+    finally:
+        entries = nat._io_ledger_stop()
+        log = nat._debug_kernel_log_stop()
+    mine = [e for e in entries if e["key"] not in target]
+    return [sum(e[k] for e in mine) for k in ("read", "mapped_read")], log
+
+
+@pytest.mark.parametrize("name", ["whole", "mask", "window", "steps", "backwards", "rows", "grid", "pairs"])
+@pytest.mark.parametrize("target", ["own", "shared", "loaded", "in memory"])
+def test_the_matrix_assigned_from_is_read_from_its_file_once(name, target, tmp_path):
+    """A band at a time beside the write, whether the values go over the target or into a copy of it: read through its
+    mapping, a file past the memory came in by page faults."""
+    n = 1500
+    x = _values((n, n), "float64")
+    key = slice(None) if name == "whole" else _selections(n, n, np.random.default_rng(8))[name]
+    y = x[key] + 1000
+    with pinned_room(400 * MB):
+        a = pc.matrix(x)
+    with pinned_room(2 * MB):
+        if target != "in memory":
+            a = pc.matrix(x)
+        if target == "loaded":
+            pc.save(a, tmp_path / "a.pycauset")
+            a = pc.load(tmp_path / "a.pycauset")
+        hold = a.T if target == "shared" else None
+        values = pc.matrix(y) if y.ndim == 2 else pc.vector(y)
+        keys = {nat._storage_key(a)[0]}
+        (read, mapped), _ = _sources(lambda: a.__setitem__(key, values), keys)
+    x0, want = x.T, x.copy()
+    want[key] = y
+    np.testing.assert_array_equal(np.asarray(a), want)
+    if hold is not None:
+        np.testing.assert_array_equal(np.asarray(hold), x0)
+    if y.ndim == 2:  # (a vector's values are laid out in a storage of the call's first)
+        assert y.nbytes <= read <= y.nbytes * 1.08 and mapped == 0  # (a page more at each end of a band of 64 KiB)
+
+
+@pytest.mark.parametrize("dtype", ["bool", "int8", "float16", "complex128"])
+@pytest.mark.parametrize("shape", [(1, 2_000_003), (2_000_003, 1), (3, 700_001), (700_001, 3), (1700, 1300)])
+def test_values_by_bands_are_the_values(dtype, shape):
+    """The smallest bands (64 KiB), every read explicit: lines, one line's places, pairs, masks, either way round."""
+    nat._set_explicit_reads(2, 4096)
+    rng = np.random.default_rng(9)
+    x = _values(shape, dtype)
+    for name, key in _selections(*shape, rng).items():
+        for turned in (False, True):
+            k = key
+            if turned:
+                k = key.T if name.endswith("mask") else key[::-1] if isinstance(key, tuple) else (slice(None), key)
+            a, want = pc.matrix(x), x.copy()
+            t, view = (a.T, want.T) if turned else (a, want)
+            values = _values(view[k].shape, dtype, 4)
+            view[k] = values
+            t[pc.matrix(k) if name == "matrix mask" else k] = pc.matrix(values) if values.ndim == 2 else values
+            np.testing.assert_array_equal(np.asarray(t), view, err_msg=f"{name} turned={turned}")
+
+
+def test_a_walk_that_stays_in_the_mapping_says_so():
+    """Every route of a file is in the kernel log: a window's (it begins inside the storage) had no line."""
+    a = pc.matrix(_values((1500, 1500), "float64"))
+    v = pc.vector(np.ones(1493))
+    nat._debug_kernel_log_start()
+    a[5:, 7:] @ v
+    assert "io.mapped: a window of the file" in nat._debug_kernel_log_stop()
+
+
+def test_a_copy_holds_what_its_plan_states():
+    a = pc.matrix(_values((4000, 4000), "float64"))
+    with pinned_room(24 * MB):
+        nat._account_check(True)
+        try:
+            b = a.copy()
+            account = nat._plan_account()
+        finally:
+            nat._account_check(False)
+    assert account["claimed"] > 0 and account["grown"] <= account["claimed"] + 3 * MB, account
+    np.testing.assert_array_equal(np.asarray(b), np.asarray(a))
+
+
+def test_a_kept_value_and_a_zero_matrix_are_answered_before_any_plan():
+    nat._set_derived_cache(True)
+    a, zeros = pc.matrix(_values((1500, 1500), "float64")), pc.zeros((1500, 1500))
+    calls = [lambda: pc.sum(a), lambda: pc.max(a), lambda: pc.trace(a), lambda: pc.norm(a, 1), lambda: pc.sum(zeros)]
+    for call in calls:
+        want = call()
+        nat._debug_kernel_log_start()
+        nat._io_ledger_start()
+        try:
+            again = call()
+        finally:
+            entries = nat._io_ledger_stop()
+            log = nat._debug_kernel_log_stop()
+        assert again == want and not log and not sum(e["read"] + e["mapped_read"] for e in entries)

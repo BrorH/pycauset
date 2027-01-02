@@ -132,14 +132,16 @@ pycauset::core::Plan PersistentObject::separate(bool whole, pycauset::EntryCost 
     const auto id = cost.returned("the written matrix's own storage", pycauset::core::Shape::vector<uint8_t>(size),
                                   pycauset::core::How::Once);
     const pycauset::core::Operand left{mapper_.get(), size};
-    if (!whole) {  // (the copy's two pieces of a file)
-        cost.storages = {&left, 1};
-        if (!mapper_->is_heap() && cost.work == 0)
-            cost.work = pycauset::core::copy_held(size), cost.need = pycauset::Work::wanted;
-    }
+    const uint64_t own_work = cost.work, held = whole ? 0 : pycauset::core::copy_held(*mapper_);
+    if (!whole) cost.storages = {&left, 1};
+    if (held) cost.work += held, cost.need = pycauset::Work::wanted;  // (beside the write's own work)
     pycauset::core::Plan plan = pycauset::entry_plan(cost);
     const auto own = plan.make_vector(id)->shared_mapper();
-    if (!whole) pycauset::core::copy_into(*own, *mapper_, plan.working(), edit);
+    if (!whole) {
+        const uint64_t granted = plan.working(), copys = std::min(held, granted);
+        if (edit) edit->work = std::min(own_work, granted - copys);
+        pycauset::core::copy_into(*own, *mapper_, copys, edit);
+    }
     if (pycauset::core::Plan::previews()) throw pycauset::core::Plan::Previewed{};  // (the object keeps its storage)
     adopt_storage(own);
     return plan;

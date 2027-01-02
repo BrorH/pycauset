@@ -8,6 +8,7 @@
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/RangeWriter.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/matrix/BlockMatrix.hpp"
 
 #include <algorithm>
@@ -243,7 +244,11 @@ void hold(MatrixBase& fresh, const MatrixBase& result) {
     if (!to || !from || !same_layout(fresh, result) || result.rows() != fresh.rows() || result.cols() != fresh.cols() ||
         result.is_transposed() || result.is_conjugated() || result.get_scalar() != 1.0 || to->get_data_size() != from->get_data_size())
         throw std::logic_error("compute_fresh: the result is not of the storage's class, or is a view");
-    copy_into(*fresh.require_mapper(), *result.require_mapper());
+    const Operand read{from.get(), from->get_data_size()};
+    EntryCost cost({}, copy_held(*from), Work::wanted);
+    cost.storages = {&read, 1};
+    const Plan plan = entry_plan(cost);
+    copy_into(*to, *from, plan.working());
 }
 
 bool assign(VectorBase& dest, const VectorBase& result) {

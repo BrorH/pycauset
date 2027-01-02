@@ -167,6 +167,13 @@ uint64_t explicit_read_min_bytes() { return g_min_bytes.load(); }
 uint64_t explicit_reads_issued() { return g_reads.load(std::memory_order_relaxed); }
 
 namespace {
+// How a file's bytes are read, told to the I/O ledger (`data`: its storage's first byte) and the kernel log.
+// (Not the call's kernel: get_last unchanged.)
+void record_route(const void* data, const char* reason) {
+    io_ledger::routed(data, reason);
+    if (debug_trace::logging()) debug_trace::log_only((std::string("io.") + reason).c_str());
+}
+
 // The read route of `m`'s storage for one call, chosen and logged. (Here and nowhere else.)
 ReadRoute route_of(const MemoryMapper& m) {
     ReadRoute r;
@@ -204,8 +211,7 @@ ReadRoute route_of(const MemoryMapper& m) {
         r.resident = m.resident_data_bytes();
         r.reason = "explicit";
     }
-    io_ledger::routed(r.data, r.reason);
-    debug_trace::log_only((std::string("io.") + r.reason).c_str());  // (not the call's kernel: get_last unchanged)
+    record_route(r.data, r.reason);
     return r;
 }
 }  // namespace
@@ -257,7 +263,13 @@ void Path::of_file(const MemoryMapper* storage, const access::Layout& L, Style s
     again_ = row.passes == Passes::Again, ahead_ = row.mapping == How::Ahead;
     const char* const data = L.base ? L.base - L.origin : nullptr;
     route_.data = data, route_.size = L.bytes;
-    if (row.file == How::Ahead || !storage || !data || storage->get_data(PYCAUSET_READ) != data) return;
+    const void* const first = storage ? storage->get_data(PYCAUSET_READ) : nullptr;
+    const bool stays_mapped = row.file == How::Ahead;
+    if (stays_mapped || !data || first != data) {
+        // (Reached: a walk the value reader opens beside its others and may never take.)
+        if (first && style != Style::Reached) record_route(first, stays_mapped ? "mapped: a walk that stays in the mapping" : "mapped: a window of the file");
+        return;
+    }
     route_ = route_of(*storage);
     if (row.file != How::Read) return;
     r1 = std::min(r1, L.stored_rows());

@@ -16,19 +16,9 @@
 #include "../src/compute/ooc/Panels.hpp"
 #include "pycauset/core/ReadRoute.hpp"
 #include "pycauset/core/StoredRows.hpp"
+#include "pycauset/vector/DenseVector.hpp"
 
 using namespace pycauset;
-
-// The path of a file that the test opened itself (path_of takes an engine's storage).
-namespace pycauset::io {
-struct PathOfTest {
-    static Path make(const core::ReadRoute& route) {
-        Path p;
-        p.route_ = route, p.asked_ = true;
-        return p;
-    }
-};
-}  // namespace pycauset::io
 
 namespace {
 
@@ -271,24 +261,31 @@ TEST(StoredRows, ACursorReadsExplicitlyTheSameBytes) {
 #else
     // A file whose data starts 100 bytes in (off a sector), read by pread into the cursor's
     // buffers: the same bytes as the mapping's, each piece's address congruent to its file offset.
-    const std::string data = pattern((uint64_t{2} << 20) + 4099), head(100, 'h');
+    const std::string data = pattern((uint64_t{2} << 20) + 4099), head = "PYCAUSET" + std::string(92, 'h');
     char path[] = "/tmp/stored_rows_XXXXXX";
     const int fd = mkstemp(path);
     ASSERT_GE(fd, 0);
     ASSERT_EQ(write(fd, head.data(), head.size()), static_cast<ssize_t>(head.size()));
     ASSERT_EQ(write(fd, data.data(), data.size()), static_cast<ssize_t>(data.size()));
-    core::ReadRoute route;
-    route.data = data.data(), route.size = data.size(), route.file_backed = true, route.file_offset = head.size();
-    route.handle = reinterpret_cast<void*>(static_cast<intptr_t>(fd) + 1);  // (ReadRoute.cpp: the descriptor + 1)
-    const io::Path read = io::PathOfTest::make(route);
+    struct Always {  // (every file read explicitly, however small: a read handle is opened as the file is mapped)
+        const core::ExplicitReads mode = core::explicit_reads_mode();
+        const uint64_t least = core::explicit_read_min_bytes();
+        Always() { core::set_explicit_reads(core::ExplicitReads::Always, 1); }
+        ~Always() { core::set_explicit_reads(mode, least); }
+    } always;
+    const DenseVector<uint8_t> opened(data.size(), path, head.size(), 0, 1.0);
+    const MemoryMapper& storage = *opened.require_mapper();
+    const void* const mapped = storage.get_data(PYCAUSET_READ);
+    const io::Path read = io::path_of(&storage, io::bytes_of(storage), io::Style::Stream);
+    ASSERT_TRUE(read.reads());
     const uint64_t before = core::explicit_reads_issued();
     for (const uint64_t piece : {uint64_t{4096}, uint64_t{300000}, io::kScanPieceBytes}) {
-        const access::Layout L = io::pitched_rows(data.data(), data.size(), 1, true);
+        const access::Layout L = io::pitched_rows(mapped, data.size(), 1, true);
         const io::StoredRows s(L, io::pieces_by_bytes(L, 0, data.size(), 1, piece));
         EXPECT_EQ(pull(s, read, head.size()), data) << piece;
     }
     // Rows of a dense layout too: a window's runs, from row 3 on.
-    const access::Layout R = io::pitched_rows(data.data(), data.size() / 1000, 1000, true);
+    const access::Layout R = io::pitched_rows(mapped, data.size() / 1000, 1000, true);
     const io::StoredRows w(R, io::pieces_by_bytes(R, 3, R.rows, 2, 50000, 600));
     io::StoredRows::Cursor c(w, read);
     for (size_t p = 0; p < w.pieces(); ++p) {

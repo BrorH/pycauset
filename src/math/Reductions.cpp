@@ -463,9 +463,7 @@ struct ExtremesSlot {
     std::string key;
 };
 std::optional<ExtremesSlot> extremes_slot(const MatrixBase& m) {
-    if (!derived_cache::ranges_on() || m.is_subview()) return std::nullopt;
-    if (const auto* bv = cls::bit_view(m); bv && bv->is_materialized()) return std::nullopt;
-    auto mapper = m.shared_mapper();
+    auto mapper = derived_cache::ranges_on() ? derived_cache::keeper(m) : nullptr;
     if (!mapper) return std::nullopt;
     const DataType dt = m.get_data_type();
     if (m.is_transposed() && is_integer_or_bit(dt))
@@ -491,8 +489,8 @@ Extremes widest_extremes(const MatrixBase& m) {
 std::optional<Extremes> kept_extremes(const MatrixBase& m) {
     const auto slot = extremes_slot(m);
     std::any hit;
-    if (!slot || !slot->mapper->cache_get(slot->key, hit)) return std::nullopt;
-    if (const auto* e = std::any_cast<Extremes>(&hit)) return *e;
+    if (!slot) return std::nullopt;
+    if (const auto* e = derived_cache::find<Extremes>(*slot->mapper, slot->key, hit)) return *e;
     return std::nullopt;
 }
 
@@ -625,15 +623,15 @@ std::string magnitudes_key(const MatrixBase& m) {
 }  // namespace
 
 void remember_magnitudes(const MatrixBase& m, uint64_t version, const StoredMagnitudes& s) {
-    const auto mapper = m.shared_mapper();
-    if (mapper && !m.is_subview() && derived_cache::ranges_on()) mapper->cache_put(magnitudes_key(m), version, std::any(s));
+    const auto mapper = derived_cache::ranges_on() ? derived_cache::keeper(m) : nullptr;
+    if (mapper) mapper->cache_put(magnitudes_key(m), version, std::any(s));
 }
 
 std::optional<StoredMagnitudes> stored_magnitudes(const MatrixBase& m, bool scan) {
     const DataType dt = m.get_data_type();
-    if (m.is_subview() || !(is_real_float_dtype(dt) || is_complex_dtype(dt))) return std::nullopt;
+    const auto mapper = is_real_float_dtype(dt) || is_complex_dtype(dt) ? derived_cache::keeper(m) : nullptr;
+    if (!mapper) return std::nullopt;
     if (const auto* bv = cls::bit_view(m)) {
-        if (bv->is_materialized()) return std::nullopt;
         // Its values are its cells' (the closure's one, -one and zero; a cast view's one, zero,
         // shift diagonal and structural zero): no storage scan.
         const BitView::Cells c = bv->cells();
@@ -643,12 +641,9 @@ std::optional<StoredMagnitudes> stored_magnitudes(const MatrixBase& m, bool scan
         if (c.diag) add_magnitude(out, *c.diag);
         return out;
     }
-    const auto mapper = m.shared_mapper();
-    if (!mapper) return std::nullopt;
     const std::string key = magnitudes_key(m);
     std::any hit;
-    if (mapper->cache_get(key, hit))
-        if (const auto* e = std::any_cast<StoredMagnitudes>(&hit)) return *e;
+    if (const auto* e = derived_cache::find<StoredMagnitudes>(*mapper, key, hit)) return *e;
     if (!scan) return std::nullopt;
     const uint64_t version = mapper->version();
     const StoredMagnitudes r = scan_magnitudes(m);

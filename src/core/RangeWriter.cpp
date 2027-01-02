@@ -150,6 +150,7 @@ WriteRoute choose_write_route(MemoryMapper& m, bool whole, bool scattered) {
 // Whole pages: a piece begins an element.
 static uint64_t copy_piece(uint64_t bytes) { return std::clamp<uint64_t>(down(bytes / 16), kUnit, io::kStreamPieceBytes); }
 uint64_t copy_held(uint64_t bytes) { return 2 * copy_piece(bytes); }
+uint64_t copy_held(const MemoryMapper& src) { return src.is_heap() ? 0 : copy_held(src.get_data_size()); }
 
 // m's bytes [0, bytes) from `from`, up the file a piece at a time on the pool's threads (a new Windows file's first
 // write far up fills the file below it with zeros, which are written, read back and written again). `src`: the storage
