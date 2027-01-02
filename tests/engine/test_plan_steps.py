@@ -15,7 +15,7 @@ import pycauset as pc
 import numpy as np
 import pytest
 
-from tests.conftest import eager, pinned_room
+from tests.conftest import eager, lazy_results, pinned_room
 from tests.engine import test_operation_routes as routes
 
 nat = pc._native
@@ -52,7 +52,9 @@ def _never_under(call, room):
     for s in _ops(ran):
         assert s in steps, at
         steps.remove(s)
-    if len(planned["steps"]) != len(ran["steps"]):
+    # (A small call is a step of the preview alone, where it reads what an earlier step would have made.)
+    few = sum(max([s["work"], *(x["bytes"] for x in s["storages"])]) < MB for s in planned["steps"])
+    if not 0 <= len(planned["steps"]) - len(ran["steps"]) <= few:
         assert planned["at_most"], at
     for what in ("read", "write", "peak"):
         assert planned[what] >= ran[what] * 0.999, what + at
@@ -122,7 +124,7 @@ def test_a_copy_out_plans_both_sides(name, room, tmp_path):
         assert planned["peak"] <= room
 
 
-PANELS = """
+MEASURED = """
 import re, sys
 from pathlib import Path
 import numpy as np, pycauset as pc
@@ -130,30 +132,60 @@ import numpy as np, pycauset as pc
 def held(what):
     return int(re.search(what + r":\\s+(\\d+)", Path("/proc/self/status").read_text())[1]) << 10
 
-def save():
-    pc.save_npy(a, sys.argv[1], dtype=dtype)
+def chain():
+    s = M(M(b.T @ a) @ b)
+    x = M(a @ a)
+    s = M(s @ s)
+    return M(x + x), s
 
 pc.set_memory_pool(0)  # (a freed block kept for the next use would hide what that holds)
-for form, dtype in ((lambda a: a, "float32"), (pc.triu, None), (pc.triu, "float32")):
-    a = pc.materialize(form(pc.matrix(np.random.default_rng(3).random((3000, 3000)))))
-    save()
-    planned = pc._native._plan_preview(save, 1 << 40)
+M, rng = pc.materialize, np.random.default_rng(3)
+a, b = pc.matrix(rng.random((3000, 3000))), pc.matrix(rng.random((3000, 5)))
+t = M(pc.triu(a))
+calls = {"small, large, small, large": chain}
+for name, m, dtype in (("converted", a, "float32"), ("written out", t, None), ("both", t, "float32")):
+    calls[name] = lambda m=m, dtype=dtype: pc.save_npy(m, sys.argv[1], dtype=dtype)
+for name, call in calls.items():
+    call()
+    planned = pc._native._plan_preview(call, 1 << 40)
     Path("/proc/self/clear_refs").write_text("5")  # (the peak starts again)
     before = held("VmRSS")
-    save()
+    call()
     took = held("VmHWM") - before
-    assert took <= planned["peak"] * 1.1 and planned["peak"] <= took * 1.25, (planned["text"], took)
+    print(name, planned["whole"], planned["peak"], took)
+    assert took <= planned["peak"] * 1.1 and planned["peak"] <= took * 1.25, (name, planned["text"], took)
 """
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
-def test_the_panels_of_a_save_are_in_its_peak(tmp_path):
-    """A panel's arrays (and the panel, where it is a matrix of its own) are in no plan's claim: the preview said 0 to
-    75 MB where the save held 108 to 144. (Converted; written out; both. A process of its own: what others freed
-    or hold moves the measured figure.)"""
-    run = subprocess.run([sys.executable, "-c", PANELS, str(tmp_path / "x.npy")], capture_output=True,
-                         text=True, env=os.environ | {"PYTHONPATH": os.path.dirname(os.path.dirname(pc.__file__))})
-    assert run.returncode == 0, run.stderr
+def test_the_previewed_peak_is_the_measured_one(tmp_path):
+    """A save's panels (their arrays, and the panel where it is a matrix of its own) are in no plan's claim: the preview
+    said 0 to 75 MB where the save held 108 to 144. A small step on what an earlier one made ended the preview: 0 MB
+    where the large steps after it held 144. (A process of its own: what others freed or hold moves the figure.)"""
+    run = subprocess.run([sys.executable, "-c", MEASURED, str(tmp_path / "x.npy")], capture_output=True, text=True,
+                         env=os.environ | {"PYTHONPATH": os.path.dirname(os.path.dirname(pc.__file__))})
+    assert run.returncode == 0, run.stdout + run.stderr
+
+
+M = pc.materialize
+CHAINS = {
+    "products onto a few columns": lambda a, b: M(b @ M(M(b.T @ a @ b) @ b.T)),
+    "a solve of the small one": lambda a, b: M(b @ pc.solve(M(M(b.T @ a) @ b), b.T)),
+    "a sum of the small one": lambda a, b: M(b @ M((M(b.T @ a @ b) + 1.0) @ b.T)),
+}
+
+
+@pytest.mark.parametrize("name", CHAINS)
+@pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
+def test_a_small_step_does_not_end_the_preview(name, lazy):
+    """A small call weighs no plan in a run; in a preview, one that reads what an earlier step would have made is a step
+    too, or the large steps after it are missed (0 MB previewed, 17 MB held)."""
+    rng = np.random.default_rng(11)
+    a, b = pc.matrix(rng.random((1500, 1500))), pc.matrix(rng.random((1500, 5)))
+    with lazy_results(lazy):
+        planned, ran = _never_under(lambda: CHAINS[name](a, b), 1 << 40)
+    assert planned["whole"] and ran["peak"] >= 1500 * 1500 * 8, planned["text"]
+    assert planned["peak"] <= ran["peak"] * 1.1, (planned["text"], ran["text"])
 
 
 @pytest.mark.parametrize("name", ["save a product", "a product of products", "a sum's product", "a product's inverse"])
@@ -175,7 +207,8 @@ def test_a_preview_changes_nothing():
     """No value kept, no operand touched, a lazy operand still lazy: each answers as if it had not been previewed."""
     x = np.random.default_rng(6).random((500, 500))
     a, b = pc.matrix(x), pc.matrix(x)
-    lazy = a @ b
+    with lazy_results():  # (a pending operand in both modes)
+        lazy = a @ b
     nat._set_derived_cache(True)
 
     def calls():

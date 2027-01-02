@@ -157,7 +157,8 @@ Plan plan(const Cost&, Destination dest = {});  // the route, its claim, the res
 - **A small call has the trivial plan**, whichever way its entry states its cost (`small_call`, EntryPlan.cpp): where
   each storage it reads or makes and its working memory are below 1 MiB, there is nothing to weigh, no figure of the
   machine's memory is read, and the answers are the same. A composed cost is small where each of its parts is, and they
-  then plan for themselves. A request for files (`storage="disk"`) is not small: a routine then has a route to choose.
+  then plan for themselves. A request for files (`storage="disk"`) is not small: a routine then has a route to choose. In a preview, a
+  small call that reads what an earlier step would have made is a step too, so the preview goes on past it.
 - **A step's working memory is the plan's too.** A band of rows past 64 MB of a file
   (`access::bands`: the element-wise, map and reduce families' band loops and the gathers') holds
   `Plan::step`: its floor always (`min`, granted past the room and recorded on the claim as an

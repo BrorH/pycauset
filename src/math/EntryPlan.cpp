@@ -60,11 +60,11 @@ core::Route rows_route(uint64_t work, Work need, double passes) {
 // puts small storages in files, storage="disk", a routine has a route to choose.)
 template <typename In, typename Named>
 bool small_call(const core::Stores& makes, uint64_t work, const In& in, const Named& named, int n) {
-    bool small = core::Plan::small(makes, work);
-    for (int i = 0; small && i < n; ++i) small = named(i).bytes < core::budget::kSmallBytes;
+    bool tiny = core::Plan::all_small(makes, work);
+    for (int i = 0; tiny && i < n; ++i) tiny = core::Plan::small_read(named(i));
     for (const MatrixBase* m : in)
-        if (small && m) storages_of(*m, [&](const core::Operand& o) { small = small && o.bytes < core::budget::kSmallBytes; });
-    return small;
+        if (tiny && m) storages_of(*m, [&](const core::Operand& o) { tiny = tiny && core::Plan::small_read(o); });
+    return tiny;
 }
 // The largest of what a routine's route in memory (its first) holds beside its results, each part's of a composed one.
 uint64_t held_in_memory(const core::Cost& c) {

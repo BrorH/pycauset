@@ -382,7 +382,10 @@ public:
     // declared scratch is granted, no more.
     PYCAUSET_DOOR(plan) explicit Plan(const Stores& stores, uint64_t work = 0);
     // Whether what a call makes and holds (`work`) is small, each below budget::kSmallBytes, and no request puts it in a file.
-    static bool small(const Stores& makes, uint64_t work);
+    static bool all_small(const Stores& makes, uint64_t work);
+    // Whether what it reads is: below budget::kSmallBytes, and there to read (a storage an earlier step of a preview would
+    // have made is not: the call is then a step of the preview too, which goes on).
+    static bool small_read(const Operand& o);
     // Part `i` of this composed plan (empty when it is itself nested in another call's plan: the
     // parts then decide in what that call leaves). It must not outlive this plan, nor the plan move meanwhile.
     Handed part(size_t i);
