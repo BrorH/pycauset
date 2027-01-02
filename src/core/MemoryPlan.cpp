@@ -44,6 +44,7 @@ struct Plan::State {
     AccountWatch* account = nullptr;
     ~State();
     bool unplanned = false;    // no plan: a thread's own grant, for its calls that made none (Unplanned)
+    uint64_t preview = 0;      // that thread's preview (Plan::Steps), for its pool workers
     Grant* grant = nullptr;    // the governing plan's own; another's: the one its claim widens
     uint64_t work = 0;         // its claim's working memory (Plan::working)
     uint64_t granted = 0;      // what of its claims is scratch: that and the declared
@@ -861,8 +862,14 @@ Decision Plan::preview(const Cost& cost, uint64_t room) {
 
 static std::atomic<uint64_t> g_steps_made{0};
 Plan::Steps::Steps() : previews_(false), id_(++g_steps_made), room_(0), saved_(t_steps) { t_steps = this, ++g_steps; }
-Plan::Steps::Steps(uint64_t room) : previews_(true), id_(++g_steps_made), room_(room), saved_(t_steps) { t_steps = this, ++g_steps; }
-Plan::Steps::~Steps() { t_steps = saved_, --g_steps; }
+Plan::Steps::Steps(uint64_t room) : previews_(true), id_(++g_steps_made), room_(room), saved_(t_steps) {
+    t_steps = this, ++g_steps;
+    t_own.s.preview = id_;
+}
+Plan::Steps::~Steps() {
+    t_steps = saved_, --g_steps;
+    t_own.s.preview = previewing();
+}
 
 void Plan::Steps::add(Decision&& d, const Stores& made) {
     d.at_most = assumed_;
@@ -894,7 +901,7 @@ void Plan::go_on(bool assumed) {
     s->assumed_ |= assumed;
 }
 
-bool Plan::previewing(uint64_t id) { return t_steps && t_steps->previews_ && (!id || t_steps->id_ == id); }
+uint64_t Plan::previewing() { return t_steps ? (t_steps->previews_ ? t_steps->id_ : 0) : t_carried ? t_carried->preview : 0; }
 
 // What holds a result of `bytes` in memory: off the later steps' room while it lives.
 static std::shared_ptr<void> held_while(uint64_t bytes, bool in_ram, const std::shared_ptr<std::atomic<uint64_t>>& held) {

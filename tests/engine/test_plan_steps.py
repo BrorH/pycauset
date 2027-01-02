@@ -5,6 +5,7 @@ For every public operation (the cases of test_operation_routes.py) the preview i
 run is in it, with at least the run's bytes and peak. A step sized by an answer the preview does not have (how many
 elements a mask takes) is marked `at_most`."""
 import contextlib
+import functools
 
 import pycauset as pc
 
@@ -153,6 +154,114 @@ def test_a_preview_changes_nothing():
     np.testing.assert_allclose(pc.norm(a), np.linalg.norm(x))
     np.testing.assert_allclose(pc.cond(a), np.linalg.cond(x), rtol=1e-6)
     np.testing.assert_allclose(np.asarray(lazy), x @ x)
+
+
+def _bytes(held):
+    """What the operands hold: each one's values, by name."""
+    return {k: np.asarray(x).tobytes() for k, x in vars(held).items()
+            if isinstance(x, (nat.MatrixBase, nat.VectorBase, np.ndarray))}
+
+
+@functools.cache
+def _held(n):
+    o = routes._operands()
+    return o, _bytes(o), pc.matrix(np.random.default_rng(1).random((N, N)))
+
+
+@pytest.fixture(params=[routes.N, 300, N], ids=["tiny", "under 1 MiB", "planned"])
+def sized(request, monkeypatch):
+    monkeypatch.setattr(routes, "N", request.param)
+    return _held(request.param)
+
+
+@pytest.mark.parametrize("label", sorted(set(routes.CASES) - {"build"}))
+@pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
+def test_no_operation_writes_in_a_preview(label, lazy, sized, tmp_path):
+    """Every public operation, alone and after a step that was unwound: the operands are bit for bit as they were, the
+    files too. (Small calls make no plan, so they run: on what the preview made, never on the user's.)"""
+    o, before, x = sized
+    (tmp_path / "x.pycauset").write_bytes(b"the user's")
+
+    def after_a_step():
+        pc.materialize(x + x)
+        routes.CASES[label](o, tmp_path)
+
+    with contextlib.nullcontext() if lazy else eager():
+        for call in (lambda: routes.CASES[label](o, tmp_path), after_a_step):
+            try:
+                nat._plan_preview(call, 1 << 40)
+            except (ValueError, OSError):  # (a case that saves, then loads what the preview did not write)
+                pass
+    assert _bytes(o) == before
+    assert (tmp_path / "x.pycauset").read_bytes() == b"the user's"
+
+
+def _symmetric(n):
+    m = np.random.default_rng(0).random((n, n)) < 0.1
+    return pc.symmetric(m | m.T)
+
+
+# A write into the user's object `c` of n x n: an assumed answer, an imagined operand, a number a step would have given.
+INTO = {
+    "a mask": (2400, lambda c, a: c.__setitem__(_symmetric(2400), True)),
+    "a comparison": (1000, lambda c, a: c.__setitem__(slice(None), a > 0.5)),
+    "a check": (1000, lambda c, a: c.__setitem__(slice(None), pc.isnan(a))),
+    "its own mask": (1000, lambda c, a: c.__setitem__(a > 0.9, True)),
+    "in place": (1000, lambda c, a: c.__imul__(a > 0.5)),
+    "an element": (4, lambda c, a: c.__setitem__((0, 0), pc.sum(a) > 0)),
+    "rows": (1000, lambda c, a: (pc.sum(a), c.__setitem__(slice(0, 9), True))),
+    "a fill": (1000, lambda c, a: c.fill(1)),
+    "a fill after a step": (1000, lambda c, a: (pc.sum(a), c.fill(1))),
+    "the diagonal": (1000, lambda c, a: (pc.sum(a), c.fill_diagonal(1) if hasattr(c, "fill_diagonal") else None)),
+}
+
+
+@pytest.mark.parametrize("name", INTO)
+@pytest.mark.parametrize("dtype", ["bool", "int8", "float64"])
+@pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
+@pytest.mark.parametrize("shared", [False, True], ids=["its own storage", "shared"])
+def test_a_preview_writes_nothing_of_the_users(name, dtype, lazy, shared):
+    n, write = INTO[name]
+    a = pc.matrix(np.random.default_rng(2).random((1000, 1000)))
+    c = pc.matrix((np.random.default_rng(3).random((n, n)) < 0.5).astype(dtype))
+    other = c.copy() if shared else None
+    before = np.asarray(c).tobytes()
+    with contextlib.nullcontext() if lazy else eager():
+        with contextlib.suppress(TypeError):  # (an in-place operation its dtype cannot hold)
+            nat._plan_preview(lambda: write(c, a), 1 << 40)
+    assert np.asarray(c).tobytes() == before
+    if shared:
+        assert np.asarray(other).tobytes() == before
+
+
+@pytest.mark.parametrize("n", [2400, 3100])
+@pytest.mark.parametrize("dtype", ["bool", "int8", "float64"])
+def test_a_masked_read_is_previewed(n, dtype):
+    """(The positions of a mask were answered with an empty result, and the preview crashed.)"""
+    mask = _symmetric(n)
+    b = pc.matrix((np.random.default_rng(3).random((n, n)) < 0.5).astype(dtype))
+    for m in (mask, pc.matrix(np.asarray(mask))):
+        nat._plan_preview(lambda m=m: b[m], 1 << 40)
+        nat._plan_preview(lambda m=m: b[m].sum(), 1 << 40)
+
+
+def test_an_assumed_count_refuses_nothing():
+    """The values given for a mask are not as many as the preview assumes: the run takes them."""
+    a = pc.matrix(np.zeros((1000, 1000)))
+    mask = pc.matrix(np.random.default_rng(3).random((3000, 3000)) < 0.5)
+    b = pc.matrix(np.zeros((3000, 3000)))
+    planned = nat._plan_preview(lambda: b.__setitem__(mask, np.ones(int(pc.sum(mask)))), 1 << 40)
+    assert len(planned["steps"]) >= 1 and not planned["whole"]  # (ended at the count)
+    with pytest.raises(ValueError):
+        nat._plan_preview(lambda: a.__setitem__(slice(None), np.ones(3)), 1 << 40)
+
+
+@pytest.mark.parametrize("save", [pc.save_npy, pc.save])
+def test_a_small_save_is_not_made(save, tmp_path):
+    path = tmp_path / "u"
+    path.write_bytes(b"the user's")
+    nat._plan_preview(lambda: save(pc.matrix(np.eye(4)), path), 1 << 40)
+    assert path.read_bytes() == b"the user's" and len(list(tmp_path.iterdir())) == 1
 
 
 def test_a_result_in_memory_is_off_the_later_steps_room():

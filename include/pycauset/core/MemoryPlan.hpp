@@ -428,6 +428,7 @@ public:
         Steps(const Steps&) = delete;
         Steps& operator=(const Steps&) = delete;
         const std::vector<Decision>& decisions() const { return decisions_; }
+        bool assumed() const { return assumed_; }  // the call went on with an answer nobody has (Plan::answer)
 
     private:
         friend class Plan;
@@ -450,7 +451,8 @@ public:
     };
 
     // Whether this thread previews (`id`: in that Steps).
-    static bool previews(uint64_t id = 0) { return g_steps.load(std::memory_order_relaxed) != 0 && previewing(id); }
+    static uint64_t preview_id() { return g_steps.load(std::memory_order_relaxed) == 0 ? 0 : previewing(); }  // (a pool worker's: its caller's)
+    static bool previews() { return preview_id() != 0; }
     // On a thread that previews: a lazy result's storage computed by `compute`, which its plan unwinds: `storage` is then
     // imagined (MemoryMapper::imagine) where the decision put it.
     static void imagine(MemoryMapper& storage, const std::function<void()>& compute);
@@ -467,7 +469,7 @@ public:
         return most();
     }
     // A step whose result the rest of the call reads: f(). In a preview a matrix or vector of the declared shape where
-    // the decision put it, with no values (reading them unwinds the call); 1 for a number.
+    // the decision put it, with no values (reading them unwinds the call); 1 for a number; any other result unwinds the call.
     template <typename F, typename R = std::invoke_result_t<F>>
     static R outcome(F&& f) {
         try {
@@ -477,7 +479,7 @@ public:
             if (!p.planned) throw;  // (it read what is only imagined, outside a step)
             if constexpr (std::is_constructible_v<R, std::unique_ptr<MatrixBase>>) return R(imagined_matrix());
             else if constexpr (std::is_constructible_v<R, std::unique_ptr<VectorBase>>) return R(imagined_vector());
-            else if constexpr (std::is_constructible_v<R, int>) return go_on(true), R(1);
+            else if constexpr (std::is_constructible_v<R, int> && !std::is_aggregate_v<R>) return go_on(true), R(1);
             else throw;
         }
     }
@@ -631,7 +633,7 @@ private:
     static std::atomic<int> g_steps;  // the Steps alive in the process
     // In the handler of a Previewed: rethrows it where the call cannot go on (refused, or nothing was previewed).
     static void go_on(bool assumed);
-    static bool previewing(uint64_t id);
+    static uint64_t previewing();
     static std::unique_ptr<MatrixBase> imagined_matrix();
     static std::unique_ptr<VectorBase> imagined_vector();
     // The name in a call's refusals, trace and records: its own (inv runs solve's entry: "inverse"),

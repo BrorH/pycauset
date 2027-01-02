@@ -97,7 +97,8 @@ MemoryMapper::MemoryMapper(const std::string& filename, size_t data_size, size_t
       hFile_(INVALID_HANDLE_VALUE), hMapping_(nullptr),
 #endif
       private_(open == Open::Private),
-      section_(open == Open::Section) {
+      section_(open == Open::Section),
+      made_in_(pycauset::core::Plan::preview_id()) {
     // How it is written, once, before it is mapped (pre-faulted, or a write handle kept). A section
     // being saved is written explicitly whether or not it fits: it is synced as soon as it is
     // written and not read back, so its mapping's page faults buy nothing (Linux, 1.15 GB: 1.3-1.8 s
@@ -362,6 +363,7 @@ void MemoryMapper::bump_version_whole() {
 
 void* MemoryMapper::get_data(pycauset::key::Raw) {
     ensure_values();
+    refuse_previewed_write();
     return mapped_ptr_;
 }
 
@@ -381,6 +383,7 @@ MemoryMapper::MemoryMapper(PendingTag)
 #ifdef _WIN32
       , hFile_(INVALID_HANDLE_VALUE), hMapping_(nullptr)
 #endif
+      , made_in_(pycauset::core::Plan::preview_id())
 {}
 
 std::shared_ptr<MemoryMapper> MemoryMapper::pending(Producer producer,
@@ -409,7 +412,7 @@ void MemoryMapper::imagine(size_t bytes, bool in_ram, std::shared_ptr<void> hold
 }
 
 bool MemoryMapper::is_imagined() const {
-    return imagined_ == kAlways || (imagined_ != 0 && pycauset::core::Plan::previews(imagined_));
+    return imagined_ == kAlways || (imagined_ != 0 && pycauset::core::Plan::preview_id() == imagined_);
 }
 
 void MemoryMapper::cache_put(const std::string& key, uint64_t computed_at, std::any value, CacheChecks checks) {
@@ -424,6 +427,10 @@ void MemoryMapper::cache_put(const std::string& key, uint64_t computed_at, std::
 PYCAUSET_NOINLINE void MemoryMapper::realize_values() const {
     realize();
     refuse_imagined();
+}
+
+void MemoryMapper::refuse_previewed_write() const {
+    if (const uint64_t id = pycauset::core::Plan::preview_id(); id && made_in_ != id) throw pycauset::core::Plan::Previewed{};
 }
 
 void MemoryMapper::refuse_imagined() const {

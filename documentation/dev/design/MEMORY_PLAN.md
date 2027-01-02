@@ -248,8 +248,14 @@ Plan plan(const Cost&, Destination dest = {});  // the route, its claim, the res
   read; what earlier results hold in memory is off the later steps' room. `Plan::answer(f, most)` is for a
   value the rest of the call is planned by (a mask's count, a matrix's extremes, a structure check): `most()`
   is the answer whose rest costs the most, and the steps after it are marked `at_most`. A lazy
-  operand is a step too, and is lazy again afterwards; nothing is kept in the derived-value cache
-  and nothing the user holds changes. `Plan::Steps()` records the steps of a real run the same way.
+  operand is a step too, and is lazy again afterwards; nothing is kept in the derived-value cache.
+  A small call has no plan, so it runs, also after a step that was unwound. It can change nothing the user holds:
+  a storage knows the preview it was made in, and the doors to its bytes (the write gate `PersistentObject::written`,
+  the writable pointer, `RangeWriter`) give a previewing thread, and the pool workers of its loops, only the
+  storages of that preview; at any other they throw `Plan::Previewed`, which ends the call
+  (`MemoryMapper::refuse_previewed_write`). An imagined storage has no bytes to read on those threads either, and a
+  file being saved does not take its name (`_refuse_in_preview`). An error raised after an assumed answer ends the
+  preview too: it may be that answer's. `Plan::Steps()` records the steps of a real run the same way.
   From Python, `_pycauset._plan_preview(fn, room)` returns the whole call as a dict (its bytes summed,
   the largest peak, each step under `steps`; None when the call made no plan; `whole`: false when
   the call read a value a preview does not have, or had several results, and so ended there), and

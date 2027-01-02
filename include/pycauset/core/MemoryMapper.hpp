@@ -193,6 +193,8 @@ public:
     // The storage a previewed step would have made (core::Plan::Steps): its size and whether it is in RAM, with no values.
     // Reading or writing them throws Plan::Previewed. `hold` lives as long as it does.
     static std::shared_ptr<MemoryMapper> imagined(size_t bytes, bool in_ram, std::shared_ptr<void> hold);
+    // A preview writes only what it made itself: a small call after an unwound step runs, with what the step would have given.
+    void refuse_previewed_write() const;
     void refuse_imagined() const;  // (an object of the user's never takes one either)
     // A lazy result's storage whose computing a preview unwound: imagined until that preview ends, pending as before after it.
     void imagine(size_t bytes, bool in_ram, std::shared_ptr<void> hold, uint64_t preview);
@@ -435,6 +437,7 @@ private:
     uint64_t imagined_ = 0;
     bool is_imagined() const;
     std::shared_ptr<void> imagined_hold_;
+    uint64_t made_in_;  // the preview it was made in (0: none)
     mutable std::atomic<int> pending_reads_{0};
     mutable std::once_flag realize_once_;
     mutable std::mutex pending_mutex_;  // producer_ and recipe_

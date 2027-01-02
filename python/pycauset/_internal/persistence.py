@@ -413,6 +413,7 @@ def _commit(fd: int, part: Path, path: Path, meta: dict, payload_offset: int, pa
         # The container's bytes reach the disk before it replaces the old file, and the
         # rename itself after (only the staging copy was synced).
         os.fsync(fd)
+        _native._refuse_in_preview()
     except BaseException:
         _abandon(fd, part)
         raise
@@ -439,6 +440,7 @@ def staged(path: str | Path) -> Iterator[Any]:
             f.part = part
             yield f
         os.fsync(fd)
+        _native._refuse_in_preview()
     except BaseException:
         _abandon(fd, part)
         raise

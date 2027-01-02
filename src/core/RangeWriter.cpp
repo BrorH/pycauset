@@ -190,6 +190,7 @@ struct RangeWriter::Stripe {
 
 RangeWriter::RangeWriter(MemoryMapper& m, bool whole, bool scattered, bool read_back)
     : r_(choose_write_route(m, whole, scattered)), read_back_(read_back) {
+    m.refuse_previewed_write();
     if (r_.random) random_access(r_.data, r_.size, true);
     if (!r_.explicit_route()) return;
     first_ = r_.file_offset / kStripe;

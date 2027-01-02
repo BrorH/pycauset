@@ -391,7 +391,7 @@ def _write_npy(obj: Any, f: Any, dtype: Any, staging: Any, path: Path, what: str
     # Panels go along the stored rows: a transposed matrix's are its columns (Fortran order).
     src = obj.T if transposed else obj
     n, width = (int(obj.size), 1) if is_vector else tuple(src.shape)
-    item = _np.dtype(str(obj.dtype) if dtype is None else dtype)
+    item = _export_guard._numpy_dtype(obj.dtype if dtype is None else dtype)
     header = {"descr": _np.lib.format.dtype_to_descr(item), "fortran_order": transposed and not is_vector,
               "shape": tuple(obj.shape)}
     handle, nbytes = _persistence._os_handle(staging.fileno()), n * width * item.itemsize

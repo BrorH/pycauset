@@ -419,8 +419,8 @@ void bind_persistence(py::module_& m) {
     };
     py::class_<FilePlan>(m, "_FilePlan")
         .def("__enter__", [](FilePlan& p) {
-            pycauset::core::Operand read{p.mapper.get(), 0};
-            if (p.mapper && !p.mapper->is_pending()) read.bytes = p.mapper->get_data_size();
+            // (A lazy operand is computed here, first: a step of its own.)
+            const pycauset::core::Operand read{p.mapper.get(), p.mapper ? p.mapper->get_data_size() : 0};
             p.plan.emplace(file_plan({&read, read.bytes ? size_t{1} : 0}, p.bytes, p.work));
         })
         .def("__exit__", [](FilePlan& p, const py::args&) { p.plan.reset(); });

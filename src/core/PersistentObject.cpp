@@ -136,6 +136,7 @@ pycauset::core::Plan PersistentObject::separate(bool whole, pycauset::EntryCost 
     pycauset::core::Plan plan = pycauset::entry_plan(cost);
     const auto own = plan.make_vector(id)->shared_mapper();
     if (!whole) pycauset::core::copy_into(*own, *mapper_);
+    if (pycauset::core::Plan::previews()) throw pycauset::core::Plan::Previewed{};  // (the object keeps its storage)
     adopt_storage(own);
     return plan;
 }
@@ -146,6 +147,7 @@ void PersistentObject::written(bool whole) {
     // storage has none; the old one keeps its own (its bytes do not change). A whole write
     // through the sink leaves a storage fresh whose mapping was never written
     // (MemoryMapper::bump_version_whole): its new storage here, a new result.
+    mapper_->refuse_previewed_write();
     if (whole) mapper_->bump_version_whole(); else mapper_->bump_version();
 }
 

@@ -69,6 +69,21 @@ def _check_size(est: int) -> None:
 export_count = 0
 
 
+def _numpy_dtype(dtype: Any) -> Any:
+    """The NumPy dtype an export to `dtype` has."""
+    # The constructors' parser, then the export map: to_numpy(dtype="int") was int64 while
+    # zeros(dtype="int") is int32.
+    name = _dtypes.normalize_dtype(dtype, np_module=np)
+    if name is not None:
+        return np.dtype(name)
+    # A NumPy dtype PyCauset does not store (object, longdouble, strings, datetimes,
+    # structured): NumPy's astype of the export decides (not an "unsupported dtype" error).
+    try:
+        return np.dtype(dtype)
+    except TypeError:
+        raise TypeError(f"unsupported dtype: {dtype!r}") from None
+
+
 def export_to_numpy(obj: Any, *, allow_huge: bool, dtype: Any = None, copy: bool = True) -> Any:
     """One copy into a new NumPy array, natively (every class, dtype and view: the engine's
     exporter, bind_matrix.cpp export_numpy). `dtype` converts afterwards. No fallback: an
@@ -82,18 +97,7 @@ def export_to_numpy(obj: Any, *, allow_huge: bool, dtype: Any = None, copy: bool
         raise ValueError("a PyCauset object cannot be exported without a copy; use copy=True")
     target = None
     if dtype is not None:
-        # The constructors' parser, then the export map: to_numpy(dtype="int") was int64 while
-        # zeros(dtype="int") is int32.
-        name = _dtypes.normalize_dtype(dtype, np_module=np)
-        if name is not None:
-            target = np.dtype(name)
-        else:
-            # A NumPy dtype PyCauset does not store (object, longdouble, strings, datetimes,
-            # structured): NumPy's astype of the export decides (not an "unsupported dtype" error).
-            try:
-                target = np.dtype(dtype)
-            except TypeError:
-                raise TypeError(f"unsupported dtype: {dtype!r}") from None
+        target = _numpy_dtype(dtype)
     if target is not None and not allow_huge:
         # The converted array exists next to the exported one: both count (only the export did).
         shape = _safe_shape(obj)

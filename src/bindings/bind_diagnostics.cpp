@@ -411,13 +411,18 @@ void bind_diagnostics(py::module_& m) {
         try {
             fn();
         } catch (py::error_already_set& e) {
-            if (!e.matches(previewed)) throw;
+            // (An error after an assumed answer may be that answer's: a mask's count against the values given for it.)
+            if (!e.matches(previewed) && !(steps.assumed() && e.matches(PyExc_Exception))) throw;
             whole = false;
         }
         py::object out = call_dict(steps.decisions());
         if (!out.is_none()) out["whole"] = whole;
         return out;
     }, py::arg("fn"), py::arg("room"));
+    // (Before a finished file takes its name.)
+    m.def("_refuse_in_preview", []() {
+        if (pycauset::core::Plan::previews()) throw pycauset::core::Plan::Previewed{};
+    });
     m.def("_plan_steps", [](const py::function& fn) -> py::object {
         pycauset::core::Plan::Steps steps;
         fn();
