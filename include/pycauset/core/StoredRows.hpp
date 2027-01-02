@@ -358,7 +358,7 @@ public:
         void finish(Buffer& b);  // wait for it; throw on failure or a short read
         void cancel();           // a pending read: cancel it and wait (before its buffer is freed)
         const StoredRows& s_;
-        const core::ReadRoute& r_;
+        const core::ReadRoute r_;
         Buffer buf_[2];
         int cur_ = 0;            // buf_[cur_] holds the last get()'s bytes
         bool pending_ = false;   // buf_[1 - cur_] has piece pending_p_ in flight
