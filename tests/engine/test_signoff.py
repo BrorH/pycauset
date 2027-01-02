@@ -88,6 +88,7 @@ def test_a_swapped_entry_asks_for_bror(tmp_path):
 OPERATORS = "include/pycauset/core/Operators.inc"
 TWO_COLUMNS = """ROW("add", Rest, Once, Zip, "")
 ROW("conj", Rest, Once, Moves, "")
+ROW("copy", Rest, Once, Moves, "")
 ROW("eigenvalues", Core, Factor | Iterative, Library, "")
 ROW("is chain", Rest, Once, Unrouted, "")
 ROW("solve", Core, Factor, Library | Map, "")
@@ -95,6 +96,7 @@ ROW("volume", Rest, Once, Moves, "a space's geometry")
 """
 STEPS = """ROW("add", Rest, Zip, "")
 ROW("conj", Rest, NoRead, "")
+ROW("copy", Rest, Copy, "")
 ROW("eigenvalues", Core, Slabs(Library) | Sweeps(Library), "")
 ROW("is chain", Rest, Unrouted, "")
 ROW("solve", Core, Slabs(Library) | Map, "")
@@ -107,6 +109,8 @@ ROW("volume", Rest, NoRead, "a space's geometry")
     (('"add", Rest, Zip', '"add", Rest, Tiles(Zip)'), "reads rose from 2 to 3"),
     (("Slabs(Library) | Map", "Slabs(Library) | Sweeps(Map)"), "solve (Factor | Iterative)"),
     (('NoRead, ""', 'Unrouted, ""'), "unrouted rose from 1 to 2"),
+    (('"add", Rest, Zip', '"add", Rest, Fill'), "moves gains add"),  # (a loop of its own could fill or copy)
+    (('"add", Rest, Zip', '"add", Rest, Import | Export'), "moves gains add"),
     (('Rest, Zip, ""', 'Rest, Zip, "no case"'), "exempt rose from 1 to 2"),
 ])
 def test_the_operator_tables_two_forms_count_the_same(change, asks, tmp_path):

@@ -129,6 +129,9 @@ def total(text: str, file: str, name: str) -> int | None:
 # The words of a row's steps (core/Operators.hpp, Steps): who works them, and the styles that read more than once.
 ROUTES = {"Library", "Map", "Zip", "Reduce", "Scan", "Gather", "Products", "Order"}
 MOVED = {"NoRead", "Fill", "Copy", "Import", "Export"}
+# The words counted as `moves`: a loop of the operation's own could fill or copy, and no measure would tell it from a
+# shared one. (NoRead is measured: no page of an operand is read.)
+COUNTED_MOVES = {"Moves", *MOVED} - {"NoRead"}
 STYLES = {"Tiles": "Product", "Slabs": "Factor", "Sweeps": "Iterative"}
 
 
@@ -167,8 +170,9 @@ def entries(text: str, file: str, name: str) -> dict[str, int] | None:
         rows = operator_rows(text)
         if name == "reads":
             return {f"{label} ({reads})": 1 for label, _, reads, *_ in rows if reads != "Once"}
-        if name in ("unrouted", "moves"):  # (moves: a row that says no more than that it computes no value)
-            return {label: 1 for label, *_, routes, exempt in rows if routes == name.capitalize() and not exempt}
+        if name in ("unrouted", "moves"):
+            counted = {"Unrouted"} if name == "unrouted" else COUNTED_MOVES
+            return {label: 1 for label, *_, routes, exempt in rows if counted & set(routes.split(" | ")) and not exempt}
         return {label: 1 for label, *_, exempt in rows if exempt} if name == "exempt" else None
     for node in ast.parse(text).body:
         targets = (node.targets if isinstance(node, ast.Assign)
