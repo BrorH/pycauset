@@ -354,3 +354,17 @@ def test_a_npy_file_is_written_with_little_memory_free(name, dtype, tmp_path):
         pc.set_memory_reserve(reserve)
     assert np.array_equal(np.load(tmp_path / "a.npy"), want)
     assert np.array_equal(np.load(tmp_path / "b.npy"), a)
+
+
+def test_a_labelled_causal_set_loads_with_little_memory_free(tmp_path):
+    """Its points and labels are the load's own reads (own_values), not an export."""
+    n = 400_000
+    c = pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=1)
+    c._labels = np.arange(n, dtype=np.int64)[::-1]
+    pc.save(c, tmp_path / "c.pycauset")
+    pc._native._set_available_override(2 << 20)
+    try:
+        d = pc.load(tmp_path / "c.pycauset")
+    finally:
+        pc._native._set_available_override(0)
+    np.testing.assert_array_equal(d._labels, c._labels)

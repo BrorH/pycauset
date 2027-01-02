@@ -103,9 +103,9 @@
     "python/pycauset/_internal/api/npfunctions.py": 1,
     "python/pycauset/_internal/api/shapes.py": 1,
     "python/pycauset/_internal/matrix_api.py": 1,
-    "python/pycauset/_internal/ops.py": 10,
-    "python/pycauset/_internal/persistence.py": 4,
-    "python/pycauset/causet.py": 35,
+    "python/pycauset/_internal/ops.py": 9,
+    "python/pycauset/_internal/persistence.py": 3,
+    "python/pycauset/causet.py": 34,
     "python/pycauset/spacetime.py": 9,
     "python/pycauset/synthetic.py": 2
   },

@@ -716,8 +716,10 @@ def lu_factor(a: Any) -> Any:
     lu_, piv = _ctx.native.lu_factor(_linalg_matrix(a))
     zeros = lu_.diagonal() == 0
     if _ctx.native.sum(zeros):  # (the position read only then)
-        zero = np.flatnonzero(np.asarray(zeros))
+        from .export_guard import own_values
         from .warnings import PyCausetWarning, warn
+
+        zero = np.flatnonzero(own_values(zeros))
         warn(f"Diagonal number {int(zero[0]) + 1} is exactly zero. Singular matrix.", PyCausetWarning)
     return lu_, piv
 

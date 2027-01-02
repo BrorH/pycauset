@@ -28,6 +28,7 @@ from pathlib import Path
 import numpy as _np  # a dependency (pyproject)
 
 from ._internal.context import native as _native
+from ._internal.export_guard import own_values
 from .spacetime import MinkowskiDiamond as _DefaultDiamond
 from .spacetime import _Space
 
@@ -85,7 +86,7 @@ def validate_causal_matrix(matrix, *, context: str = "causal matrix") -> None:
             else:
                 lo = mid + 1
         i = lo
-        j = int(_np.flatnonzero(_np.asarray(bad[i : i + 1, :]))[0])
+        j = int(_np.flatnonzero(own_values(bad[i : i + 1, :]))[0])
         raise ValueError(
             f"{context}: causal matrix is not transitive "
             f"(a length-2 path {int(i)} -> ... -> {int(j)} has no direct relation): list every relation "
@@ -713,8 +714,7 @@ class CausalSet:
         the order's relation: the points of a set whose bits are not built answer without them."""
         if _native._is_order_matrix(self._matrix):
             return _native._order_line(self._matrix, i, column)
-        from ._internal.export_guard import own_values  # a matrix given in another form (validated, not time-labelled)
-
+        # A matrix given in another form (validated, not time-labelled).
         return own_values(self._matrix[:, i] if column else self._matrix[i, :])
 
     def past(self, x):
