@@ -165,6 +165,21 @@ TEST(CgroupMemory, CleanActiveCacheIsRoomDirtyIsNot) {
     std::filesystem::remove_all(root);
 }
 
+// The files are read a part at a time: a figure across the seam of two parts is whole, wherever the seam falls in its line.
+TEST(CgroupMemory, AStatFileLongerThanOneRead) {
+    const auto root = std::filesystem::temp_directory_path() / ("pc_cg_long_" + std::to_string(::getpid()));
+    write_file(root / "self", "0::/job\n");
+    write_file(root / "fs/job/memory.max", "10000000\n");
+    write_file(root / "fs/job/memory.current", "9000000\n");
+    for (size_t before = 4096 - 21; before <= 4096; ++before) {  // ("inactive_file 3000000" is 21 characters)
+        write_file(root / "fs/job/memory.stat", std::string(before - 3, 'x') + " 1\ninactive_file 3000000\nfile_dirty 1000000\n");
+        const auto cg = pycauset::core::read_cgroup_memory((root / "self").string(), (root / "fs").string());
+        ASSERT_TRUE(cg.has_value());
+        EXPECT_EQ(cg->usage, 7000000u) << before;
+    }
+    std::filesystem::remove_all(root);
+}
+
 // The OS's pressure signal (MEMORY_SAFETY.md 3.1): the PSI file's totals, and no PSI.
 TEST(MemoryPressure, PsiTotalsParsed) {
     const auto root = std::filesystem::temp_directory_path() / ("pc_psi_" + std::to_string(::getpid()));

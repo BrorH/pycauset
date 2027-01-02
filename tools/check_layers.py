@@ -126,13 +126,34 @@ def total(text: str, file: str, name: str) -> int | None:
     return None
 
 
-ROUTES = {"Library", "Map", "Zip", "Reduce", "Scan", "Gather", "Products", "Order"}  # (core/Operators.hpp, Routes)
+# The words of a row's steps (core/Operators.hpp, Steps): who works them, and the styles that read more than once.
+ROUTES = {"Library", "Map", "Zip", "Reduce", "Scan", "Gather", "Products", "Order"}
+MOVED = {"NoRead", "Fill", "Copy", "Import", "Export"}
+# The words counted as `moves`: a loop of the operation's own could fill or copy, and no measure would tell it from a
+# shared one. (NoRead is measured: no page of an operand is read.)
+COUNTED_MOVES = {"Moves", *MOVED} - {"NoRead"}
+STYLES = {"Tiles": "Product", "Slabs": "Factor", "Sweeps": "Iterative"}
+
+
+def _steps(steps: str) -> tuple[str, str]:
+    """A row's steps as (the read classes beyond once, who works them): `Slabs(Library) | Map` is
+    ("Factor", "Library | Map"). A word it does not know stays as it is (operator_errors names it)."""
+    reads, by = set(), []
+    for step in steps.split("|"):
+        style, word = re.fullmatch(r"(?:(\w+)\()?\s*(.*?)\s*\)?", step.strip()).groups()
+        if style:
+            reads.add(STYLES.get(style, style))
+        by.append(word)
+    return " | ".join(sorted(reads)) or "Once", " | ".join(dict.fromkeys(by))
 
 
 def operator_rows(text: str) -> list[tuple[str, str, str, str, str]]:
-    """core/Operators.inc's rows: (label, tier, reads, routes, exempt). A row from before the routes
-    column (an older commit's table) has the routes ""."""
-    return re.findall(r'^ROW\("([^"]*)",\s*(\w+),\s*([^,]+?),\s*(?:([^,"]+?),\s*)?"([^"]*)"\)\s*$', text, re.M)
+    """core/Operators.inc's rows: (label, tier, reads, who works them, exempt). Two forms read the same, so that a
+    count compares across the change from one to the other: ROW(label, tier, reads, routes, exempt), and
+    ROW(label, tier, steps, exempt)."""
+    rows = re.findall(r'^ROW\("([^"]*)",\s*(\w+),\s*([^,]+?),\s*(?:([^,"]+?),\s*)?"([^"]*)"\)\s*$', text, re.M)
+    return [(label, tier, *((" | ".join(sorted(a.split(" | "))), b) if b else _steps(a)), exempt)
+            for label, tier, a, b, exempt in rows]
 
 
 def entries(text: str, file: str, name: str) -> dict[str, int] | None:
@@ -150,9 +171,8 @@ def entries(text: str, file: str, name: str) -> dict[str, int] | None:
         if name == "reads":
             return {f"{label} ({reads})": 1 for label, _, reads, *_ in rows if reads != "Once"}
         if name in ("unrouted", "moves"):
-            if not any(routes for *_, routes, _ in rows):
-                return None  # (a table from before the routes column)
-            return {label: 1 for label, *_, routes, exempt in rows if routes == name.capitalize() and not exempt}
+            counted = {"Unrouted"} if name == "unrouted" else COUNTED_MOVES
+            return {label: 1 for label, *_, routes, exempt in rows if counted & set(routes.split(" | ")) and not exempt}
         return {label: 1 for label, *_, exempt in rows if exempt} if name == "exempt" else None
     for node in ast.parse(text).body:
         targets = (node.targets if isinstance(node, ast.Assign)
@@ -194,7 +214,7 @@ def operator_errors() -> list[str]:
     if labels != sorted(set(labels)):
         out.append(f"{where}: rows sorted by label, each label once")
     if len(rows) != sum(1 for line in text.splitlines() if line.startswith("ROW(")):
-        out.append(f'{where}: a row this check cannot read (one ROW("label", tier, reads, routes, "exempt") a line)')
+        out.append(f'{where}: a row this check cannot read (one ROW("label", tier, steps, "exempt") a line)')
     for label, tier, reads, routes, exempt in rows:
         if tier not in ("Core", "Rest"):
             out.append(f"{where}: {label}: unknown tier {tier!r}")
@@ -203,8 +223,9 @@ def operator_errors() -> list[str]:
         if not set(reads.replace(" ", "").split("|")) <= {"Once", "Product", "Factor", "Iterative"}:
             out.append(f"{where}: {label}: unknown read class in {reads!r}")
         named = set(routes.replace(" ", "").split("|"))
-        if named - ROUTES and routes not in ("Unrouted", "Moves"):
-            out.append(f"{where}: {label}: unknown route in {routes!r} (one or more of {', '.join(sorted(ROUTES))}, or "
+        if named - ROUTES - MOVED and routes not in ("Unrouted", "Moves"):
+            out.append(f"{where}: {label}: unknown step in {routes!r} (one or more of "
+                       f"{', '.join(sorted(ROUTES | MOVED))}, one in a style ({', '.join(STYLES)}), or "
                        f"Unrouted or Moves alone)")
         if exempt and reads != "Once":
             out.append(f"{where}: {label}: exempt from the meter and given a read class: one or the other")

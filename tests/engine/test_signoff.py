@@ -32,14 +32,14 @@ def test_no_exception_is_empty():
     assert report("HEAD", "HEAD") == b""
 
 
-def planted(tmp_path, path: str, text: str) -> str:
-    """A commit on HEAD with `path` holding `text` (git plumbing: the worktree is not touched)."""
+def planted(tmp_path, path: str, text: str, parent: str = "HEAD") -> str:
+    """A commit on `parent` with `path` holding `text` (git plumbing: the worktree is not touched)."""
     blob = git("hash-object", "-w", "--stdin", data=text)
     env = {"GIT_INDEX_FILE": str(tmp_path / "index")}
     git("read-tree", "HEAD", env=env)
     git("update-index", "--add", "--cacheinfo", f"100644,{blob},{path}", env=env)
     tree = git("write-tree", env=env)
-    return git("commit-tree", tree, "-p", "HEAD", "-m", "planted exception", env={
+    return git("commit-tree", tree, "-p", parent, "-m", "planted exception", env={
         "GIT_AUTHOR_NAME": "test", "GIT_AUTHOR_EMAIL": "test@example.invalid",
         "GIT_COMMITTER_NAME": "test", "GIT_COMMITTER_EMAIL": "test@example.invalid"})
 
@@ -83,6 +83,42 @@ def test_a_swapped_entry_asks_for_bror(tmp_path):
     assert check_layers.total(swapped, path, name) == check_layers.total(text, path, name)
     out = report("HEAD", planted(tmp_path, path, swapped)).decode()
     assert "planted: a breach let in" in out
+
+
+OPERATORS = "include/pycauset/core/Operators.inc"
+TWO_COLUMNS = """ROW("add", Rest, Once, Zip, "")
+ROW("conj", Rest, Once, Moves, "")
+ROW("copy", Rest, Once, Moves, "")
+ROW("eigenvalues", Core, Factor | Iterative, Library, "")
+ROW("is chain", Rest, Once, Unrouted, "")
+ROW("solve", Core, Factor, Library | Map, "")
+ROW("volume", Rest, Once, Moves, "a space's geometry")
+"""
+STEPS = """ROW("add", Rest, Zip, "")
+ROW("conj", Rest, NoRead, "")
+ROW("copy", Rest, Copy, "")
+ROW("eigenvalues", Core, Slabs(Library) | Sweeps(Library), "")
+ROW("is chain", Rest, Unrouted, "")
+ROW("solve", Core, Slabs(Library) | Map, "")
+ROW("volume", Rest, NoRead, "a space's geometry")
+"""
+
+
+@pytest.mark.parametrize("change, asks", [
+    (("", ""), ""),  # (the same rows in the other form)
+    (('"add", Rest, Zip', '"add", Rest, Tiles(Zip)'), "reads rose from 2 to 3"),
+    (("Slabs(Library) | Map", "Slabs(Library) | Sweeps(Map)"), "solve (Factor | Iterative)"),
+    (('NoRead, ""', 'Unrouted, ""'), "unrouted rose from 1 to 2"),
+    (('"add", Rest, Zip', '"add", Rest, Fill'), "moves gains add"),  # (a loop of its own could fill or copy)
+    (('"add", Rest, Zip', '"add", Rest, Import | Export'), "moves gains add"),
+    (('Rest, Zip, ""', 'Rest, Zip, "no case"'), "exempt rose from 1 to 2"),
+])
+def test_the_operator_tables_two_forms_count_the_same(change, asks, tmp_path):
+    """A row's reads and routes as two columns, or as one of steps: a count compares across the change, and what a
+    row lets through beyond the default asks for Bror in either form."""
+    base = planted(tmp_path, OPERATORS, TWO_COLUMNS)
+    out = report(base, planted(tmp_path, OPERATORS, STEPS.replace(*change, 1), base)).decode()
+    assert asks in out if asks else out == ""
 
 
 PHRASE = check_pr_rules.SIGNOFF_PHRASE
