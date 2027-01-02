@@ -408,7 +408,7 @@ def _write_npy(obj: Any, f: Any, dtype: Any, staging: Any, path: Path, what: str
         _persistence._write_payload(src, staging.part, f.tell(), path)
         return
     step = _panel_rows(width * item.itemsize)
-    with _native._file_plan(src, nbytes, 2 * min(n, step) * width * item.itemsize):  # (a panel, and its NumPy copy)
+    with _native._file_plan(src, nbytes):
         _write_npy_values(src, f, dtype, item, staging, path, step)
 
 

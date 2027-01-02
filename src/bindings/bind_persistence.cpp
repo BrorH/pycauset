@@ -411,25 +411,26 @@ void bind_persistence(py::module_& m) {
         return vec.shared_mapper() ? vec.require_mapper()->get_data_size() : 0;
     }, py::arg("obj"));
     // The plan of an export that runs over several of the engine's calls (save_npy's panels), held from `with` to its
-    // end: each panel's own plan is then a step of it. `bytes`: the file it writes; `work`: what it holds (a panel).
+    // end: each panel's own plan is then a step of it, and claims the panel's memory itself (claimed here, it was held
+    // twice, and with little memory free a panel's bits went to a file). `bytes`: the file it writes.
     struct FilePlan {
         std::shared_ptr<MemoryMapper> mapper;  // (kept: its file is read under the plan)
-        uint64_t bytes, work;
+        uint64_t bytes;
         std::optional<pycauset::core::Plan> plan;
     };
     py::class_<FilePlan>(m, "_FilePlan")
         .def("__enter__", [](FilePlan& p) {
             // (A lazy operand is computed here, first: a step of its own.)
             const pycauset::core::Operand read{p.mapper.get(), p.mapper ? p.mapper->get_data_size() : 0};
-            p.plan.emplace(file_plan({&read, read.bytes ? size_t{1} : 0}, p.bytes, p.work));
+            p.plan.emplace(file_plan({&read, read.bytes ? size_t{1} : 0}, p.bytes, 0));
         })
         .def("__exit__", [](FilePlan& p, const py::args&) { p.plan.reset(); });
-    m.def("_file_plan", [](const pycauset::MatrixBase& a, uint64_t bytes, uint64_t work) {
-        return FilePlan{a.shared_mapper(), bytes, work, {}};
-    }, py::arg("obj"), py::arg("bytes"), py::arg("work"));
-    m.def("_file_plan", [](const pycauset::VectorBase& a, uint64_t bytes, uint64_t work) {
-        return FilePlan{a.shared_mapper(), bytes, work, {}};
-    }, py::arg("obj"), py::arg("bytes"), py::arg("work"));
+    m.def("_file_plan", [](const pycauset::MatrixBase& a, uint64_t bytes) {
+        return FilePlan{a.shared_mapper(), bytes, {}};
+    }, py::arg("obj"), py::arg("bytes"));
+    m.def("_file_plan", [](const pycauset::VectorBase& a, uint64_t bytes) {
+        return FilePlan{a.shared_mapper(), bytes, {}};
+    }, py::arg("obj"), py::arg("bytes"));
     m.def("_write_payload", [write_payload](const pycauset::MatrixBase& mat, const std::string& path, uint64_t offset) {
         return write_payload(mat.shared_mapper(), path, offset);
     }, py::arg("obj"), py::arg("path"), py::arg("offset"));
