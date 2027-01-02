@@ -321,10 +321,8 @@ public:
     // hold(L): while a band is held, every stored read (segment, stored_bytes, scaled_row) is
     // served from L (band_layout() rebased onto the held bytes); hold(nullptr) lets it go.
     const MatrixBase* band_storage() const { return band_storage_; }
-    // The explicit route of the storage whose bands can be held (a file past the memory), or none.
-    std::optional<core::ReadRoute> band_route() const {
-        return band_storage() ? io::explicit_route(band_storage(), band_layout().base) : std::nullopt;
-    }
+    // The path of a walk over the storage whose bands can be held (by pieces: a file past the memory).
+    io::Path band_path() const { return band_storage() ? io::path_of(band_storage(), band_layout(), io::Style::Once) : io::Path(); }
     // (A bit storage's band is its rows of words: bit_rows_.)
     const access::Layout& band_layout() const { return bit_band_ ? bit_rows_ : layout_; }
     void hold(const access::Layout* held) const { held_ = held ? *held : access::Layout{}; }
@@ -615,9 +613,9 @@ private:
         if (block_fn_) resident_ = core::Plan::of(*typed.require_mapper()) == core::Residency::Resident;
         // A file on the explicit read route (past the memory): each tile's piece has its runs read
         // (io::HeldPiece), not faulted in through the mapping (ONE_READ_PATH.md, phase B).
-        if (block_fn_ && layout_.file && !resident_)
-            if (const auto route = io::explicit_route(&a_, layout_.base - layout_.origin))
-                held_tiles_ = std::make_shared<io::HeldTiles>(*route);
+        if (block_fn_ && !resident_)
+            if (const io::Path path = io::path_of(&a_, layout_, io::Style::Turned); path.reads())
+                held_tiles_ = std::make_shared<io::HeldTiles>(path);
         // A file read a stored row after another: its rows by pieces that the stored-rows source
         // asks for ahead of the reads (stored()). Pieces of about 8 MB of whole rows; a narrow window
         // (catalog 551) kRunsAhead rows' runs. Without it a reduction of a dense file on Windows read
@@ -630,7 +628,7 @@ private:
                                     : std::max<uint64_t>(1, (uint64_t{8} << 20) / std::max<uint64_t>(1, typed.base_cols() * sizeof(In)));
                 io::Pieces pieces{{0}, 0, false};
                 for (uint64_t r = 0; r < layout_.stored_rows();) pieces.starts.push_back(r = std::min(layout_.stored_rows(), r + ahead_));
-                ahead_rows_.emplace(layout_, std::move(pieces), io::Passes::once);
+                ahead_rows_.emplace(layout_, std::move(pieces), io::path_of(&a_, layout_, io::Style::Reached));
                 // Its stored rows in order, row i's bytes those of stored row i: a band walk
                 // (walk_bands) holds them, on the storage's read route.
                 if (!a_.is_subview() && !runs_file_) band_storage_ = &a_;
@@ -1117,12 +1115,12 @@ template <typename Body>
 void walk_bands_of(uint64_t rows, uint64_t tile, const Body& body, const std::vector<BandOperand>& ops) {
     const size_t N = ops.size();
     const uint64_t ntiles = tile ? (rows + tile - 1) / tile : 0;
-    std::vector<std::optional<core::ReadRoute>> route(N);
-    uint64_t widest = 0;  // the widest explicit operand's bytes per row
+    std::vector<io::Path> path(N);
+    uint64_t widest = 0;  // the widest operand read by pieces, in bytes per row
     for (size_t q = 0; q < N; ++q) {
         const BandOperand& o = ops[q];
         if (!o.storage || o.layout->stored_rows() != rows || !rows) continue;
-        if ((route[q] = io::explicit_route(o.storage, o.layout->base)))
+        if ((path[q] = io::path_of(o.storage, *o.layout, io::Style::Once)).by_pieces())
             widest = std::max<uint64_t>(widest, std::max<uint64_t>(o.layout->bytes / rows, 1));
     }
     if (!widest || ntiles == 0) return (void)body(uint64_t{0}, ntiles);
@@ -1138,12 +1136,12 @@ void walk_bands_of(uint64_t rows, uint64_t tile, const Body& body, const std::ve
     std::vector<size_t> slot(N, SIZE_MAX);
     walk.reserve(N);
     for (size_t q = 0; q < N; ++q) {
-        if (!route[q]) continue;
+        if (!path[q].by_pieces()) continue;
         for (size_t k = 0; k < q && slot[q] == SIZE_MAX; ++k)  // (an operand given twice is walked once)
-            if (route[k] && ops[k].layout->base == ops[q].layout->base) slot[q] = slot[k];
+            if (path[k].by_pieces() && ops[k].layout->base == ops[q].layout->base) slot[q] = slot[k];
         if (slot[q] != SIZE_MAX) continue;
         slot[q] = walk.size();
-        walk.emplace_back(*ops[q].layout, pieces, io::Passes::once, io::MadeRows{}, &*route[q]);
+        walk.emplace_back(*ops[q].layout, pieces, path[q]);
     }
     std::vector<const io::StoredRows*> walks;
     for (const io::StoredRows& w : walk) walks.push_back(&w);

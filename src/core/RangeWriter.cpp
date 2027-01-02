@@ -158,8 +158,8 @@ static void copy_into(MemoryMapper& m, const char* from, size_t bytes, const Mem
     if (bytes == 0) return;
     RangeWriter w(m, bytes == m.get_data_size());
     const bool file = src && !src->is_heap();
-    const ReadRoute route = file ? choose_read_route(*src) : ReadRoute{};
     const access::Layout L = io::pitched_rows(from, bytes, 1, file);
+    const io::Path path = io::path_of(src, L, io::Style::Stream);
     const uint64_t a = w.route().file_offset;
     constexpr uint64_t kPart = uint64_t{1} << 20;
     static_assert(RangeWriter::kStripe % kPart == 0);
@@ -167,8 +167,7 @@ static void copy_into(MemoryMapper& m, const char* from, size_t bytes, const Mem
     // (A tight sink's one stripe is held out of the copy's grant, and the next is opened when it is written.)
     const uint64_t stripe = w.tight() ? RangeWriter::kStripe : 0;
     const uint64_t piece = file ? std::min(copy_piece(bytes), std::max(down((held - std::min(held, stripe)) / 2), kPart)) : io::kStreamPieceBytes;
-    io::StoredRows(L, io::pieces_by_bytes(L, 0, bytes, 1, piece), io::Passes::once, {},
-                   route.explicit_route() ? &route : nullptr).for_each([&](const io::RowPiece& q) {
+    io::StoredRows(L, io::pieces_by_bytes(L, 0, bytes, 1, piece), path).for_each([&](const io::RowPiece& q) {
         if (!w.explicit_route() && !edit) {
             char* const to = w.get(q.r0, q.r1 - q.r0);
             ParallelCopy(to, q.data, q.r1 - q.r0);

@@ -42,7 +42,7 @@ flowchart TB
     subgraph READ["Reads"]
         srows["io::StoredRows: pieces, passes, made rows, for_each, together"]
         cursor["StoredRows::Cursor: two pooled buffers, prefetch"]
-        rroute["choose_read_route: explicit or mapped, once per operand"]
+        rroute["path_of: the path table, explicit or mapped, once per walk"]
         hints["read hints: read_soon, runs_ahead, AskedScope, read_done"]
         gate["ReadGate (tests): page faults counted"]
     end
@@ -135,7 +135,7 @@ sequenceDiagram
     E->>P: Plan of the reading call
     R->>P: Plan::of(storage): Resident or Streamed, once a call
     R->>M: read_handle, flush_for_reads
-    R->>P: Plan::keep(range) for Passes::again
+    R->>P: Plan::keep(range) where the walk is made again
     R->>R: Cursor get and prefetch, or mapping with read_soon and read_done
     Note over O,M: a write through a view that shares the storage
     O->>O: ensure_unique(runs): holders, fork, admit_private_write
@@ -168,8 +168,9 @@ sequenceDiagram
 | StorageUtils | `core/StorageUtils.hpp/.cpp` | the backing directory, UTF-8 paths, temporary names | `get_storage_root`, `set_storage_root`, `make_unique_storage_file`, `path_from_utf8` | PersistentObject, MemoryMapper, Python `set_backing_dir` | std::filesystem | Storage and Memory guide |
 | PageRange | `core/PageRange.hpp` | page-aligned ranges for hints and drops | `pages_covering`, `pages_inside` | IO hints, WriteBehind | | |
 | IO hints (IOAccelerator) | `core/IOAccelerator.hpp/.cpp` | OS read hints on any range; the asked-band scope; resident-byte probes. The class itself: `_io_prefetch` / `_io_discard` only | `read_soon`, `read_soon_runs`, `runs_ahead`, `read_soon_whole`, `AskedScope`, `read_done`, `resident_bytes`, `any_resident`, `IOAccelerator::prefetch` | StoredRows, Access, RawRows, ViewRead, Values, Gather, TiledGemm, SlabLu, budget | madvise, PrefetchVirtualMemory, mincore | Out of Core "Hints" |
-| ReadRoute | `core/ReadRoute.hpp`, `src/core/ReadRoute.cpp` | per operand per call: explicit (pread / ReadFile) or mapped, with the reason; the Cursor's reads | `choose_read_route`, `set_explicit_reads`, `explicit_read_min_bytes`, `StoredRows::Cursor::get/prefetch` | StoredRows, walk_of, StoredBits, ReduceFamily, Elementwise, bind_persistence | Plan::of, MemoryMapper handles and flush, BufferPool aligned blocks, `read_ahead` | `EXPLICIT_READS.md`, Out of Core "Explicit reads" |
-| StoredRows | `core/StoredRows.hpp`, `src/core/StoredRows.cpp` | a walk over stored rows: pieces, read-ahead, let go, kept part, explicit buffers' claim; made rows for pending element-wise operands | `StoredRows(layout, pieces, passes, made, route)`, `for_each`, `together`, `reached`, `walk_of`, `explicit_route`, `pieces_by_bytes`, `ask_band`, `dense_file_rows`, `dense_rows` (a whole dense operand copied out: the LAPACK inputs, right-hand sides, bool export) | panel product, matvecs, map and reduce families, element-wise made rows, gathers, tiled GEMM, StoredBits, save and load | Cursor, Plan::keep, IO hints, budget::Claim | `EXPLICIT_IO.md`, `EXPLICIT_READS.md` |
+| ReadRoute | `core/ReadRoute.hpp`, `src/core/ReadRoute.cpp` | per operand per call: explicit (pread / ReadFile) or mapped, with the reason; the Cursor's reads | `set_explicit_reads`, `explicit_read_min_bytes`, `StoredRows::Cursor::get/prefetch` | AccessPaths, StoredRows | Plan::of, MemoryMapper handles and flush, BufferPool aligned blocks, `read_ahead` | `EXPLICIT_READS.md`, Out of Core "Explicit reads" |
+| AccessPaths | `core/AccessPaths.inc`, `core/AccessPaths.hpp` | the path table: the style of a walk and where the bytes are now give how they are reached; the one choice of a read route | `path_of`, `Style`, `Path::by_pieces`, `Path::reads` | StoredRows, the value reader, the families, matvecs, panel product, slab LU, gathers, StoredBits, save and load, `copy_into` | ReadRoute, Plan::of, Plan::keep, MemoryMapper handles and flush | Out of Core "Explicit reads" |
+| StoredRows | `core/StoredRows.hpp`, `src/core/StoredRows.cpp` | a walk over stored rows: pieces, read-ahead, let go, kept part, explicit buffers' claim; made rows for pending element-wise operands | `StoredRows(layout, pieces, path, made)`, `for_each`, `together`, `reached`, `bytes_of`, `pieces_by_bytes`, `ask_band`, `dense_file_rows`, `dense_rows` (a whole dense operand copied out: the LAPACK inputs, right-hand sides, bool export) | panel product, matvecs, map and reduce families, element-wise made rows, gathers, tiled GEMM, StoredBits, save and load | Cursor, Plan::keep, IO hints, budget::Claim | `EXPLICIT_IO.md`, `EXPLICIT_READS.md` |
 | ReadGate | `core/ReadGate.hpp`, `src/core/ReadGate.cpp` | test only: page protection and a FIFO window that counts reads | `start`, `stop`, `covers` | tests/atlas/reads.py through `bind_diagnostics.cpp:201-216`; Plan::of | mprotect / VirtualProtect | `ACCESS_PLANNER.md` §2 |
 | AccessCounter | `core/AccessCounter.hpp`, state in `ProcessState.cpp` | counts per-element virtual accessor calls (the atlas's "generic") | `access_counter::hit` | MatrixBase / VectorBase element accessors | | Testing & Benchmarks |
 | io::Stored | `core/Stored.hpp`, `src/core/Stored.cpp` | the one writer object per storage per call: pieces, padding, structural diagonal, rectangles, held rows | `Stored`, `write`, `done`, `finish`, `rows<T>`, `bits`, `held_rows`, `write_rows`, `write_whole`, `write_elements`, `fill_whole` | families, gathers, LAPACK outputs, integer panels, order writers, save payload, bit fills | RangeWriter, access::layout_of, Plan::step | `EXPLICIT_IO.md`, Out of Core "Explicit writes" |
@@ -258,9 +259,9 @@ sequenceDiagram
 - **`Plan::derived_fits` ignores the plan.** It is `bytes <= budget::room() / 2`
   (`MemoryPlan.cpp:326`): the room now, not the governing plan's record. Callers:
   `RelationMatrix.cpp:253,261` (through `build_for_passes`, `build_planned`).
-- **`Plan::of` callers below the entry.** `ReadRoute.cpp:180` (the read route), `Values.hpp:548`
+- **`Plan::of` callers below the entry.** `ReadRoute.cpp` (the read route), `Values.hpp:548`
   (the value reader's block function), `Gather.cpp:1183`, `CpuIterative.cpp:390` (Arnoldi versus
-  block Krylov, by `Plan::of(*mp, bytes) == Streamed`). `choose_read_route` asks with the whole
+  block Krylov, by `Plan::of(*mp, bytes) == Streamed`). `path_of` asks with the whole
   storage's size (`MemoryPlan.cpp:285`), never a view's window.
 - **The read gate makes a storage Streamed.** `Plan::of` returns Streamed for any storage the gate
   covers (`MemoryPlan.cpp:289`), so the atlas's read counts measure the streamed routes.
@@ -369,7 +370,7 @@ sequenceDiagram
   (`IOAccelerator.hpp:22-90`), plus `read_ahead` and `random_access` in `WriteBehind.hpp:90-94`.
   Users: `StoredRows.cpp`, `Access.hpp`, `RawRows.hpp`, `ViewReadKernels.hpp`, `Values.hpp`,
   `Gather.cpp`, `TiledGemm.*`, `SlabLu.cpp`, `MemoryBudget.cpp`, `MemoryMapper.cpp`.
-- **`choose_read_route`'s order** (`ReadRoute.cpp:165-201`): RAM; explicit reads off; a written
+- **The read route's order** (`route_of`, `ReadRoute.cpp`): RAM; explicit reads off; a written
   copy-on-write file; `Plan::of == Resident` ("fits in memory"); no read handle; below the minimum;
   a flush held off; else explicit. Logged as `io.<reason>` for files only.
 - **POSIX explicit reads use threads outside the pool.** A prefetch is a `std::async` per piece
@@ -402,7 +403,7 @@ sequenceDiagram
     an operand (`load_copy`, `math/Load.hpp`); the slab
     `Loader` (`SlabLu.cpp`, ratcheted).
   - Matvec and closures: `bool_symmetric_counts` (`MatVec.cpp:32-33,59`),
-    `CpuMatvecPacked.cpp:474,530,859` (packed rows by pointer, inside a `walk_of`),
+    `CpuMatvecPacked.cpp:474,530,859` (packed rows by pointer, inside a walk),
     `BitClosureMatrix.hpp:304-309, 477-482`.
   - Gathers: bit gathers read words from `a.data()` (`Gather.cpp:317,432,1124`),
     `Gather.cpp:849-852, 1497, 2290` (row pointers).
@@ -491,7 +492,7 @@ Columns as in the [[internals/Architecture|engine map]], section 4. "Sink" is `i
 | result filled in row order (`write_rows`, `Stored.hpp:181`) | caller's | caller's | caller's fill | caller's | caller's | own: 4 MiB bands | sink | caller's | ParallelBlocks | n/a |
 | NumPy import (`numpy_import.hpp:203-282`) | NumPy table | dense | own copy | n/a (NumPy buffer) | no: placement by the trivial plan | n/a | **raw** `o.data()` (`:214, 217`) | n/a | blocking | n/a |
 | NumPy export (`numpy_export_guard.hpp:71`, `bind_matrix.cpp:166-224`) | NumPy table | n/a | own | **own**: `stored_row().ptr`, ParallelCopy from the mapping | `Plan::require_export` | n/a | ndarray | n/a | blocking | reads a pending result's storage (realizes it) |
-| `pc.save` payload (`_write_payload`, `bind_persistence.cpp:297-342`) | n/a | n/a | own | StoredRows Cursor + `choose_read_route` | no plan (map: "no") | own: 64 MB pieces | sink into a section | pooled cursor buffers; `std::async` memcpy per piece (`:333`) | blocking | checksum in the same pass |
+| `pc.save` payload (`_write_payload`, `bind_persistence.cpp:297-342`) | n/a | n/a | own | StoredRows Cursor on `path_of` | no plan (map: "no") | own: 64 MB pieces | sink into a section | pooled cursor buffers; `std::async` memcpy per piece (`:333`) | blocking | checksum in the same pass |
 | `pc.save` of a pending result (`_save_pending`, `:409-444`) | n/a | n/a | producer | recipe | yes (`entry_plan("save")`, `:427`) | n/a | section via Destination | n/a | producer's | read back for the checksum |
 | `save_npy` own dtype (`:464-489`) | n/a | n/a | producer / memcpy | recipe or mapping | yes (`:475`) | n/a | Destination; fallback **raw** memcpy (`:486`) | n/a | blocking | n/a |
 | `pc.load` (copy-on-write map, `stored.py:235`) | n/a | n/a | n/a | mapping (private) | n/a | n/a | private pages through the write gate | n/a | n/a | saved derived values checked lazily (`CacheCheck`, `MemoryMapper.hpp:238-263`) |
@@ -512,7 +513,7 @@ Columns as in the [[internals/Architecture|engine map]], section 4. "Sink" is `i
   the class constructor -> `PersistentObject::new_storage` -> `Plan::place` (RAM or file) ->
   `MemoryMapper` (pool block for RAM; for a file `Plan::writes` decides Mapped or Explicit at
   construction) -> registered with the write-behind.
-- **Reading an operand**: `io::StoredRows` (or `walk_of`) -> `choose_read_route` (RAM, off,
+- **Reading an operand**: `io::path_of` -> `io::StoredRows`; the route (RAM, off,
   copy-on-write, `Plan::of == Resident`, no handle, small, flush held, else explicit) -> `pread` /
   `ReadFile` into the claimed buffers, or the mapping with read hints.
 - **Writing a result**: `io::Stored` -> `choose_write_route` -> the mapping (accounted by the

@@ -646,7 +646,7 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    nothing where none is, so a machine with memory still finds the pages, and marking them cold only slowed
    the next pass: catalogs 859, 861; Windows trims the working set), so
    each pass reads only the rest. The packed kernel, whose values do not depend on the panels, reads a file
-   that stays in memory as one panel (`io::walk_of`, as every stored-rows walk); `?gemv` keeps its panels on every
+   that stays in memory as one panel (`io::path_of`, as every stored-rows walk); `?gemv` keeps its panels on every
    placement, its last bits depending on the row count.
 5. **Tiled GEMM.** The out-of-core matmul route, dense and packed operands, real and complex;
    integer and bit operands through their exact inner products. (522.)

@@ -10,8 +10,8 @@
 // returns a pointer, into the mapping or into its own buffer, so the kernel's loop is the same
 // for every route and its values never depend on it (the same bytes either way).
 //
-// The route is chosen once per operand per call, on the calling thread, from the storage alone
-// (choose_read_route), and recorded in the kernel log for file-backed storage ("io.explicit",
+// The route is chosen once per operand per walk, on the calling thread, from the storage alone
+// (io::path_of, core/AccessPaths.hpp: nothing else chooses one), and recorded in the kernel log for file-backed storage ("io.explicit",
 // "io.mapped: <reason>"; pc.last_io_trace). One rule on every system; the lowest read differs:
 // Windows overlapped direct ReadFile, POSIX pread through the page cache (a prefetch's on a thread of its own).
 
@@ -45,9 +45,5 @@ struct ReadRoute {
 
 // Explicit reads issued so far in the process (diagnostics: tests check a scan really read).
 uint64_t explicit_reads_issued();
-
-// Chooses and logs the route of `m`'s storage for one call. Call it on the calling thread before
-// the kernel's parallel loop, and give every cursor of the call the same route.
-ReadRoute choose_read_route(const MemoryMapper& m);
 
 }  // namespace pycauset::core

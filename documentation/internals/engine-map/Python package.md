@@ -117,7 +117,7 @@ flowchart LR
     der --> stg["_create_staging: .part sibling, sweep of dead parts"]
     stg --> pend{"pending result?"}
     pend -- yes --> sp["_save_pending: entry_plan save, Destination into the section"]
-    pend -- no --> wp["_write_payload: choose_read_route, StoredRows, io::Stored, checksum"]
+    pend -- no --> wp["_write_payload: path_of, StoredRows, io::Stored, checksum"]
     sp --> sec["_write_section: points, labels, derived objects"]
     wp --> sec
     sec --> com["_commit: metadata block, header slot, fsync, fs.replace, dir fsync"]
@@ -702,7 +702,7 @@ Python orchestration over engine calls (no NumPy value) is allowed; these routin
 - `_write_payload`, `_save_pending`, `_take_saved`, `_write_dense_section`, `_payload_checksum`,
   `_payload_check`, `_derived_cache_export / import(_objects)` are written in
   `src/bindings/bind_persistence.cpp`, not in an engine file: the save payload's read route
-  (`choose_read_route`), its `io::Stored` sink and its `LongRun` ticks live in the binding.
+  (`path_of`), its `io::Stored` sink and its `LongRun` ticks live in the binding.
 - `_order_line` (`order::line`, `Restriction.cpp`) reads a past by `r->pair(k, i)` per element and a future from the cursor's words.
 
 ## Adoption
@@ -745,7 +745,7 @@ engine entry's row in its chapter.
 | `concatenate`, `stack`, `block` (`shapes.py:773-1052`) | yes (grid fold in the engine) | yes (grid) | yes (`BlockMatrix`) | n/a | n/a | n/a | n/a | n/a | yes | leaves as given |
 | `astype`, `copy` (`methods.py:130-173`) | yes | part: bool re-pack by structure in Python | yes (`convert`) | yes | yes | yes | yes | n/a | yes | `copy` materialises |
 | printing (`formatting._shown_values`) | yes | n/a | n/a | part: element reads; pending float products by a NumPy selector product | n/a | n/a | n/a | no: NumPy arrays | no | yes (never the whole product) |
-| `pc.save` matrix (`persistence.save`) | n/a | n/a | n/a | yes (StoredRows, `choose_read_route` in the binding) | part: `_save_pending` yes; `_write_payload` no | no: own pieces | yes (`io::Stored`) | n/a | yes (`pc.save`); `A.save` no | yes (pending saved by Destination; derived values exported) |
+| `pc.save` matrix (`persistence.save`) | n/a | n/a | n/a | yes (StoredRows, `path_of` in the binding) | part: `_save_pending` yes; `_write_payload` no | no: own pieces | yes (`io::Stored`) | n/a | yes (`pc.save`); `A.save` no | yes (pending saved by Destination; derived values exported) |
 | `pc.save` CausalSet | n/a | n/a | n/a | yes | as above | as above | part: points by an element `set` loop (`_points_matrix`) | n/a | yes | yes |
 | `pc.load` | n/a | n/a | n/a | mapping (copy-on-write) | n/a | n/a | n/a | n/a | yes | derived values imported with lazy checks |
 | `pc.load` CausalSet points | n/a | n/a | n/a | no: points exported to NumPy (`persistence.py:703`) | n/a | n/a | n/a | no: a NumPy copy | yes | n/a |

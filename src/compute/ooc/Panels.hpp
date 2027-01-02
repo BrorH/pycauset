@@ -42,7 +42,7 @@ std::vector<uint64_t> gemv_row_blocks(uint64_t rows, uint64_t cols, bool threads
 // Blocks grouped into pieces of whole blocks for a walk of the stored rows: block `first[p]` ..
 // `first[p + 1]` in piece p, whose first stored row is rows[p] (rows.back(): the end). A piece is
 // at most `cap` bytes of rows `row_bytes` apart (at least one block). gemv_piece_cap: for a file
-// read by pieces (io::walk_of), a sixteenth of the operand, so a file under 512 MB is read on the
+// read by pieces (io::Path::by_pieces), a sixteenth of the operand, so a file under 512 MB is read on the
 // explicit route too (its pieces within the walk's eighth), at most a panel; else the whole
 // matrix, one ?gemv (gemv_blocks), NumPy's own call.
 struct GemvPieces {

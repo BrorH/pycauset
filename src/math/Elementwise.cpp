@@ -609,11 +609,10 @@ static void inputs_of(const ElementwiseRows& s, const std::vector<uint64_t>& at,
             continue;
         }
         const MemoryMapper* m = x->require_mapper();
-        const auto* base = static_cast<const char*>(m->get_data(PYCAUSET_READ));
-        const access::Layout bytes = io::pitched_rows(base, m->get_data_size(), 1, x);
-        if (!bytes.file || std::any_of(out.begin(), out.end(), [&](const io::MadeInput& i) { return i.bytes.base == base; }))
+        const access::Layout bytes = io::bytes_of(*m);
+        if (!bytes.file || std::any_of(out.begin(), out.end(), [&](const io::MadeInput& i) { return i.bytes.base == bytes.base; }))
             continue;  // (one storage twice, S + S: walked once)
-        out.push_back({bytes, std::move(in), core::choose_read_route(*m)});
+        out.push_back({bytes, std::move(in), io::path_of(m, bytes, io::Style::Sweeps)});
     }
 }
 

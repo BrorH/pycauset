@@ -32,21 +32,13 @@ BandAsk ask_band(const access::Layout& L, const access::Region& g, bool ask) {
 
 
 namespace {
-// I/O sizes (never value boundaries): the bytes in memory beside the kept part while a piece is
-// computed on (it and the next one asked for: two of ooc::kPanelBytes' 64 MB), and the slack
-// under which a range counts as in memory already (a request for it would only cost: Windows'
-// PrefetchVirtualMemory checks every page).
-constexpr uint64_t kPieceBytes = uint64_t{64} << 20;
-constexpr uint64_t kInFlight = 2 * kPieceBytes;
+// The slack under which a range counts as in memory already (a request for it would only cost:
+// Windows' PrefetchVirtualMemory checks every page).
+constexpr uint64_t kSlack = kStreamPieceBytes;
 }  // namespace
 
-std::optional<core::ReadRoute> explicit_route(const MatrixBase* m, const void* first) {
-    if (!m || !first) return std::nullopt;
-    const std::shared_ptr<MemoryMapper> storage = m->shared_mapper();
-    if (!storage || storage->is_heap()) return std::nullopt;
-    core::ReadRoute r = core::choose_read_route(*storage);
-    if (!r.explicit_route() || r.data != static_cast<const char*>(first)) return std::nullopt;
-    return r;
+access::Layout bytes_of(const MemoryMapper& m) {
+    return pitched_rows(m.get_data(PYCAUSET_READ), m.get_data_size(), 1, !m.is_heap());
 }
 
 std::optional<access::Layout> dense_file_rows(const MatrixBase& m) {
@@ -57,18 +49,18 @@ std::optional<access::Layout> dense_file_rows(const MatrixBase& m) {
     return pitched_rows(mp.get_data(PYCAUSET_READ), m.rows(), mp.get_data_size() / m.rows(), true);
 }
 
-StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passes, MadeRows made,
-                       const core::ReadRoute* route)
-    : layout_(layout), pieces_(std::move(pieces)), passes_(passes), made_(made) {
-    if (route) route_ = *route;
+StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, const Path& path, MadeRows made)
+    : layout_(layout), pieces_(std::move(pieces)), made_(made), path_(path) {
     const auto& s = pieces_.starts;
     if (s.empty()) throw std::logic_error("StoredRows: a walk has at least one start (one start: no pieces)");
     if (!std::is_sorted(s.begin(), s.end()) || s.back() > layout_.stored_rows())
         throw std::logic_error("StoredRows: piece starts must rise and end within the stored rows");
-    if (made_.make && (pieces_.backward || layout_.file || route_))
+    if (made_.make && (pieces_.backward || layout_.file || path_.asked_))
         throw std::logic_error("StoredRows: made rows are walked forward and are no file");
     if (!pieces_.cols.empty() && (pieces_.cols.size() + 1 != s.size() || made_.make || pieces_.run || !layout_.elem))
         throw std::logic_error("StoredRows: a window per piece (stored rows of elements, no run, not made)");
+    // (In place: nothing asked for ahead, nothing let go.)
+    if (path_.asked_ && !path_.ahead_ && !path_.reads()) layout_.file = false;
     // The explicit route holds two buffers of the widest piece (a cursor's): a walk whose widest
     // piece is more than an eighth of its bytes is read in the mapping, so the buffers never hold a
     // quarter of the storage in anonymous memory (sum(A) of a 72 MB file past the memory read it as
@@ -76,7 +68,7 @@ StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passe
     // (Buffers the route declared as its work, drawn from its plan below, are its own: the slab
     // LU's chunks, a quarter of a slab each, are its two chunk buffers.)
     if (explicit_walk()) drawn_ = core::Plan::draw_work(2 * widest());
-    if (route_ && !drawn_ && s.size() > 1 && widest() * 8 > end_of(s.front(), s.back()) - begin_of(s.front())) route_.reset();
+    if (explicit_walk() && !drawn_ && s.size() > 1 && widest() * 8 > end_of(s.front(), s.back()) - begin_of(s.front())) path_.route_.handle = nullptr;
     // Its two buffers are claimed from the plan for the walk's length; a walk the room cannot give
     // them is read in the mapping (sum of the 18.4 GB file under a 100 MB limit held 138 MB of
     // buffers no claim counted), unless explicit reads are forced (ExplicitReads::Always: the
@@ -96,7 +88,7 @@ StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passe
         };
         if (claim_->bytes() < 2 * widest() && claim_->bytes() + own() < 2 * widest() &&
             core::explicit_reads_mode() != core::ExplicitReads::Always) {
-            claim_.reset(), route_.reset();
+            claim_.reset(), path_.route_.handle = nullptr;
             debug_trace::log_only("io.mapped: no room for the read buffers");  // (after the route's io.explicit)
             // Under the I/O check the fallback is a breach, never silent: the walk's reads leave the
             // fast route without its plan deciding so (ONE_READ_PATH.md, phase C: the buffers join
@@ -108,18 +100,18 @@ StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passe
     // one they are its resident part, read through the mapping, whose pages the budget counts as
     // the process's; the reads past it let their pages go (Cursor). Read whole with every pass,
     // eigvalsh(S, k=4) of the 8.5 GB packed n = 46,000 on 15 GB read 1,027 GB in 616 s.
-    if (explicit_walk() && passes_ == Passes::again && !pieces_.backward) {
+    if (explicit_walk() && path_.again_ && !pieces_.backward) {
         const uint64_t keep = keep_from();
-        if (keep != UINT64_MAX) route_->resident = std::max(route_->resident, keep);
+        if (keep != UINT64_MAX) path_.route_.resident = std::max(path_.route_.resident, keep);
     }
     // A walk read once in the mapping by a routine that owns its loop (reached): where its rows do
     // not stay in memory, the edge its reads let go from, asked once for the call.
-    if (passes_ == Passes::once && layout_.file && !route_ && !made_.make && pieces_.cols.empty()) done_from_ = keep_from();
+    if (path_.asked_ && !path_.again_ && layout_.file && !explicit_walk() && !made_.make && pieces_.cols.empty()) done_from_ = keep_from();
     if (made_.inputs) {
         std::vector<uint64_t> at{begin_of(s.front())};
         for (size_t p = 0; p + 1 < s.size(); ++p) at.push_back(end_of(s[p], s[p + 1]));
         for (MadeInput& in : made_.inputs(made_.ctx, at))
-            inputs_.emplace_back(in.bytes, Pieces{std::move(in.starts)}, Passes::again, MadeRows{}, &in.route);
+            inputs_.emplace_back(in.bytes, Pieces{std::move(in.starts)}, in.path);
     }
 }
 
@@ -149,7 +141,7 @@ uint64_t StoredRows::keep_from() const {
     if (k >= b1 - b0) return UINT64_MAX;  // the walk's rows stay in memory whole
     // The kept bytes are those the next walk reads first: the first rows, or a backward walk's
     // last ones. One pass: nothing is read again, all let go.
-    if (passes_ == Passes::once) return pieces_.backward ? b1 : b0;
+    if (!path_.again_) return pieces_.backward ? b1 : b0;
     return pieces_.backward ? b1 - k : b0 + k;
 }
 
@@ -168,10 +160,6 @@ Pieces pieces_by_bytes(const access::Layout& L, uint64_t r0, uint64_t r1, uint64
     return out;
 }
 
-bool read_by_pieces(bool file, const void* p, uint64_t bytes) {
-    return file && core::Plan::keep(p, bytes, kInFlight) < bytes;
-}
-
 void let_go_streamed_rows(const access::Layout& L, const MemoryMapper& storage, uint64_t r0, uint64_t r1, uint64_t c0, uint64_t c1) {
     if (!L.file || r1 <= r0 || L.transposed || !L.elem || storage.is_heap()) return;
     if (core::Plan::of(storage) != core::Residency::Streamed) return;
@@ -181,18 +169,10 @@ void let_go_streamed_rows(const access::Layout& L, const MemoryMapper& storage, 
         if (const uint64_t a = std::max(c0, L.first(r)); a < c1) core::read_done(L.at(r, a), (c1 - a) * L.elem);
 }
 
-std::optional<Walk> walk_of(const MatrixBase& m, const void* first, uint64_t at, uint64_t bytes) {
-    if (!first || !m.shared_mapper()) return std::nullopt;
-    const core::ReadRoute r = core::choose_read_route(*m.shared_mapper());
-    if (r.data != static_cast<const char*>(first)) return std::nullopt;
-    if (r.explicit_route() || read_by_pieces(m.is_file_backed(), static_cast<const char*>(first) + at, bytes)) return Walk{r};
-    return std::nullopt;
-}
-std::optional<Walk> walk_of(const MatrixBase& m, const access::Layout& L) { return walk_of(m, L.base, 0, L.bytes); }
-
 void StoredRows::reached(size_t p, uint64_t b0, uint64_t b1) const {
     const size_t np = pieces_.starts.size() - 1;
     if (!layout_.file || p >= np) return;
+    need_path();
     if (b1 > b0) {  // (a part of each row: the next piece's part is not known yet, so this piece's is asked for)
         if (layout_.packed()) throw std::logic_error("StoredRows: a part of each row needs rows a stride apart");
         ask(p, b0, b1);
@@ -233,7 +213,7 @@ void StoredRows::ask(size_t p, uint64_t b0, uint64_t b1) const {
 
 void StoredRows::ask_first(size_t p) const {
     const auto [a, z] = span_of(p);
-    if (core::resident_bytes(layout_.base + (a - layout_.origin), z - a) + kPieceBytes < z - a) ask(p, 0, 0);
+    if (core::resident_bytes(layout_.base + (a - layout_.origin), z - a) + kSlack < z - a) ask(p, 0, 0);
 }
 
 void StoredRows::let_go(size_t p, uint64_t keep) const {

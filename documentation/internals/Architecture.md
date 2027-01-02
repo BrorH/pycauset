@@ -226,7 +226,7 @@ flowchart LR
 | **Operator: access planner** | where packed or transposed storage keeps a logical element, in which order a region is read, how tall a band is (a nested `Plan::step` past 64 MB) | `math/Access.hpp` (header only) | `access::layout_of`, `plan`, `piece_runs`, `read` (from held runs too), `bands`, `ask_band` | the same chapter, `ACCESS_PLANNER.md` |
 | **Memory: budget** | one account (one OS reading and the engine's ledger) behind every room figure: available less reserve and what is owed (claims not drawn, holds not in memory), under the memory limit; refusal text | `core/MemoryBudget.hpp/.cpp`, `core/MemoryGovernor.hpp/.cpp` | `budget::room`, `fits`, `Claim`, `place_in_ram`, `refuse`, `set_limit`, `give_back` | [[internals/Memory and Data|Memory and Data]], [[internals/engine-map/Memory and IO|Memory and I/O]] |
 | **Memory: the plan** | at the entry, by the fewest predicted device bytes over every route, work and what stays in memory (each storage's `Route::sweeps`; a composed plan hands each part its decision (`Plan::part`); `Plan::preview` dry-runs a cost, `Plan::Steps` every step of a call): the route, its working memory, RAM or file for each new storage, mapped or explicit writes, resident or streamed reads (declared operands at once, others on first ask), refusal before work; a claim granted short is decided again within the grant. The call's scratch comes out of one grant its plans widen (`Plan::loop`, `Plan::step`, `Stores::scratch`, `scratch_plan`), and a parallel loop runs as many parts at once as it holds | `core/MemoryPlan.hpp/.cpp`, `math/EntryPlan.hpp`, `src/math/EntryPlan.cpp` | `core::Plan(Cost)`, `route()`, `working()`, `claimed()`, `decision()`, `preview`, `Previewing`, `Plan::place`, `writes`, `of`, `step`, `part`, `keep`, `derived_fits`, `draw_work`, `entry_plan`, `last_account` (the account checked against the process's private memory) | [[internals/Out of Core|Out of Core]], [[internals/Memory and Data|Memory and Data]], `MEMORY_PLAN.md` |
-| **Reads** | the next stored rows of an operand: read-ahead, what is let go, explicit (pread / ReadFile) or mapped; the read hints | `core/StoredRows.hpp`, `src/core/StoredRows.cpp`, `core/ReadRoute.hpp`, `src/core/ReadRoute.cpp`, `core/IOAccelerator.hpp` | `io::StoredRows`, `Cursor`, `walk_of`, `io::HeldPiece` / `HeldTiles` (a tile's runs on the explicit route), `choose_read_route`, `read_soon`, `read_done` | [[internals/Out of Core|Out of Core]] "Explicit reads" |
+| **Reads** | the next stored rows of an operand: read-ahead, what is let go, explicit (pread / ReadFile) or mapped; the read hints | `core/StoredRows.hpp`, `src/core/StoredRows.cpp`, `core/AccessPaths.inc` (the path table), `core/AccessPaths.hpp`, `core/ReadRoute.hpp`, `src/core/ReadRoute.cpp`, `core/IOAccelerator.hpp` | `io::path_of`, `io::Style`, `io::StoredRows`, `Cursor`, `io::HeldPiece` / `HeldTiles` (a tile's runs on the explicit route), `read_soon`, `read_done` | [[internals/Out of Core|Out of Core]] "Explicit reads" |
 | **Writes** | a result written once: through the mapping when it fits, by the sink's writer threads past it; dirty pages bounded | `core/Stored.hpp`, `src/core/Stored.cpp`, `core/RangeWriter.hpp/.cpp`, `core/WriteBehind.hpp/.cpp`, `core/Destination.hpp/.cpp` | `io::Stored`, `io::write_rows`, `RangeWriter`, `copy_into`, `Destination` (asked by `Stores::result`) | [[internals/Out of Core|Out of Core]] "Explicit writes" |
 | **Evaluation** | results deferred where that is smaller and never wrong (five recipe kinds: product, element-wise, selection, relation, write-out); whole-matrix results cached on the exact view | `core/LazyRecipe.hpp`, `math/LinearAlgebra.hpp` (recipes), `src/math/LinearAlgebraShared.hpp` (`pending_result`), `math/DerivedCache.hpp`, `math/DerivedAlgebra.hpp` | `pending_result`, `lazy_product`, `lazy_zip`, `lazy_selection`, `cached`, `derived_algebra::scalar` | [[internals/engine-map/Objects, lazy and derived values|Objects, lazy and derived values]], `LAZY.md`, `DERIVED_CACHE.md` |
 | **Threads and long calls** | the thread pool (carrying the governing plan into workers), Ctrl-C and progress, blocking steps on a thread of their own, pooled scratch, kernel logs, one BLAS caller at a time | `core/ParallelUtils.hpp/.cpp`, `core/LongRun.hpp/.cpp`, `core/BufferPool.hpp/.cpp`, `core/DebugTrace.hpp/.cpp`, `compute/cpu/BlasGuard.cpp`, `compute/cpu/WorkEstimate.hpp` | `ParallelFor`, `ParallelBlocks`, `run_watched`, `check_interrupt`, `LoopProgress`, `cpu::blocking`, `PoolScratch<T>`, `set_last`, `BlasTurn` | [[internals/Out of Core|Out of Core]] "Ctrl-C and progress", [[internals/Compute Architecture|Compute Architecture]] "Parallelism and SIMD", [[internals/engine-map/Runtime and verification|Runtime and verification]] |
@@ -391,7 +391,7 @@ progress ticks), **Lazy** (deferred or cached).
 | block matrices (OB) | part: two grid-dtype rules | grid | each leaf's entry | leaf's | leaf's | leaf's | leaf's | leaf's | cache per object |
 | NumPy import and export ([[internals/engine-map/Bindings|BI]]) | yes (one table) | dense | own copies | export: mapping | import yes (`new_matrix`, `new_vector`); export the guard | own | import raw | part: from 2^18 | export realizes |
 | indexing in the binding: `gather`, view fold, scatters (BI) | part: values cast by NumPy | part: own stored-position table | own | element `get` | part: what it makes (`new_matrix`) | own (16, 2^16) | raw, class `set` | **no** (GIL held) | windows pending |
-| `pc.save`, `pc.load` (BI, [[internals/engine-map/Python package|PY]]) | n/a | n/a | own hash and copy | StoredRows + `choose_read_route` | yes (`file_plan`: the storage read, the file written) | own | sink; `save_npy` fallback raw | yes | pending saved; derived values saved |
+| `pc.save`, `pc.load` (BI, [[internals/engine-map/Python package|PY]]) | n/a | n/a | own hash and copy | StoredRows on `path_of` | yes (`file_plan`: the storage read, the file written) | own | sink; `save_npy` fallback raw | yes | pending saved; derived values saved |
 | values composed in Python: `mean`, `var`, `std`, `ptp`, `matrix_power`, `multi_dot`, `diff`, `cond` (PY) | part: Python tables | yes | part: engine passes plus Python | yes | per engine call | yes | yes | yes | via engine calls |
 | causal-set lines, layers, validation, plots (PY) | n/a | n/a | part: engine family then NumPy | part: exported lines | no | own | n/a | yes | `layers` recomputed |
 | pooled loops, long calls ([[internals/engine-map/Runtime and verification|RV]]) | n/a | n/a | n/a | n/a | part: plan carried to workers, placement request and trace not | own constants | n/a | yes | n/a |
@@ -1246,8 +1246,9 @@ date.
 - `src/math/StructureChecks.cpp`
 - `src/math/VectorOps.cpp`
 
-**`read.access`**: the access planner: where a logical element is stored (math/Access); 28 files outside its own.
+**`read.access`**: the access planner: where a logical element is stored (math/Access); 30 files outside its own.
 
+- `include/pycauset/core/AccessPaths.hpp`
 - `include/pycauset/core/Stored.hpp`
 - `include/pycauset/core/StoredRows.hpp`
 - `include/pycauset/math/RawRows.hpp`
@@ -1260,6 +1261,7 @@ date.
 - `src/compute/cpu/CpuMatvecPacked.cpp`
 - `src/compute/cpu/CpuSolver.cpp`
 - `src/compute/cpu/CpuSolverMatvec.cpp`
+- `src/compute/ooc/PanelProduct.cpp`
 - `src/compute/ooc/SlabLu.cpp`
 - `src/compute/ooc/TiledGemm.cpp`
 - `src/core/RangeWriter.cpp`
@@ -1279,6 +1281,7 @@ date.
 
 **`read.stored_rows`**: the one source of the next stored rows (core/StoredRows); 18 files outside its own.
 
+- `include/pycauset/core/AccessPaths.hpp`
 - `include/pycauset/core/RangeWriter.hpp`
 - `include/pycauset/core/ReadRoute.hpp`
 - `include/pycauset/core/Stored.hpp`
@@ -1293,18 +1296,12 @@ date.
 - `src/core/RangeWriter.cpp`
 - `src/core/ReadRoute.cpp`
 - `src/math/Gather.cpp`
-- `src/math/ReduceFamily.hpp`
 - `src/math/StreamFamily.hpp`
 - `src/math/Values.hpp`
 - `src/order/StoredBits.cpp`
 
-**`read.route_direct`**: the read route asked directly, beside the source (core/ReadRoute); 5 files outside its own.
+**`read.route_direct`**: the read route asked directly, beside the source (core/ReadRoute); 0 files outside its own.
 
-- `src/bindings/bind_persistence.cpp`
-- `src/core/RangeWriter.cpp`
-- `src/math/Elementwise.cpp`
-- `src/math/ReduceFamily.hpp`
-- `src/order/StoredBits.cpp`
 
 **`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 31 files outside its own.
 
@@ -1840,9 +1837,8 @@ its line (and the matching cell of its chapter's adoption table).
 
 ### Reads
 
-- **The read route asked beside the source.** `choose_read_route` in `ReduceFamily.hpp`,
-  `Elementwise.cpp:711`, `StoredBits.cpp:87` and `bind_persistence.cpp`; the slab `Loader`; tiled
-  GEMM strips on the mapped route.
+- **Walks that stay in the mapping past the memory.** The tiled GEMM's strips and a stepped window's
+  rows (`io::Style::Mapped` in `core/AccessPaths.inc`).
 - **File-backed storage read by pointer.** The order layer's `cursor()` and `resident()` (raw
   pointers into the mapping, `StoredBits.cpp:102-109`) for reduction, intervals, restriction,
   closure, `count_product` and `natural_labelling`; the products' unpacks and BLAS on mapped

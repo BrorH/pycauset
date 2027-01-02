@@ -136,17 +136,16 @@ void panel_gemm(bool tr, bool conj, uint64_t sr, uint64_t sc, const T* a, blas_i
         return;
     }
     const uint64_t run = sc < static_cast<uint64_t>(ld) ? sc * sizeof(T) : 0;  // a window: its runs of each row
-    // The route asked once (walk_of: explicit, or a file read by pieces; else none).
-    const std::optional<io::Walk> walk = storage ? io::walk_of(*storage, a, 0, sr * row_bytes) : std::nullopt;
+    const access::Layout L = io::pitched_rows(a, sr, row_bytes, storage);
+    const io::Path path = io::path_of(storage, L, io::Style::Sweeps);
     // Untransposed y = S x: NumPy's one ?gemv's row blocks (gemv_row_blocks), in pieces of whole
     // blocks, so the bits are NumPy's at any size and a file under 512 MB still reads its pieces
     // explicitly (64 MB panels were past the walk's eighth: read through the mapping).
     const bool blocks = w == 1 && !tr && !conj;
-    const uint64_t cap = std::min(gemv_piece_cap(blocks && walk, sr * row_bytes), y.buffered() ? kPanelBytes : UINT64_MAX);
+    const uint64_t cap = std::min(gemv_piece_cap(blocks && path.by_pieces(), sr * row_bytes), y.buffered() ? kPanelBytes : UINT64_MAX);
     const std::vector<uint64_t> starts = blocks ? gemv_row_blocks(sr, sc, true, gemv_block_rows(sc, row_bytes, cap)) : std::vector<uint64_t>{};
     const GemvPieces g = blocks ? gemv_pieces(starts, row_bytes, cap) : GemvPieces{};
-    io::StoredRows(io::pitched_rows(a, sr, row_bytes, storage), {blocks ? g.rows : row_panels(sr, row_bytes), run},
-                   io::Passes::again, io::MadeRows{}, walk ? walk->explicit_route() : nullptr)
+    io::StoredRows(L, {blocks ? g.rows : row_panels(sr, row_bytes), run}, path)
         .for_each([&](const io::RowPiece& q) {
             const core::Ram<const T> p = q.block<T>();
             const core::Ram<const T> xp = tr ? x.at(q.r0, q.r1) : x.at(0, sc);
@@ -350,8 +349,8 @@ void selection_panels(const DenseMatrix<T>& src, StepAxis sr, StepAxis sc, bool 
     const uint64_t pb = static_cast<uint64_t>(std::abs(pitch)) * sizeof(T);
     std::vector<uint64_t> stored(starts.size());
     for (size_t q = 0; q < starts.size(); ++q) stored[q] = up ? starts[q] : m - starts[starts.size() - 1 - q];
-    io::StoredRows(io::pitched_rows(lo, m, pb, &src), {std::move(stored), span * sizeof(T), !up},
-                   io::Passes::again)
+    const access::Layout L = io::pitched_rows(lo, m, pb, &src);
+    io::StoredRows(L, {std::move(stored), span * sizeof(T), !up}, io::path_of(&src, L, io::Style::Mapped))
         .for_each([&](const io::RowPiece& q) { up ? compute(q.r0, q.r1) : compute(m - q.r1, m - q.r0); });
     if (op_t) y.done(0, n);
     y.finish();
@@ -435,7 +434,7 @@ bool cpu::rows_gemv(const ElementwiseRows& s, uint64_t sr, uint64_t sc, bool tr,
                     tr ? std::vector<uint64_t>{} : ooc::gemv_row_blocks(sr, sc, true, ooc::gemv_block_rows(sc, row_bytes, cap));
                 const ooc::GemvPieces g = tr ? ooc::GemvPieces{} : ooc::gemv_pieces(bl, row_bytes, cap);
                 io::StoredRows(io::pitched_rows(nullptr, sr, row_bytes, false), {tr ? ooc::row_panels(sr, row_bytes) : g.rows},
-                               io::Passes::once, made_rows(s))
+                               made_rows(s))
                     .for_each([&](const io::RowPiece& q) {
                         const core::Ram<const T> p = q.block<T>();
                         if (tr) {

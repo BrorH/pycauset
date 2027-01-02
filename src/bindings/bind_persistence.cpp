@@ -9,7 +9,6 @@
 #include "pycauset/core/Destination.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
-#include "pycauset/core/ReadRoute.hpp"
 #include "pycauset/core/Stored.hpp"
 #include "pycauset/core/StoredRows.hpp"
 #include "pycauset/math/DerivedCache.hpp"
@@ -76,9 +75,8 @@ private:
 // A payload walked whole as plain bytes through the stored-rows source, in stream pieces (each but
 // the last a multiple of PayloadHash's 32-byte block).
 static_assert(pycauset::io::kStreamPieceBytes % 32 == 0);
-pycauset::io::StoredRows payload_bytes(const pycauset::core::ReadRoute& route) {
-    const pycauset::access::Layout L = pycauset::io::pitched_rows(route.data, route.size, 1, route.file_backed);
-    return {L, pycauset::io::pieces_by_bytes(L, 0, route.size, 1, pycauset::io::kStreamPieceBytes), pycauset::io::Passes::once};
+pycauset::io::StoredRows payload_rows(const pycauset::access::Layout& bytes) {
+    return pycauset::io::StoredRows(bytes, pycauset::io::pieces_by_bytes(bytes, 0, bytes.bytes, 1, pycauset::io::kStreamPieceBytes));
 }
 
 // The plan of a call that writes `bytes` into a file the engine has no storage for (a save's, an export's: MEMORY_PLAN.md
@@ -95,12 +93,13 @@ pycauset::core::Plan file_plan(std::span<const pycauset::core::Operand> storages
 // first lookup). Watched: one pass over a file can take minutes.
 uint64_t storage_hash(const MemoryMapper& mapper) {
     const uint64_t n = mapper.get_data_size();
-    const pycauset::core::ReadRoute route = pycauset::core::choose_read_route(mapper);
+    const pycauset::access::Layout L = pycauset::io::bytes_of(mapper);
+    const pycauset::io::Path path = pycauset::io::path_of(&mapper, L, pycauset::io::Style::Stream);
     pycauset::core::OperationPhase phase("checking the checksum");
     pycauset::core::LoopProgress progress(n);
     PayloadHash hash;
-    const pycauset::io::StoredRows bytes = payload_bytes(route);
-    pycauset::io::StoredRows::Cursor reader(bytes, route);
+    const pycauset::io::StoredRows bytes = payload_rows(L);
+    pycauset::io::StoredRows::Cursor reader(bytes, path);
     for (size_t p = 0; p < bytes.pieces(); ++p) {
         const pycauset::io::RowPiece q = reader.get(p);
         progress.check_interrupt(q.r0);
@@ -327,7 +326,8 @@ void bind_persistence(py::module_& m) {
         const pycauset::core::Plan plan = file_plan({&read, 1}, size, pycauset::core::copy_held(size));
         const uint64_t checksum = without_gil(sized(static_cast<double>(size) / 8.0), [](auto& mapper, auto& path, uint64_t offset, uint64_t size) {
             PayloadHash hash;
-            const pycauset::core::ReadRoute route = pycauset::core::choose_read_route(*mapper);
+            const pycauset::access::Layout L = pycauset::io::bytes_of(*mapper);
+            const pycauset::io::Path from = pycauset::io::path_of(mapper.get(), L, pycauset::io::Style::Stream);
             std::unique_ptr<pycauset::DenseVector<uint8_t>> section;  // (unmapped before the file is synced and renamed)
             {
                 const pycauset::SectionStorage writing;
@@ -335,8 +335,8 @@ void bind_persistence(py::module_& m) {
             }
             pycauset::core::OperationPhase phase("writing");
             pycauset::core::LoopProgress progress(size);
-            const pycauset::io::StoredRows bytes = payload_bytes(route);
-            pycauset::io::StoredRows::Cursor reader(bytes, route);
+            const pycauset::io::StoredRows bytes = payload_rows(L);
+            pycauset::io::StoredRows::Cursor reader(bytes, from);
             pycauset::io::Stored out(*section, /*whole=*/true);
             for (size_t p = 0; p < bytes.pieces(); ++p) {
                 const pycauset::io::RowPiece q = reader.get(p);

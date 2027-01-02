@@ -98,7 +98,8 @@ void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, 
     std::vector<uint64_t> hstarts;
     for (blas_int h = 0; h < DH; h += wh) hstarts.push_back(static_cast<uint64_t>(h));
     hstarts.push_back(static_cast<uint64_t>(DH));
-    io::StoredRows(H.rows(DH, !gram), {std::move(hstarts)}, io::Passes::again).for_each([&](const io::RowPiece& g) {
+    const access::Layout Hr = H.rows(DH, !gram), Sr = S.rows(DS, true);
+    io::StoredRows(Hr, {std::move(hstarts)}, io::path_of(H.storage, Hr, io::Style::Mapped)).for_each([&](const io::RowPiece& g) {
         const blas_int h0 = static_cast<blas_int>(g.r0), h1 = static_cast<blas_int>(g.r1);
         const Strip<T> held{hbuf, H.copy(h0, h1, K, hbuf.get()), h0, H.contiguous};
         // The streamed strips: all of them, or from the held rows' first column block when only the
@@ -107,7 +108,7 @@ void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, 
         const blas_int from = hold_a && (gram || out.packed) ? h0 / grid.cols * grid.cols : 0;
         for (blas_int s = from; s < DS; s += ws) starts.push_back(static_cast<uint64_t>(s));
         starts.push_back(static_cast<uint64_t>(DS));
-        io::StoredRows(S.rows(DS, true), {std::move(starts)}, io::Passes::again).for_each([&](const io::RowPiece& u) {
+        io::StoredRows(Sr, {std::move(starts)}, io::path_of(S.storage, Sr, io::Style::Mapped)).for_each([&](const io::RowPiece& u) {
             const blas_int s0 = static_cast<blas_int>(u.r0), s1 = static_cast<blas_int>(u.r1);
             const blas_int sld = S.contiguous ? S.ld : S.copy(s0, s1, K, sbuf.get());
             const Strip<T> streamed{S.contiguous ? S.at(s0) : core::Ram<const T>(sbuf), sld, s0, S.contiguous};

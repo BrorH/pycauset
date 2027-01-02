@@ -303,9 +303,8 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
             starts.push_back(cols);  // (no columns: the one start, no panel)
             const std::optional<access::Layout> file = io::dense_file_rows(*st);
             const bool stored = file && reader.reads_stored();  // (its pieces' bytes: the panel's values)
-            const std::optional<core::ReadRoute> route = stored ? io::explicit_route(st.get(), file->base) : std::nullopt;
-            io::StoredRows(file ? *file : io::pitched_rows(nullptr, cols, 0, false), {std::move(starts)}, io::Passes::again, {},
-                           route ? &*route : nullptr)
+            const access::Layout L = file ? *file : io::pitched_rows(nullptr, cols, 0, false);
+            io::StoredRows(L, {std::move(starts)}, io::path_of(st.get(), L, stored ? io::Style::Sweeps : io::Style::Mapped))
                 .for_each([&](const io::RowPiece& q) {
                 const uint64_t p0 = q.r0, p1 = q.r1;
                 core::Ram<const T> panel = buf;
@@ -355,13 +354,13 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
         // asked for in the mapping. Read through the mapping block by block, its pages came in as
         // each block faulted them (float16 96,000 @ a float64 vector, 18.4 GB: 15.4 s). The
         // blocks, so the sums, are the same.
-        const std::optional<io::Walk> walk = file ? io::walk_of(m, *file) : std::nullopt;
+        const io::Path path = file ? io::path_of(&m, *file, io::Style::Sweeps) : io::Path();
         // (In pieces too where y is a file: a piece's values of y, as its rows, are a panel at most.)
-        if (walk || y.buffered()) {
+        if (path.by_pieces() || y.buffered()) {
             const ooc::GemvPieces g = ooc::gemv_pieces(starts, std::max<uint64_t>(row_bytes, sizeof(W)),
-                                                       walk ? ooc::gemv_piece_cap(true, file->bytes) : ooc::kPanelBytes);
-            if (walk)
-                io::StoredRows(*file, {g.rows}, io::Passes::again, {}, walk->explicit_route())
+                                                       path.by_pieces() ? ooc::gemv_piece_cap(true, file->bytes) : ooc::kPanelBytes);
+            if (path.by_pieces())
+                io::StoredRows(*file, {g.rows}, path)
                     .for_each([&](const io::RowPiece& q) { blocks(g.first[q.index], g.first[q.index + 1], &q); });
             else
                 for (size_t p = 0; p + 1 < g.rows.size(); ++p) blocks(g.first[p], g.first[p + 1], nullptr);

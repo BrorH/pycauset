@@ -236,18 +236,17 @@ bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::v
             // (A file's panels by the stored-rows source: the next one asked for ahead of its use,
             // a used one let go past what stays resident; on the explicit route, a file past the
             // memory, read into the walk's buffer: its values are the panel's, or scaled from it.
-            // The value reader's rounded rows read no stored bytes: no route.)
+            // The value reader's rounded rows come from the mapping.)
             std::vector<uint64_t> starts;
             for (uint64_t p0 = 0; copied && p0 < cols; p0 += pr) starts.push_back(p0);
             starts.push_back(cols);
-            const std::optional<core::ReadRoute> route =
-                copied && (!rounded || real_factor) ? io::explicit_route(&typed, S) : std::nullopt;
+            const access::Layout L = io::pitched_rows(S, cols, rows * sizeof(float16_t), &typed);
+            const io::Path path = io::path_of(&typed, L, !rounded || real_factor ? io::Style::Sweeps : io::Style::Mapped);
             if (copied)
-                io::StoredRows(io::pitched_rows(S, cols, rows * sizeof(float16_t), &typed), {std::move(starts)},
-                               io::Passes::again, {}, route ? &*route : nullptr).for_each([&](const io::RowPiece& q) {
+                io::StoredRows(L, {std::move(starts)}, path).for_each([&](const io::RowPiece& q) {
                 const uint64_t p0 = q.r0, p1 = q.r1;
                 const auto* at = reinterpret_cast<const uint16_t*>(q.data);  // (row p0's stored values)
-                if (route && !rounded) {
+                if (path.reads() && !rounded) {
                     ParallelFor(0, nb, [&](size_t b) { block(at, p0, p1, b); });
                     return;
                 }
@@ -301,13 +300,12 @@ bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::v
     // next one asked for while this one is dotted, or on the explicit route (a file past the memory)
     // read into the walk's buffer. They were dotted where the mapping has them, its pages faulted
     // in row by row (catalog 583's other half). The rows' sums do not depend on the pieces. RAM, or
-    // a file that stays in memory: dotted in place at once (io::walk_of).
+    // a file that stays in memory: dotted in place at once (io::path_of).
     const bool as_stored = stored_halves && (!rounded || real_factor);
-    const std::optional<io::Walk> walk = as_stored ? io::walk_of(typed, stored_halves, 0, rows * cols * sizeof(float16_t)) : std::nullopt;
-    if (walk) {
-        const access::Layout L = io::pitched_rows(stored_halves, rows, cols * sizeof(float16_t), true);
-        io::StoredRows(L, io::pieces_by_bytes(L, 0, rows, 1, uint64_t{16} << 20), io::Passes::again, {},
-                       walk->explicit_route()).for_each([&](const io::RowPiece& q) {
+    const access::Layout L = io::pitched_rows(stored_halves, rows, cols * sizeof(float16_t), as_stored ? &typed : nullptr);
+    const io::Path path = io::path_of(&typed, L, io::Style::Sweeps);
+    if (path.by_pieces()) {
+        io::StoredRows(L, io::pieces_by_bytes(L, 0, rows, 1, uint64_t{16} << 20), path).for_each([&](const io::RowPiece& q) {
             tiles(reinterpret_cast<const uint16_t*>(q.data), q.r0, q.r1, y.at(q.r0, q.r1).get());
             y.done(q.r0, q.r1);
         });

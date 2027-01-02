@@ -538,18 +538,16 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
         // (their gathers) and those among its columns up to its last row (their scatters).
         const uint64_t lo = std::min(wr0, wc0) / 4 * 4, hi = std::max(lo, std::min(wr1, wc1));
         // By panels when the rows are made (each panel's into scratch) or the walk reads by pieces
-        // (io::walk_of: a file past the memory, each panel read into the walk's buffer on the
+        // (io::path_of: a file past the memory, each panel read into the walk's buffer on the
         // explicit route); L is the walk's piece (made, read, or in the mapping).
-        const char* first_row = reinterpret_cast<const char*>(L.stored_row(lo).ptr);
-        const std::optional<io::Walk> walk =
-            mp ? io::walk_of(m, mp->get_data(PYCAUSET_READ), first_row - static_cast<const char*>(mp->get_data(PYCAUSET_READ)), offset(hi) - offset(lo)) : std::nullopt;
+        const io::Path path = src ? io::Path() : io::path_of(&m, rows_at, io::Style::Sweeps, lo, hi);
         std::vector<uint64_t> starts{lo, hi};
-        if (src || walk) {
+        if (src || path.by_pieces()) {
             starts = ooc::panel_starts(hi - lo, 4, [&](uint64_t i) { return offset(lo + i); });
             for (auto& i : starts) i += lo;
         }
         auto panels = [&](auto&& body) {
-            io::StoredRows(rows_at, {starts}, io::Passes::again, src ? made_rows(*src) : io::MadeRows{}, walk ? walk->explicit_route() : nullptr)
+            io::StoredRows(rows_at, {starts}, path, src ? made_rows(*src) : io::MadeRows{})
                 .for_each([&](const io::RowPiece& q) {
                     L = rows_at.rebased(q.data, q.r0);
                     body(q.index, q.r0, q.r1);
@@ -853,10 +851,10 @@ namespace {
 constexpr uint64_t kSolveBlock = 256;
 
 template <typename T>
-void packed_solve_t(const access::Layout& L, const MatrixBase& b, T* x, const std::optional<io::Walk>& walk) {
+void packed_solve_t(const access::Layout& L, const MatrixBase& b, T* x, const io::Path& path) {
     const uint64_t n = L.rows, k = b.cols();
     const bool lower = L.transposed;
-    access::Layout P = L;  // the walk's piece (read on the walk's explicit route, or mapped)
+    access::Layout P = L;  // the walk's piece (read into the walk's buffer, or mapped)
     auto row = [&](uint64_t i) { return reinterpret_cast<const T*>(P.stored_row(i).ptr) - i; };  // [j] = A_ij (stored)
     auto offset = [&](uint64_t i) { return L.offset(i); };
     auto pivot = [](T d) {
@@ -866,9 +864,9 @@ void packed_solve_t(const access::Layout& L, const MatrixBase& b, T* x, const st
     work::add(blas::units<T>(double(n) * double(n + 1) / 2 * double(k)), work::Route::product);  // (as the packed product's)
     // (X updated in place, then divided)
     io::dense_rows<T>(b, [&](uint64_t r0, uint64_t r1, const T* p) { std::copy(p, p + (r1 - r0) * k, x + r0 * k); });
-    const std::vector<uint64_t> starts = walk ? ooc::panel_starts(n, kSolveBlock, offset) : std::vector<uint64_t>{0, n};
+    const std::vector<uint64_t> starts = path.by_pieces() ? ooc::panel_starts(n, kSolveBlock, offset) : std::vector<uint64_t>{0, n};
     const uint64_t threads = std::max<uint64_t>(1, ThreadPool::get_num_threads());
-    io::StoredRows(L, {starts, 0, !lower}, io::Passes::again, io::MadeRows{}, walk ? walk->explicit_route() : nullptr).for_each([&](const io::RowPiece& q) {
+    io::StoredRows(L, {starts, 0, !lower}, path).for_each([&](const io::RowPiece& q) {
         const uint64_t p0 = q.r0, p1 = q.r1;
         P = L.rebased(q.data, p0);  // (a block's rows read only their own stored rows)
         const uint64_t nb = (p1 - p0 + kSolveBlock - 1) / kSolveBlock;
@@ -960,7 +958,7 @@ bool solve_triangular_packed(const MatrixBase& a, const MatrixBase& b, MatrixBas
             const access::Layout L = access::packed_layout(cls::expect<TriangularMatrixBase>(a), sizeof(T), mp->get_data(PYCAUSET_READ),
                                                            mp->get_data_size(), a.is_transposed());
             cpu_detail::packed_solve_t<T>(L, b, cls::expect<DenseMatrix<T>>(x).data(PYCAUSET_RAW),
-                                          io::walk_of(a, mp->get_data(PYCAUSET_READ), L.offset(0), L.offset(n) - L.offset(0)));
+                                          io::path_of(&a, L, io::Style::Sweeps));
             done = true;
         }
     });

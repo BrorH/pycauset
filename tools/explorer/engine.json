@@ -1434,12 +1434,10 @@
 "entry_points":[
 "StoredRows",
 "ask_band",
-"explicit_route",
 "for_each",
 "pieces_by_bytes",
 "reached",
-"together",
-"walk_of"
+"together"
 ],
 "doc":"documentation/dev/design/EXPLICIT_READS.md",
 "areas":[
@@ -1460,6 +1458,8 @@
 "name":"ReadRoute",
 "group":"reads",
 "files":[
+"include/pycauset/core/AccessPaths.hpp",
+"include/pycauset/core/AccessPaths.inc",
 "include/pycauset/core/ReadRoute.hpp",
 "src/core/ReadRoute.cpp"
 ],
@@ -1468,7 +1468,7 @@
 "entry_points":[
 "StoredRows::Cursor::get",
 "StoredRows::Cursor::prefetch",
-"choose_read_route",
+"path_of",
 "explicit_read_min_bytes",
 "set_explicit_reads"
 ],
@@ -2843,7 +2843,7 @@
 "src/order/StoredBits.cpp"
 ],
 "plain":"The causal matrix held as packed bits, one bit per pair, in memory or in a file on disk.",
-"owns":"rows of a DenseMatrix bool or TriangularMatrix bool; the read route of a pass (choose_read_route, StoredRows cursor with read-ahead)",
+"owns":"rows of a DenseMatrix bool or TriangularMatrix bool; the read route of a pass (path_of, StoredRows cursor with read-ahead)",
 "entry_points":[
 "StoredBits::of",
 "StoredBits::pass",
@@ -4726,7 +4726,7 @@
 "bind-persistence",
 "read-route",
 "reads",
-"choose_read_route"
+"path_of"
 ],
 [
 "bind-persistence",
@@ -5176,7 +5176,7 @@
 "reduce-family",
 "read-route",
 "decides",
-"choose_read_route for bits (explicit_bits)"
+"path_of for bits (explicit_bits)"
 ],
 [
 "flat-walk",
@@ -5254,7 +5254,7 @@
 "lazy-elementwise",
 "read-route",
 "decides",
-"make_rows asks choose_read_route"
+"made rows' inputs ask path_of"
 ],
 [
 "thread-pool",
@@ -5470,7 +5470,7 @@
 "ooc-panels",
 "stored-rows",
 "reads",
-"Passes::again explicit_route"
+"Style::Sweeps"
 ],
 [
 "decompositions",
@@ -6208,7 +6208,7 @@
 "stored-bits",
 "read-route",
 "decides",
-"choose_read_route per pass"
+"path_of per pass"
 ],
 [
 "stored-bits",
