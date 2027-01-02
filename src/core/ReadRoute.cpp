@@ -252,23 +252,20 @@ bool stays(const char* p, uint64_t bytes) { return core::Plan::keep(p, bytes, kI
 
 }  // namespace
 
-Path path_of(const MemoryMapper* storage, const access::Layout& L, Style style, uint64_t r0, uint64_t r1) {
+void Path::of_file(const MemoryMapper* storage, const access::Layout& L, Style style, uint64_t r0, uint64_t r1) {
     const Row& row = kPaths[static_cast<size_t>(style)];
-    Path p;
-    p.asked_ = true, p.again_ = row.passes == Passes::Again, p.ahead_ = row.mapping == How::Ahead;
-    const char* const data = L.base ? L.base - L.origin : nullptr;
-    p.route_.data = data, p.route_.size = L.bytes;
-    if (row.file == How::Ahead || !storage || !L.file || !data || storage->get_data(PYCAUSET_READ) != data) return p;
-    p.route_ = route_of(*storage);
-    if (row.file != How::Read) return p;
+    again_ = row.passes == Passes::Again, ahead_ = row.mapping == How::Ahead;
+    const char* const data = route_.data;
+    if (row.file == How::Ahead || !storage || !data || storage->get_data(PYCAUSET_READ) != data) return;
+    route_ = route_of(*storage);
+    if (row.file != How::Read) return;
     r1 = std::min(r1, L.stored_rows());
     const uint64_t at = L.offset(r0);
-    p.pieces_ = p.reads() || (p.ahead_ && !stays(data + at, L.offset(r1) - at));
-    return p;
+    pieces_ = reads() || (ahead_ && !stays(data + at, L.offset(r1) - at));
 }
 
-Path path_of(const MatrixBase* m, const access::Layout& L, Style style, uint64_t r0, uint64_t r1) {
-    return path_of(m && L.file ? m->shared_mapper().get() : nullptr, L, style, r0, r1);
+void Path::of_file(const MatrixBase* m, const access::Layout& L, Style style, uint64_t r0, uint64_t r1) {
+    of_file(m ? m->shared_mapper().get() : nullptr, L, style, r0, r1);
 }
 
 // The stored-rows source's pull form (core/StoredRows.hpp): its reads, on either route.

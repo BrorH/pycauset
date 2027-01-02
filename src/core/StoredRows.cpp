@@ -61,6 +61,7 @@ StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, const Path& 
         throw std::logic_error("StoredRows: a window per piece (stored rows of elements, no run, not made)");
     // (In place: nothing asked for ahead, nothing let go.)
     if (path_.asked_ && !path_.ahead_ && !path_.reads()) layout_.file = false;
+    if (!layout_.file && !made_.make && !explicit_walk()) return;  // (memory: no buffers, no edge)
     // The explicit route holds two buffers of the widest piece (a cursor's): a walk whose widest
     // piece is more than an eighth of its bytes is read in the mapping, so the buffers never hold a
     // quarter of the storage in anonymous memory (sum(A) of a 72 MB file past the memory read it as

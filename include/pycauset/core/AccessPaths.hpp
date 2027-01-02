@@ -41,10 +41,16 @@ public:
 
 private:
     friend Path path_of(const MemoryMapper* storage, const access::Layout& L, Style style, uint64_t r0, uint64_t r1);
+    friend Path path_of(const MatrixBase* m, const access::Layout& L, Style style, uint64_t r0, uint64_t r1);
     friend class StoredRows;
     friend class HeldPiece;
     friend class HeldTiles;
     friend struct PathOfTest;  // (tests/test_stored_rows.cpp: a file of its own)
+    explicit Path(const access::Layout& L) : asked_(true) {  // (used where it is)
+        route_.data = L.base ? L.base - L.origin : nullptr, route_.size = L.bytes;
+    }
+    void of_file(const MemoryMapper* storage, const access::Layout& L, Style style, uint64_t r0, uint64_t r1);  // (the table read)
+    void of_file(const MatrixBase* m, const access::Layout& L, Style style, uint64_t r0, uint64_t r1);
     core::ReadRoute route_;
     bool pieces_ = false;
     bool ahead_ = false;   // in the mapping: the next piece asked for, the used ones let go
@@ -55,7 +61,16 @@ private:
 // The path of stored rows [r0, r1) (none given: all) of L, whose bytes are `storage`'s (null: of no
 // storage). On the calling thread, before the walk; the storage outlives it. Bytes that are not laid out from the
 // storage's first one (a stepped window) are used in the mapping.
-Path path_of(const MemoryMapper* storage, const access::Layout& L, Style style, uint64_t r0 = 0, uint64_t r1 = UINT64_MAX);
-Path path_of(const MatrixBase* m, const access::Layout& L, Style style, uint64_t r0 = 0, uint64_t r1 = UINT64_MAX);
+// Bytes in memory ask nothing.
+inline Path path_of(const MemoryMapper* storage, const access::Layout& L, Style style, uint64_t r0 = 0, uint64_t r1 = UINT64_MAX) {
+    Path p(L);
+    if (L.file) p.of_file(storage, L, style, r0, r1);
+    return p;
+}
+inline Path path_of(const MatrixBase* m, const access::Layout& L, Style style, uint64_t r0 = 0, uint64_t r1 = UINT64_MAX) {
+    Path p(L);
+    if (L.file) p.of_file(m, L, style, r0, r1);
+    return p;
+}
 
 }  // namespace pycauset::io
