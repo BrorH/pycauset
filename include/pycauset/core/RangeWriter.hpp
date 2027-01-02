@@ -41,6 +41,11 @@
 // No byte goes through the mapping over a unit the sink did not write (or allocate) first: on a
 // sparse file a write through the mapping into a hole on a full disk ends the process, where a
 // failed write is an error (take_write_handle).
+// A file that holds values already (A += x, A[...] = B) and is past the memory takes the same stripes, written over its
+// bytes through the file cache (coherent with the mapping, which its readers may hold; Windows too:
+// MemoryMapper::write_over_handle): through the mapping every page was read before it was written over (70 GB read
+// for 46.7 on Windows). A stripe's old bytes are gone only when every new one is there, and bytes no piece puts keep
+// their values: a stripe written early (the bound, finish()) puts its pieces into the mapping, where the file has no hole.
 // A piece is written once: get() on a stripe already written is a logic_error (a kernel bug,
 // never a silent rewrite). finish() writes every stripe not written yet, one no piece reached
 // too (its unwritten bytes are the fresh file's zeros), and rethrows a failed write as
@@ -96,6 +101,7 @@ struct WriteRoute {
     void* handle = nullptr;     // the write handle: non-null on the explicit route
     uint64_t file_offset = 0;   // file offset of data byte 0
     bool tracked = false;       // mapped route into a writable file mapping: put() reports the bytes
+    bool over = false;          // the explicit route over values the file holds already
     bool random = false;        // scattered pieces into a file past the memory: no read-around while writing
     const char* reason = "";
     bool explicit_route() const { return handle != nullptr; }
@@ -119,10 +125,27 @@ WriteRoute choose_write_route(MemoryMapper& m, bool whole, bool scattered = fals
 // that a write in part makes (PersistentObject::separate): left in the mapping for the write after it, a 23 GB copy
 // read 37 GB and wrote 40 on Windows.
 void copy_into(MemoryMapper& m, const void* src, size_t bytes);
-// (All of m's bytes, from the first of src's, read as the stored-rows source reads a storage once.)
-void copy_into(MemoryMapper& m, const MemoryMapper& src);
 // What that reading holds of a file of `bytes`, its caller's plan's to declare: a piece being written and the next one.
 uint64_t copy_held(uint64_t bytes);
+
+// A write into part of a storage whose bytes are copied first, put into each piece of the copy before the piece goes
+// out: the new file is then written once. (Copied whole and written into after, a mask write over a loaded 23.3 GB file
+// wrote it twice, the second time through the mapping.)
+class CopyEdit {
+public:
+    virtual ~CopyEdit() = default;
+    // Whether write() finds the values of a part without going through all of them (positions that rise with the
+    // storage's bytes); else the copy is made whole and written into after.
+    virtual bool by_parts() const = 0;
+    // On the calling thread, parts in order: the values of the storage's bytes [b0, the returned end) can be written now.
+    virtual uint64_t ready(uint64_t /*b0*/, uint64_t b1) { return b1; }
+    // From any thread: the values that lie in the storage's bytes [b0, b1), whose copy is at p. b0 begins an element (a word).
+    virtual void write(char* p, uint64_t b0, uint64_t b1) const = 0;
+    bool done = false;  // the copy took them
+};
+// (All of m's bytes, from the first of src's, read as the stored-rows source reads a storage once, holding `held` of
+// them: what the caller's plan granted of copy_held().)
+void copy_into(MemoryMapper& m, const MemoryMapper& src, uint64_t held = UINT64_MAX, CopyEdit* edit = nullptr);
 
 class RangeWriter {
 public:
@@ -131,10 +154,13 @@ public:
     // open per worker (the slack it claims) and the queue's least two. What a call whose result
     // goes to a file holds beside its work (core::Plan). 0 for a file that is written through its mapping.
     static uint64_t least_held(uint64_t bytes);
-    // The stripes a sink holds with room for them, for a result of `bytes` written in row bands: one
-    // open per worker, the full queue and the writers' own. All of it claimed from the memory budget
-    // by the sink itself; the plan's peak names it (core::Decision::writing).
+    // The stripes a sink claims from the memory budget at once, with room for them, for a result of `bytes`: the
+    // bound's floor, one open per worker past it, the full queue and the writers' own, no more than the file has.
+    // The plan's peak names it (core::Decision::writing).
     static uint64_t most_held(uint64_t bytes);
+    // The budget had less than least_held() for this sink: it queues nothing, so a producer that fills one stripe at a
+    // time holds one.
+    bool tight() const { return tight_; }
     // `scattered`: choose_write_route's. `read_back`: the caller reads bytes it has put (read());
     // the stripes are then written through the file cache (Windows: the file's own handle, as a
     // spill), coherent with the mapping.
@@ -168,7 +194,8 @@ private:
     // A stripe being spilled (its slot's value while spill() decides): pin() waits it out.
     static Stripe* busy() { return reinterpret_cast<Stripe*>(uintptr_t{1}); }
     Stripe* pin(uint64_t s);  // the open stripe s, opened if need be, held from spilling (null: spilled)
-    void fill(Stripe* st, uint64_t s, uint64_t bytes);  // bytes of pinned stripe s put: queued when complete
+    void fill(Stripe* st, uint64_t s, uint64_t lo, uint64_t hi);  // file bytes [lo, hi) of pinned stripe s put: queued when complete
+    void queue(Stripe* st, uint64_t s, uint64_t bytes);           // (the same, counted only)
     void make_room(uint64_t bytes);  // the held bytes kept under the bound with `bytes` more
     bool spill(uint64_t s);          // open stripe s written early, if no piece is being written to it
     void to_mapping(const char* src, uint64_t pos, uint64_t len);  // data bytes through the mapping
@@ -190,9 +217,10 @@ private:
     size_t queued_ = 0;
     // The queue's and the writers' stripes in the memory budget (a claim of up to kQueue + kWriters
     // stripes: 288 MB on Linux, beside the open stripes their caller claims, access::bands); the
-    // queue holds what was granted (at least 2 stripes).
+    // queue holds what was granted (at least 2 stripes; tight(): none).
     std::unique_ptr<budget::Claim> claim_;
     size_t queue_cap_ = 0;
+    bool tight_ = false;
     // The bound (rule 1): bytes held in open stripes, against bound_.
     std::vector<std::atomic<uint8_t>> spilled_;  // per stripe: its pieces go through the mapping
     std::vector<std::atomic<int>> pins_;         // per stripe: pieces being written into it, or read (spill() leaves it)

@@ -241,3 +241,50 @@ TEST(RangeWriterBound, ASpilledStripeKeepsItsBytesOverResidentPages) {
     set_explicit_writes(ExplicitWrites::Auto);
     std::filesystem::remove(file);
 }
+
+// Over a file that holds values (the second sink of a storage): pieces of 37 KiB in a shuffled order, every 50th left
+// out. With and without the bound's spills the put bytes are the new ones and the rest keep theirs.
+TEST(RangeWriterOver, PiecesReplaceTheirBytesOnly) {
+    set_explicit_reads(ExplicitReads::Always, kMiB);
+    set_explicit_writes(ExplicitWrites::Always);
+    const uint64_t size = 60 * kMiB + 4097, len = 37 * 1024;
+    const auto old = [](uint64_t pos) { return static_cast<char>(~value(pos)); };
+    for (const uint64_t bound : {uint64_t{2} * RangeWriter::kStripe, uint64_t{1} << 30}) {
+        const std::string file = test_file("range_writer_over");
+        {
+            MemoryMapper m(file, size, 0, MemoryMapper::Open::Section);
+            const auto fill = [&](const auto& of, const std::vector<Piece>& pieces) {
+                RangeWriter w(m, true);
+                ASSERT_TRUE(w.explicit_route()) << w.route().reason;
+                std::atomic<size_t> next{0};
+                std::vector<std::thread> threads;
+                for (int t = 0; t < 4; ++t)
+                    threads.emplace_back([&] {
+                        for (size_t i; (i = next.fetch_add(1)) < pieces.size();) {
+                            char* p = w.get(pieces[i].pos, pieces[i].len);
+                            for (uint64_t b = 0; b < pieces[i].len; ++b) p[b] = of(pieces[i].pos + b);
+                            w.put(p, pieces[i].pos, pieces[i].len);
+                        }
+                    });
+                for (auto& t : threads) t.join();
+                w.finish();
+            };
+            std::vector<Piece> all, some;
+            for (uint64_t pos = 0; pos < size; pos += len) all.push_back({pos, std::min(len, size - pos)});
+            fill(old, all);
+            for (size_t i = 0; i < all.size(); ++i)
+                if (i % 50 != 7) some.push_back(all[i]);
+            std::mt19937_64 rng(20270102);
+            std::shuffle(some.begin(), some.end(), rng);
+            set_explicit_write_bound(bound);
+            fill(value, some);
+            set_explicit_write_bound(0);
+            const char* got = static_cast<const char*>(m.get_data(PYCAUSET_READ));
+            uint64_t wrong = 0;
+            for (uint64_t pos = 0; pos < size; ++pos) wrong += got[pos] != (pos / len % 50 != 7 ? value(pos) : old(pos));
+            EXPECT_EQ(wrong, 0u);
+        }
+        std::filesystem::remove(file);
+    }
+    set_explicit_writes(ExplicitWrites::Auto);
+}

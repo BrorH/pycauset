@@ -419,8 +419,9 @@ sequenceDiagram
 - **`copy_into` is the sink for whole copies** (`RangeWriter.cpp:130-150`): `A.copy()` of the same
   class (`Conversions.cpp:246`) and unpickling (`bind_matrix.cpp:857`).
 - **`choose_write_route`'s order** (`RangeWriter.cpp:91-128`): RAM; off; written in part; a
-  copy-on-write file; below 64 MiB; `written_mapped()` ("fits in memory": the plan's answer at map
-  time); scattered pieces; the write handle (fresh, never through the write gate); else mapped.
+  copy-on-write file; below 64 MiB; "fits in memory" (`written_mapped()`, its maker's plan's answer at map
+  time, or for a file that holds values `Plan::of`); scattered pieces; the write handle (fresh: `take_write_handle`, direct;
+  else `write_over_handle`, through the file cache); else mapped.
   Every branch but the explicit one ends freshness (`:126`).
 - **The sink runs its own threads**: 4 `std::thread` writers per explicit-route sink
   (`RangeWriter.cpp:189`), created per call, beside the pool.
@@ -484,7 +485,7 @@ Columns as in the [[internals/Architecture|engine map]], section 4. "Sink" is `i
 |---|---|---|---|---|---|---|---|---|---|---|
 | new object (`new_storage`, `PersistentObject.cpp:143`) | n/a | n/a | n/a | n/a | yes: `Plan::place` under the governing plan, else the budget | n/a | n/a | pool block for RAM | n/a | n/a |
 | new file's write route (`MemoryMapper` ctor, `MemoryMapper.cpp:82`) | n/a | n/a | n/a | n/a | yes: `Plan::writes` | n/a | decides mapped or explicit | n/a | n/a | n/a |
-| copy on write (`open_write`, `gate`, `separate`) | n/a | n/a | `copy_into` | mapping | yes: the write's plan (an element's: outside) | n/a | yes: `copy_into`, in the mapping | n/a | blocking copy; none for a whole write | version bumped, cache dropped (`:90`) |
+| copy on write (`open_write`, `gate`, `separate`) | n/a | n/a | `copy_into` | the source's read route | yes: the write's plan (an element's: outside) | n/a | yes: `copy_into`, the write's values put in on the way (`CopyEdit`) | n/a | a walk of pieces, Ctrl-C between them; none for a whole write | version bumped, cache dropped (`:90`) |
 | `A.copy()` same class (`Conversions.cpp:246`), unpickle (`bind_matrix.cpp:857`) | given | given | `copy_into` | own: raw source pointer | no (the `pack_as` path has none) | n/a | sink | n/a | ParallelFor ticks | n/a |
 | `full`, `ones`, `fill` (`write_whole`, `fill_whole`, `Stored.hpp:219`) | given | given | own chunks | n/a | no plan of its own (the creating call's) | own: chunk 64 KiB to 8 MiB by size | sink | n/a | ParallelFor | n/a |
 | result filled in row order (`write_rows`, `Stored.hpp:181`) | caller's | caller's | caller's fill | caller's | caller's | own: 4 MiB bands | sink | caller's | ParallelBlocks | n/a |

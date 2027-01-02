@@ -82,11 +82,13 @@ void PersistentObject::gate(std::span<const WriteRun> runs, bool whole) {
 }
 
 pycauset::core::Plan PersistentObject::open_write(std::span<const WriteRun> runs, uint64_t bytes, bool whole, pycauset::EntryCost cost,
-                                                  Left* left) {
+                                                  Left* left, pycauset::core::CopyEdit* edit) {
     const bool own_first = shared_before(runs);
-    if (!own_first) cost.over(bytes, mapper_->is_heap());
+    if (edit && (!own_first || whole || !edit->by_parts())) edit = nullptr;
+    // (Written into a copy after it is made: into a file where the copied one is.)
+    if (!own_first || !(whole || edit)) cost.over(bytes, mapper_->is_heap());
     std::shared_ptr<MemoryMapper> was = own_first && whole && left ? mapper_ : nullptr;
-    pycauset::core::Plan plan = own_first ? separate(whole, std::move(cost)) : pycauset::entry_plan(cost);
+    pycauset::core::Plan plan = own_first ? separate(whole, std::move(cost), edit) : pycauset::entry_plan(cost);
     if (was) left->of_ = this, left->storage_ = std::move(was);
     written(whole);
     return plan;
@@ -124,7 +126,7 @@ bool PersistentObject::shared_before(std::span<const WriteRun> runs) {
 
 // A storage of its own, declared beside the write's cost and made by its plan: new bytes where the write
 // covers every one (a shared storage that is overwritten was copied first, to be overwritten: catalog 881), else a copy.
-pycauset::core::Plan PersistentObject::separate(bool whole, pycauset::EntryCost cost) {
+pycauset::core::Plan PersistentObject::separate(bool whole, pycauset::EntryCost cost, pycauset::core::CopyEdit* edit) {
     const uint64_t size = mapper_->get_data_size();
     if (size == 0) return pycauset::entry_plan(cost);
     const auto id = cost.returned("the written matrix's own storage", pycauset::core::Shape::vector<uint8_t>(size),
@@ -137,7 +139,7 @@ pycauset::core::Plan PersistentObject::separate(bool whole, pycauset::EntryCost 
     }
     pycauset::core::Plan plan = pycauset::entry_plan(cost);
     const auto own = plan.make_vector(id)->shared_mapper();
-    if (!whole) pycauset::core::copy_into(*own, *mapper_);
+    if (!whole) pycauset::core::copy_into(*own, *mapper_, plan.working(), edit);
     if (pycauset::core::Plan::previews()) throw pycauset::core::Plan::Previewed{};  // (the object keeps its storage)
     adopt_storage(own);
     return plan;

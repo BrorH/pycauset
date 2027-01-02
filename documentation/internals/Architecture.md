@@ -387,7 +387,7 @@ progress ticks), **Lazy** (deferred or cached).
 | order families: restriction, closure, materialise, `moved_matrix` (OL) | bits | yes | own family | cursor, pass | **no** | own (256 ranges) | yes (sink) | yes | n/a |
 | sprinkle, synthetic orders (OL) | float64 | yes | sampler, `close_rows` | n/a | **no** | own | `std::vector`, sink | yes (named) | bits on need |
 | views, windows, bit views ([[internals/engine-map/Objects, lazy and derived values|OB]]) | yes | yes | n/a (O(1)) | n/a | n/a; a bit view's materialization none | n/a | materialization raw | no | derived by the algebra |
-| copy on write, `A.copy()`, unpickle (OB, [[internals/engine-map/Memory and IO|MI]]) | given | given | `ParallelCopy`, `copy_into` | mapping | trivial plan by design | own | mapping by design; `copy_into` sink | part | version bumped |
+| copy on write, `A.copy()`, unpickle (OB, [[internals/engine-map/Memory and IO|MI]]) | given | given | `ParallelCopy`, `copy_into` | the source's read route | the write's plan | own | `copy_into` sink, a write in part put in on the way (`CopyEdit`) | part | version bumped |
 | block matrices (OB) | part: two grid-dtype rules | grid | each leaf's entry | leaf's | leaf's | leaf's | leaf's | leaf's | cache per object |
 | NumPy import and export ([[internals/engine-map/Bindings|BI]]) | yes (one table) | dense | own copies | export: mapping | import yes (`new_matrix`, `new_vector`); export the guard | own | import raw | part: from 2^18 | export realizes |
 | indexing in the binding: `gather`, view fold, scatters (BI) | part: values cast by NumPy | part: own stored-position table | own | element `get` | part: what it makes (`new_matrix`) | own (16, 2^16) | raw, class `set` | **no** (GIL held) | windows pending |
@@ -1340,13 +1340,14 @@ date.
 - `src/order/RelationMatrix.cpp`
 - `src/order/families/Products.cpp`
 
-**`plan.sizes`**: pass, panel or band sizes taken from the plan (working memory, a step's claim); 14 files outside its own.
+**`plan.sizes`**: pass, panel or band sizes taken from the plan (working memory, a step's claim); 15 files outside its own.
 
 - `include/pycauset/core/Stored.hpp`
 - `include/pycauset/math/Access.hpp`
 - `src/causet/Sprinkler.cpp`
 - `src/compute/cpu/WorkEstimate.cpp`
 - `src/compute/ooc/SlabLu.cpp`
+- `src/core/PersistentObject.cpp`
 - `src/core/Stored.cpp`
 - `src/math/Decompositions.cpp`
 - `src/math/Gather.cpp`
@@ -1357,13 +1358,14 @@ date.
 - `src/math/StructureChecks.cpp`
 - `src/order/families/Products.cpp`
 
-**`plan.questions`**: the plan's static questions asked below the entry (Plan::of, keep, place, derived_fits); 10 files outside its own.
+**`plan.questions`**: the plan's static questions asked below the entry (Plan::of, keep, place, derived_fits); 11 files outside its own.
 
 - `src/bindings/bind_diagnostics.cpp`
 - `src/compute/cpu/CpuIterative.cpp`
 - `src/core/IOAccelerator.cpp`
 - `src/core/MemoryMapper.cpp`
 - `src/core/PersistentObject.cpp`
+- `src/core/RangeWriter.cpp`
 - `src/core/ReadRoute.cpp`
 - `src/core/StoredRows.cpp`
 - `src/math/Gather.cpp`
