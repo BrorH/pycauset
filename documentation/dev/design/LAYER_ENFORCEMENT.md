@@ -236,15 +236,16 @@ Built (phase 4a):
   triangle of the operand (a token call does not pass); no more than 8 lines of single elements were
   asked for. An operation with no case fails. With the two one-offs planted again, both fail: without a
   case, with a case and a claimed `Reduce`, and as `Unrouted` they raise a count, which waits for Bror.
-- **Five words for an operation that computes no value**, each measured by the same test.
+- **Five words for an operation that computes no value**, held by the same test through three measures.
   `NoRead`: no page of an operand was read (the read gate), and the gate holds every operand
   the case takes. `Fill`: the case takes no operand. `Copy`, `Import`, `Export`: every value of the
   result is one that the case took, and comes from the same position when the operands hold other
-  numbers (a maximum or a sort picks by value). Six loops of an operation's own (a total, a list, a
+  numbers (a maximum or a sort picks by value); which of the three a row says is its author's word. Six loops of an operation's own (a total, a list, a
   maximum, a sort, one over a NumPy array, one over bits) are refused under each of the five.
-  What the test does not see is whose loop filled or copied: one of the operation's own passes. So the
-  rows that say `Fill`, `Copy`, `Import` or `Export` are counted (`moves`, 22), and a new one waits for the
-  sign-off, until the shared fill and copy loops report their work as the other routes do. `NoRead` is not counted.
+  What the test does not see is whose loop filled or copied: one of the operation's own passes, and one that
+  works its values from the arguments passes as `NoRead` too. So the rows of all five words are counted
+  (`moves`, 25), and a new one waits for the sign-off, until the shared fill and copy loops report their
+  work as the other routes do.
 - **`Unrouted`**, its values are worked by a loop of its own: counted, and only going up with the
   sign-off. These rows are the work list
   (2 of the first 14 left on 26 December): is chain and is antichain, which stop at the first pair that

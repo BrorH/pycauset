@@ -72,6 +72,7 @@ def _operands(seed=7):
         x = rng.normal(size=(N, N))  # (what is moved unchanged: both signs, no value twice)
         X = pc.matrix(x)
         line = pc.vector(x.ravel())
+        relation = np.triu(rng.random((N, N)) < 0.5, 1)  # (not closed: a closure of it is another relation)
     return Operands
 
 
@@ -184,7 +185,7 @@ CASES = {
     "computing a lazy result": _lazy,
     "copy": lambda o, t: o.X.copy(),
     "concatenate": lambda o, t: (pc.concatenate([o.line, o.line]), pc.concatenate([o.A, o.B]))[1],
-    "block": lambda o, t: pc.block([[o.A, o.B], [o.B, o.A]]),
+    "block": lambda o, t: (pc.block([o.line, o.line]), pc.block([[o.A, o.B], [o.B, o.A]]))[1],
     "reshape": lambda o, t: pc.reshape(o.A, (N * 2, N // 2)),
     # products
     "matrix product": lambda o, t: o.A @ o.B,
@@ -245,7 +246,7 @@ CASES = {
     "file conversion": lambda o, t: _written(
         t / "c.pycauset", lambda p: pc.convert_file(_file_of(o.x, t / "saved.npy", lambda x, f: np.save(f, x)), p)),
     # causal sets
-    "causal matrix": lambda o, t: pc.causal_matrix(o.order),
+    "causal matrix": lambda o, t: pc.causal_matrix(o.relation),
     "causal set": lambda o, t: pc.causet(matrix=o.order),
     "natural labelling": lambda o, t: pc.natural_labelling(o.order[::-1, ::-1]),
     "compute k": lambda o, t: pc.compute_k(o.C, 0.5),
