@@ -129,9 +129,9 @@ def total(text: str, file: str, name: str) -> int | None:
 # The words of a row's steps (core/Operators.hpp, Steps): who works them, and the styles that read more than once.
 ROUTES = {"Library", "Map", "Zip", "Reduce", "Scan", "Gather", "Products", "Order"}
 MOVED = {"NoRead", "Fill", "Copy", "Import", "Export"}
-# The words counted as `moves`: a loop of the operation's own could fill or copy, and no measure would tell it from a
-# shared one. (NoRead is measured: no page of an operand is read.)
-COUNTED_MOVES = {"Moves", *MOVED} - {"NoRead"}
+# The words counted as `moves`, all five: a loop of the operation's own could fill or copy, and no measure would tell it
+# from a shared one. (NoRead too: a loop that works its values from the arguments reads no operand.)
+COUNTED_MOVES = {"Moves", *MOVED}
 STYLES = {"Tiles": "Product", "Slabs": "Factor", "Sweeps": "Iterative"}
 
 
@@ -223,10 +223,9 @@ def operator_errors() -> list[str]:
         if not set(reads.replace(" ", "").split("|")) <= {"Once", "Product", "Factor", "Iterative"}:
             out.append(f"{where}: {label}: unknown read class in {reads!r}")
         named = set(routes.replace(" ", "").split("|"))
-        if named - ROUTES - MOVED and routes not in ("Unrouted", "Moves"):
+        if named - ROUTES - MOVED and routes != "Unrouted":
             out.append(f"{where}: {label}: unknown step in {routes!r} (one or more of "
-                       f"{', '.join(sorted(ROUTES | MOVED))}, one in a style ({', '.join(STYLES)}), or "
-                       f"Unrouted or Moves alone)")
+                       f"{', '.join(sorted(ROUTES | MOVED))}, one in a style ({', '.join(STYLES)}), or Unrouted alone)")
         if exempt and reads != "Once":
             out.append(f"{where}: {label}: exempt from the meter and given a read class: one or the other")
     engine = engine_labels()

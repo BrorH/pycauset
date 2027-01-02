@@ -246,19 +246,20 @@ PYBIND11_MODULE(_pycauset, m) {
         for (const pycauset::ops::Row& r : pycauset::ops::table()) {
             py::list reads;
             for (size_t b = 0; b < std::size(pycauset::ops::kReadsNames); ++b)
-                if (r.reads & (1u << b)) reads.append(py::str(std::string(pycauset::ops::kReadsNames[b])));
-            py::list routes;
+                if (r.steps.reads & (1u << b)) reads.append(py::str(std::string(pycauset::ops::kReadsNames[b])));
+            py::list by;
             for (int b = 0; b < pycauset::work::kRoutes; ++b)
-                if (r.routes & (1u << b)) routes.append(py::str(std::string(pycauset::work::kRouteNames[b])));
-            if (r.routes & pycauset::ops::Moves) routes.append(py::str("moves"));
+                if (r.steps.by & (1u << b)) by.append(py::str(std::string(pycauset::work::kRouteNames[b])));
+            for (size_t k = 0; k < std::size(pycauset::ops::kMovedNames); ++k)
+                if (r.steps.by & pycauset::ops::moved(static_cast<int>(k))) by.append(py::str(std::string(pycauset::ops::kMovedNames[k])));
             out.append(py::make_tuple(py::str(std::string(r.label)), r.tier == pycauset::ops::Tier::Core, py::tuple(reads),
-                                      py::tuple(routes), py::str(std::string(r.exempt))));
+                                      py::tuple(by), py::str(std::string(r.exempt))));
         }
         return out;
-    }, "Internal: the table of public operations (core/Operators.hpp), a list of (label, core, reads, routes, exempt): "
-       "the name the call boundary reports, whether it is of the core tier, the read classes its cost may "
-       "contain beyond once ('product', 'factor', 'iterative'), the shared routes that do its work "
-       "(_work_routes; 'moves': it computes no value; none: a loop of its own), and why no measured case is required of it "
+    }, "Internal: the table of public operations (core/Operators.hpp), a list of (label, core, reads, by, exempt): "
+       "the name the call boundary reports, whether it is of the core tier, and of its steps the read classes "
+       "beyond once ('product', 'factor', 'iterative') and who works them (a shared route of _work_routes, or "
+       "'no read', 'fill', 'copy', 'import', 'export' where no value is computed; none: a loop of its own), and why no measured case is required of it "
        "('' when one is).");
     m.def("_work_counted", [](const std::string& route) {
         namespace work = pycauset::work;

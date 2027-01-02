@@ -212,14 +212,15 @@ label of a public function, method or operator: `core::OperationName`,
 Python (`_native._operators()`), so the boundary check, the meter and the tests use one table.
 
 Built (phase 4a):
-- **The row**: `ROW(label, tier, reads, routes, exempt)`. `tier` is how closely the cost is held (§4.9);
-  `reads` is the read classes the operation's cost may contain beyond `Once` (§4.2); `routes` is the
-  shared loops that work its values (below); `exempt` says
-  why no measured case is required of it (drawing, a space's geometry). 229 rows: 30 of the core
-  tier, 31 with a class, 12 exempt.
-- **The default is the strictest, and the only one free to write.** `ROW("x", Rest, Once, Map, "")` needs
-  only its routes. A class or an exemption is counted (`tools/layers.json`), and the counts go up only
-  with Bror's sign-off (SIGNOFF.md). `Operators.hpp`, where a class is defined, is a guard file.
+- **The row**: `ROW(label, tier, steps, exempt)`. `tier` is how closely the cost is held (§4.9);
+  `steps` is what the operation is made of: who works its values, each operand read once, or the same
+  word inside the style that reads more (`Slabs(Library) | Map`: `Tiles` is class `product`, `Slabs`
+  `factor`, `Sweeps` `iterative`, §4.2); `exempt` says why no measured case is required of it (drawing,
+  a space's geometry). 229 rows: 30 of the core tier, 31 with a style that reads more, 12 exempt.
+- **The default is the strictest, and the only one free to write.** `ROW("x", Rest, Map, "")` needs
+  only its steps. A style that reads more or an exemption is counted (`tools/layers.json`), and the
+  counts go up only with Bror's sign-off (SIGNOFF.md). `Operators.hpp`, where a word is defined, is a
+  guard file.
 - **Completeness** (`tests/engine/test_operator_table.py`, itself a guard file): every name the
   package can report has a row, and every row is such a name. `tools/check_layers.py` holds the
   names the engine gives in C++ to rows as well. A new public function fails CI until it has a
@@ -235,9 +236,18 @@ Built (phase 4a):
   triangle of the operand (a token call does not pass); no more than 8 lines of single elements were
   asked for. An operation with no case fails. With the two one-offs planted again, both fail: without a
   case, with a case and a claimed `Reduce`, and as `Unrouted` they raise a count, which waits for Bror.
-- **Two words for no route**, both counted and both only going up with the sign-off: `Moves`, the
-  operation computes nothing from its operand's values (it makes, copies, stores or names data; 28
-  rows), and `Unrouted`, its values are worked by a loop of its own. The `Unrouted` rows are the work list
+- **Five words for an operation that computes no value**, held by the same test through three measures.
+  `NoRead`: no page of an operand was read (the read gate), and the gate holds every operand
+  the case takes. `Fill`: the case takes no operand. `Copy`, `Import`, `Export`: every value of the
+  result is one that the case took, and comes from the same position when the operands hold other
+  numbers (a maximum or a sort picks by value); which of the three a row says is its author's word. Six loops of an operation's own (a total, a list, a
+  maximum, a sort, one over a NumPy array, one over bits) are refused under each of the five.
+  What the test does not see is whose loop filled or copied: one of the operation's own passes, and one that
+  works its values from the arguments passes as `NoRead` too. So the rows of all five words are counted
+  (`moves`, 25), and a new one waits for the sign-off, until the shared fill and copy loops report their
+  work as the other routes do.
+- **`Unrouted`**, its values are worked by a loop of its own: counted, and only going up with the
+  sign-off. These rows are the work list
   (2 of the first 14 left on 26 December): is chain and is antichain, which stop at the first pair that
   answers; the shared count has no early stop.
 - **What the routes do not show**: one case is one dtype and structure, so a loop of its own taken

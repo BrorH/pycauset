@@ -29,7 +29,7 @@
     {"how": "ratchet", "bypass": "an element-wise operation written outside its family, or one that uses the family for part of its work: it needs a parallel loop, a value reader or a result of its own (one count for the four families)",
      "counts": [["tools/doors.json", "loop"], ["tools/doors.json", "reader"], ["tools/bypass_ratchet.json", "own_storage"]],
      "next": "a public operation is held to its family by running it (op.map's second lock); what is left here is a loop inside an operation that also uses the family"},
-    {"how": "ratchet", "bypass": "a public operation (of any family) whose values are worked by a loop of its own, in C++ or in Python. Held by running it, not by reading its source: its row names its shared routes, and tests/engine/test_operation_routes.py measures that those routes, no other, did the work on all of the operand. Counted: the rows that name no route",
+    {"how": "ratchet", "bypass": "a public operation (of any family) whose values are worked by a loop of its own, in C++ or in Python. Held by running it, not by reading its source: its row names its steps, and tests/engine/test_operation_routes.py measures that those shared routes, no other, did the work on all of the operand, or that no value was computed (NoRead, Fill, Copy, Import, Export). Counted: the rows that name no step, and those that say NoRead, Fill, Copy, Import or Export, which a loop of the operation's own could do",
      "counts": [["include/pycauset/core/Operators.inc", "unrouted"], ["include/pycauset/core/Operators.inc", "moves"]]}
   ],
   "op.zip": [

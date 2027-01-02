@@ -81,7 +81,7 @@ backend. Pre-alpha: no backwards compatibility; removed things are removed with 
   extend it in its most general form, moving the old sites onto it in the same PR. A PR that grows
   src/ + include/ by more than 150 net lines says in its description which shared piece it
   extends (or why none fits) and carries the `net-positive-ok` label. A public operation names in
-  `core/Operators.inc` the shared routes that work its values, and `tests/engine/test_operation_routes.py`
+  `core/Operators.inc` the steps it is made of, and `tests/engine/test_operation_routes.py`
   runs it to check: a loop of its own fails. Every place that reads or writes stored values, loops, plans or
   asks the budget outside the layer that owns it is on the compiler's list (`tools/doors.json`,
   `tools/check_doors.py`): route new ones through the family, the plan, the stored-rows source or the sink.

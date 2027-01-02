@@ -1,11 +1,14 @@
 """The table of public operations (include/pycauset/core/Operators.inc; LAYER_ENFORCEMENT.md §3):
 every name the package can report at the call boundary has a row, and every row is one of them.
 
-A new public function, method or operator fails here until it has a row. Its row is `Once` unless
-it says more, and saying more takes the maintainer's label (tools/check_pr_rules.py), so a new
+A new public function, method or operator fails here until it has a row. Its steps read
+once unless a style says more, and saying more takes the maintainer's label (tools/check_pr_rules.py), so a new
 operation is held to one read of each operand and one write of its result from its first commit.
 """
 import inspect
+import pathlib
+import sys
+import unittest.mock
 import warnings
 
 import pycauset as pc
@@ -46,7 +49,7 @@ def test_every_public_operation_has_a_row():
     missing = {label: name for label, name in _wrapped_labels().items() if label not in TABLE}
     assert not missing, (
         f"public operations with no row in include/pycauset/core/Operators.inc: {missing}. Add "
-        f'ROW("<label>", Once, "") in sorted order: once is the default, and an operation that needs more '
+        f'ROW("<label>", Rest, <its steps>, "") in sorted order: once is the default, and an operation that needs more '
         f"says so in its PR (LAYER_ENFORCEMENT.md §4.2)")
 
 
@@ -90,6 +93,16 @@ def test_an_operation_reports_one_name_however_it_is_called():
     seen = set(native._io_ledger_seen())
     assert calls > 300 and len(seen) > 60
     assert not seen - set(TABLE), f"reported at the call boundary with no row: {sorted(seen - set(TABLE))}"
+
+
+def test_the_layer_check_reads_every_row():
+    """tools/check_layers.py counts the rows from the source: one written so that it does not see it (a space before
+    ROW, a macro of its own) would be in no count."""
+    root = pathlib.Path(__file__).resolve().parents[2]
+    with unittest.mock.patch.object(sys, "path", [str(root / "tools"), *sys.path]):
+        import check_layers
+    read = check_layers.operator_rows((root / "include/pycauset/core/Operators.inc").read_text())
+    assert [row[0] for row in read] == [row[0] for row in ROWS]
 
 
 def test_rows_answer_every_column():
