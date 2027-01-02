@@ -2,6 +2,7 @@
 #include "pycauset/core/IoLedger.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cerrno>
 #include <cstdlib>
 #include <cstring>
@@ -16,6 +17,7 @@
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/ReadRoute.hpp"
 #include "pycauset/core/StoredRows.hpp"
@@ -48,6 +50,7 @@ std::atomic<uint64_t> g_bound{0};     // tests: a fixed bound (0: the floor, gro
 // without a claim; past it the sink claims kGrow at a time from the budget.
 constexpr uint64_t kHeldFloor = uint64_t{256} << 20;
 constexpr uint64_t kGrow = uint64_t{256} << 20;
+constexpr uint64_t kFloorStripes = kHeldFloor / RangeWriter::kStripe;
 constexpr uint64_t kUnit = 4096;      // direct writes: offsets, lengths and buffers in whole units (a page, a sector)
 // Writes in flight per sink (4 x 8 MB), in any order: a complete stripe is queued at once. The
 // sink's file is sparse on Windows (MemoryMapper::take_write_handle), so NTFS fills no gap below
@@ -62,8 +65,8 @@ uint64_t up(uint64_t x) { return (x + kUnit - 1) / kUnit * kUnit; }
 
 // Stripe buffers come from the pool's aligned blocks on every system (BufferPool.hpp): zeroed,
 // as bytes never put are the fresh file's zeros.
-char* aligned_buffer(size_t bytes) {
-    void* p = pool_acquire_aligned(PYCAUSET_SCRATCH, bytes, true);
+char* aligned_buffer(size_t bytes, bool zeros) {
+    void* p = pool_acquire_aligned(PYCAUSET_SCRATCH, bytes, zeros);
     if (!p) throw std::bad_alloc();
     g_buffered.fetch_add(bytes, std::memory_order_relaxed);
     return static_cast<char*>(p);
@@ -88,7 +91,7 @@ uint64_t RangeWriter::least_held(uint64_t bytes) {
 uint64_t RangeWriter::most_held(uint64_t bytes) {
     const uint64_t stripes = (bytes + kStripe - 1) / kStripe;
     if (by_mapping(bytes)) return 0;
-    return std::min<uint64_t>(stripes, std::max<size_t>(ThreadPool::get_num_threads(), 1) + kQueue + kWriters) * kStripe;
+    return std::min<uint64_t>(stripes, kFloorStripes + std::max<size_t>(ThreadPool::get_num_threads(), 1) + kQueue + kWriters) * kStripe;
 }
 
 void set_explicit_writes(ExplicitWrites mode) { g_mode.store(static_cast<int>(mode)); }
@@ -110,6 +113,8 @@ WriteRoute choose_write_route(MemoryMapper& m, bool whole, bool scattered) {
     }
     r.tracked = write_behind_tracks(r.data);
     const ExplicitWrites mode = explicit_writes_mode();
+    const bool fresh = m.is_fresh();
+    const auto stays = [&] { return m.written_mapped() || (!fresh && Plan::of(m) == Residency::Resident); };
     // (Every branch but the explicit one ends the storage's freshness: this call writes it.)
     if (mode == ExplicitWrites::Off) {
         r.reason = "mapped: explicit writes off";
@@ -119,20 +124,22 @@ WriteRoute choose_write_route(MemoryMapper& m, bool whole, bool scattered) {
         r.reason = "mapped: copy-on-write file";
     } else if (r.size < explicit_read_min_bytes()) {
         r.reason = "mapped: small";
-    } else if (mode == ExplicitWrites::Auto && m.written_mapped()) {
+    } else if (mode == ExplicitWrites::Auto && stays()) {
         // It stays in memory: the mapping's pages are written back once, at the system's pace
-        // (its plan's answer when it was mapped: core::Plan::writes).
+        // (its maker's plan's answer when it was mapped, core::Plan::writes; else, of one that holds values, this call's
+        // plan's record, which its reads follow too).
         r.reason = "mapped: fits in memory";
     } else if (scattered) {
         r.reason = "mapped: scattered pieces";
         r.random = r.tracked;
-    } else if (void* h = m.take_write_handle()) {
+    } else if (void* h = fresh ? m.take_write_handle() : m.write_over_handle()) {
         r.mapper = &m;
         r.handle = h;
         r.file_offset = m.get_offset();
-        r.reason = "explicit";
+        r.over = !fresh;
+        r.reason = fresh ? "explicit" : "explicit, over the file's values";
     } else {
-        r.reason = "mapped: no write handle (written, not fresh, or no sparse file)";
+        r.reason = fresh ? "mapped: no write handle (no sparse file)" : "mapped: no write handle (none kept)";
     }
     if (!r.explicit_route()) m.end_fresh();
     debug_trace::log_only((std::string("io.write.") + r.reason).c_str());
@@ -140,44 +147,57 @@ WriteRoute choose_write_route(MemoryMapper& m, bool whole, bool scattered) {
 }
 
 // A file's piece: a sixteenth of a small one (two are held, and the source reads none wider than an eighth explicitly).
-static uint64_t copy_piece(uint64_t bytes) { return std::clamp<uint64_t>(bytes / 16, 1, io::kStreamPieceBytes); }
+// Whole pages: a piece begins an element.
+static uint64_t copy_piece(uint64_t bytes) { return std::clamp<uint64_t>(down(bytes / 16), kUnit, io::kStreamPieceBytes); }
 uint64_t copy_held(uint64_t bytes) { return 2 * copy_piece(bytes); }
 
 // m's bytes [0, bytes) from `from`, up the file a piece at a time on the pool's threads (a new Windows file's first
 // write far up fills the file below it with zeros, which are written, read back and written again). `src`: the storage
 // `from` is the first byte of, none for memory of no storage: its pieces come from the stored-rows source, on its read route.
-static void copy_into(MemoryMapper& m, const char* from, size_t bytes, const MemoryMapper* src) {
+static void copy_into(MemoryMapper& m, const char* from, size_t bytes, const MemoryMapper* src, uint64_t held, CopyEdit* edit) {
     if (bytes == 0) return;
     RangeWriter w(m, bytes == m.get_data_size());
     const bool file = src && !src->is_heap();
     const ReadRoute route = file ? choose_read_route(*src) : ReadRoute{};
     const access::Layout L = io::pitched_rows(from, bytes, 1, file);
     const uint64_t a = w.route().file_offset;
-    io::StoredRows(L, io::pieces_by_bytes(L, 0, bytes, 1, file ? copy_piece(bytes) : io::kStreamPieceBytes), io::Passes::once, {},
+    constexpr uint64_t kPart = uint64_t{1} << 20;
+    static_assert(RangeWriter::kStripe % kPart == 0);
+    const uint64_t blocks = std::max<uint64_t>(32, 4 * ThreadPool::get_num_threads());  // (ParallelBlocks')
+    const uint64_t piece = file ? std::min(copy_piece(bytes), std::max(down(held / 2), kPart)) : io::kStreamPieceBytes;
+    io::StoredRows(L, io::pieces_by_bytes(L, 0, bytes, 1, piece), io::Passes::once, {},
                    route.explicit_route() ? &route : nullptr).for_each([&](const io::RowPiece& q) {
-        if (!w.explicit_route()) {
+        if (!w.explicit_route() && !edit) {
             char* const to = w.get(q.r0, q.r1 - q.r0);
             ParallelCopy(to, q.data, q.r1 - q.r0);
             return w.put(to, q.r0, q.r1 - q.r0);
         }
-        // Parts of 1 MiB of the file, none across two stripes: no buffer of its own.
-        constexpr uint64_t kPart = uint64_t{1} << 20;
-        static_assert(RangeWriter::kStripe % kPart == 0);
-        const uint64_t k0 = (a + q.r0) / kPart;
-        ParallelFor(0, static_cast<size_t>((a + q.r1 - 1) / kPart - k0 + 1), [&](size_t k) {
-            const uint64_t lo = std::max(a + q.r0, (k0 + k) * kPart) - a, hi = std::min(a + q.r1, (k0 + k + 1) * kPart) - a;
-            char* const p = w.get(lo, hi - lo);
-            std::memcpy(p, q.data + (lo - q.r0), static_cast<size_t>(hi - lo));
-            w.put(p, lo, hi - lo);
-        });
+        // Parts of the file, none across two stripes: no buffer of its own. (1 MiB; enough of them for every thread where the
+        // piece is small, a power of two.)
+        for (uint64_t r0 = q.r0, r1; r0 < q.r1; r0 = r1) {
+            r1 = edit ? edit->ready(r0, q.r1) : q.r1;
+            const uint64_t part = std::bit_floor(std::clamp<uint64_t>((r1 - r0) / blocks, uint64_t{1} << 14, kPart)), k0 = (a + r0) / part;
+            ParallelBlocks(static_cast<size_t>((a + r1 - 1) / part - k0 + 1), part, [&](size_t from_k, size_t to_k) {
+                for (size_t k = from_k; k < to_k; ++k) {
+                    const uint64_t lo = std::max(a + r0, (k0 + k) * part) - a, hi = std::min(a + r1, (k0 + k + 1) * part) - a;
+                    char* const p = w.get(lo, hi - lo);
+                    std::memcpy(p, q.data + (lo - q.r0), static_cast<size_t>(hi - lo));
+                    if (edit) edit->write(p, lo, hi);
+                    w.put(p, lo, hi - lo);
+                }
+            });
+        }
     });
     w.finish();
+    if (edit) edit->done = true;
 }
 
-void copy_into(MemoryMapper& m, const MemoryMapper& src) {
-    copy_into(m, static_cast<const char*>(src.get_data(PYCAUSET_READ)), m.get_data_size(), &src);
+void copy_into(MemoryMapper& m, const MemoryMapper& src, uint64_t held, CopyEdit* edit) {
+    copy_into(m, static_cast<const char*>(src.get_data(PYCAUSET_READ)), m.get_data_size(), &src, held, edit);
 }
-void copy_into(MemoryMapper& m, const void* src, size_t bytes) { copy_into(m, static_cast<const char*>(src), bytes, nullptr); }
+void copy_into(MemoryMapper& m, const void* src, size_t bytes) {
+    copy_into(m, static_cast<const char*>(src), bytes, nullptr, UINT64_MAX, nullptr);
+}
 
 struct RangeWriter::Stripe {
     char* p = nullptr;          // file bytes [s * kStripe, ...) of the stripe
@@ -185,6 +205,9 @@ struct RangeWriter::Stripe {
     uint64_t s = 0;             // the stripe's index in the file
     uint64_t need = 0;          // its data bytes
     std::atomic<uint64_t> filled{0};
+    // Over a file's values: the file bytes put so far, [first, second) each (finish and a spill write no others).
+    std::mutex put_m;
+    std::vector<std::pair<uint64_t, uint64_t>> put;
 };
 
 
@@ -207,16 +230,22 @@ RangeWriter::RangeWriter(MemoryMapper& m, bool whole, bool scattered, bool read_
     // (under high pressure a claim is granted nothing: a bound of the grant alone was one stripe,
     // and W7's A @ A at n = 30 000 past RAM ran 857 s against 698 s, with 5 spills).
     fixed_bound_ = g_bound.load() != 0;
+    bool roomy = true;  // (every claim granted whole)
     const uint64_t floor = std::min(kHeldFloor, count * kStripe);
     const uint64_t slack = std::max<size_t>(ThreadPool::get_num_threads(), 1) * kStripe;
     if (fixed_bound_) {
         bound_.store(g_bound.load());
     } else {
         held_claims_.push_back(std::make_unique<budget::Claim>(0, floor + slack));
+        roomy = held_claims_.back()->bytes() >= floor + slack;
         bound_.store(std::max(floor, held_claims_.back()->bytes() > slack ? held_claims_.back()->bytes() - slack : 0));
     }
-    claim_ = std::make_unique<budget::Claim>(0, (kQueue + kWriters) * kStripe);
-    queue_cap_ = std::clamp<size_t>(static_cast<size_t>(claim_->bytes() / kStripe), kWriters + 2, kQueue + kWriters) - kWriters;
+    // (No more than the file has past the open ones. All of both granted: the whole queue.)
+    const uint64_t queued = most_held(r_.size) - std::min(most_held(r_.size), floor + slack);
+    claim_ = std::make_unique<budget::Claim>(0, queued);
+    queue_cap_ = roomy && claim_->bytes() >= queued
+                     ? kQueue
+                     : std::clamp<size_t>(static_cast<size_t>(claim_->bytes() / kStripe), kWriters + 2, kQueue + kWriters) - kWriters;
     for (int t = 0; t < kWriters; ++t) threads_.emplace_back([this] { writer(); });
 }
 
@@ -265,7 +294,7 @@ RangeWriter::Stripe* RangeWriter::pin(uint64_t k) {
         made->s = first_ + k;
         made->need = stripe_begin(k + 1) - stripe_begin(k);
         made->bytes = bytes;
-        made->p = aligned_buffer(bytes);
+        made->p = aligned_buffer(bytes, !r_.over);
         pins_[k].fetch_add(1);
         const uint64_t held = held_.fetch_add(bytes) + bytes;
         for (uint64_t peak = g_held_peak.load(); held > peak && !g_held_peak.compare_exchange_weak(peak, held);) {
@@ -294,7 +323,11 @@ bool RangeWriter::spill(uint64_t k) {
     // (MemoryMapper::take_write_handle). Cached, not direct: a page of the stripe already in the
     // mapping (read as zeros) takes these bytes, where a direct write leaves it stale, and its
     // later write-back (a piece into the same page) would put zeros back over them.
-    try {
+    // (Over a file's values there is no such hole: its pieces so far go into the mapping, and the bytes between them stay.)
+    if (r_.over) {
+        const uint64_t at = st->s * kStripe;
+        for (const auto& [lo, hi] : st->put) to_mapping(st->p + (lo - at), lo - r_.file_offset, hi - lo);
+    } else try {
         void* cached = r_.mapper->cached_write_handle();
         write(*st, cached ? cached : r_.handle);
     } catch (...) {  // the stripe stays open (its pieces never reach the mapping); the sink has failed
@@ -376,7 +409,7 @@ void RangeWriter::put(char* p, uint64_t pos, uint64_t len) {
         }
         Stripe* st;  // (pinned by get(): the slot holds it, or busy() while a spill gives up on it)
         while ((st = stripes_[k0].load(std::memory_order_acquire)) == busy()) std::this_thread::yield();
-        return fill(st, k0, len);
+        return fill(st, k0, a, a + len);
     }
     for (uint64_t k = k0; k <= k1; ++k) {
         const uint64_t lo = std::max(a, (first_ + k) * kStripe), hi = std::min(a + len, (first_ + k + 1) * kStripe);
@@ -386,7 +419,7 @@ void RangeWriter::put(char* p, uint64_t pos, uint64_t len) {
             continue;
         }
         std::memcpy(st->p + (lo - st->s * kStripe), p + (lo - a), static_cast<size_t>(hi - lo));
-        fill(st, k, hi - lo);
+        fill(st, k, lo, hi);
     }
     pool_release(p, static_cast<size_t>(len));
 }
@@ -423,7 +456,16 @@ void RangeWriter::read(uint64_t pos, uint64_t len, char* dst) {
     }
 }
 
-void RangeWriter::fill(Stripe* st, uint64_t k, uint64_t bytes) {
+void RangeWriter::fill(Stripe* st, uint64_t k, uint64_t lo, uint64_t hi) {
+    if (r_.over) {
+        std::lock_guard<std::mutex> lk(st->put_m);
+        if (!st->put.empty() && st->put.back().second == lo) st->put.back().second = hi;
+        else st->put.emplace_back(lo, hi);
+    }
+    queue(st, k, hi - lo);
+}
+
+void RangeWriter::queue(Stripe* st, uint64_t k, uint64_t bytes) {
     if (st->filled.fetch_add(bytes, std::memory_order_acq_rel) + bytes != st->need) {
         pins_[k].fetch_sub(1);
         return;
@@ -485,6 +527,10 @@ void RangeWriter::write(Stripe& st, void* handle) {
                                  std::to_string(da) + " failed (error " + std::to_string(err) + ", " +
                                  std::to_string(done) + " written)",
                                  err == ERROR_DISK_FULL || err == ERROR_HANDLE_DISK_FULL ? ENOSPC : 0);  // (OSError's errno)
+    // (Written through the file cache: on the disk before the writer takes the next, as below.)
+    if (r_.over && !FlushViewOfFile(r_.data + (da - r_.file_offset), static_cast<SIZE_T>(len)))
+        throw pycauset::io_error("explicit write: writing " + std::to_string(len) + " bytes at file offset " + std::to_string(da) +
+                                 " to the disk failed (error " + std::to_string(GetLastError()) + ")");
 #else
     const int fd = static_cast<int>(reinterpret_cast<intptr_t>(handle)) - 1;
     for (uint64_t off = 0; off < len;) {
@@ -571,11 +617,15 @@ void RangeWriter::finish() {
     // could fall into (a sparse file on Windows: MemoryMapper::take_write_handle).
     for (uint64_t k = 0; k < stripes_.size() && !failed_; ++k) {
         if (written_[k].load() || spilled_[k].load()) continue;
+        if (r_.over) {  // (what no piece put keeps its values)
+            if (stripes_[k].load()) spill(k);
+            continue;
+        }
         Stripe* st = pin(k);
         if (!st) continue;
         g_unfilled.fetch_add(1, std::memory_order_relaxed);
         try {
-            fill(st, k, st->need - st->filled.load());
+            queue(st, k, st->need - st->filled.load());
         } catch (const pycauset::io_error&) {
             if (!failed_) throw;  // (failed: the first error is rethrown below)
         }

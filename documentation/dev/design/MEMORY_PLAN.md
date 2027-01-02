@@ -349,7 +349,9 @@ An assignment (`A[...] = x`) writes into a matrix too, and opens it with its pla
 `PersistentObject::open_write(runs, bytes, whole, cost)` gives the plan under which the write runs. It declares
 no new bytes, unless the matrix shares its storage with another object (or is a loaded file whose written
 pages do not fit): then the storage of its own is declared with the write, made by the plan, and filled by an
-explicit copy, which the plan counts as an operand read. A write that covers every stored byte copies nothing (881).
+explicit copy, which the plan counts as an operand read. The write's values go into the copy as it is made
+(`core::CopyEdit`): one write of the new file. Where its positions come in no order the copy is made first
+and the plan counts the write after it too. A write that covers every stored byte copies nothing (881).
 
 The declaration is the request. A call declares each storage it makes in its cost, before its plan:
 its shape and how it is written (`core::Stores`: `cost.result(shape, How, reads)`, `cost.temp(name,

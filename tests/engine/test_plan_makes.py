@@ -628,7 +628,7 @@ class TestAnAssignmentsStorage:
 
     def test_a_write_in_part_past_the_memory_reads_and_writes_the_file_once(self):
         """Plan against ledger: the copy is read by the stored-rows source and written by the shared writer, not through
-        the new file's mapping (a 23 GB copy read 37 GB and wrote 40 on Windows); only the window is."""
+        the new file's mapping (a 23 GB copy read 37 GB and wrote 40 on Windows), the window in it."""
         nat._set_explicit_reads(1, 1 << 20)
         try:
             with pinned_room(4 << 20):
@@ -650,7 +650,7 @@ class TestAnAssignmentsStorage:
                 assert size <= source["read"] + source["mapped_read"] <= size + 17 * 4096
                 window = own["mapped_written"]
                 assert own["written"] + 4096 >= size  # (the page beside the file's header: the mapping)
-                assert 6 * self.X[0].nbytes <= window <= 6 * self.X[0].nbytes + 2 * 4096
+                assert window <= 2 * 4096
                 want = self.X.copy()
                 want[3:9] = -1.0
                 np.testing.assert_array_equal(np.asarray(a), want)

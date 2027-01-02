@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstring>
 #include <type_traits>
+#include <utility>
 
 #include "pycauset/core/ScalarUtils.hpp"  // PYCAUSET_SCALAR_INLINE
 #if defined(__x86_64__) || defined(_M_X64)
@@ -30,11 +31,16 @@ PYCAUSET_DOOR(element) inline void put_bit(uint64_t* words, uint64_t k, bool on)
     words[k / 64] = on ? words[k / 64] | bit : words[k / 64] & ~bit;
 }
 
-// f(k) for each set bit k of words' first nbits bits, in order (the padding past them is not read).
+// f(k) for each set bit k of words in [from, nbits), in order (the padding past them is not read).
+template <typename F>
+PYCAUSET_SCALAR_INLINE void for_each_bit(const uint64_t* words, uint64_t from, uint64_t nbits, F&& f) {
+    uint64_t skip = ~low_bits(from % 64);
+    for (uint64_t q = word_of(from); q * 64 < nbits; ++q, skip = ~uint64_t{0})
+        for (uint64_t v = words[q] & skip & low_bits(nbits - q * 64); v; v &= v - 1) f(q * 64 + static_cast<uint64_t>(std::countr_zero(v)));
+}
 template <typename F>
 PYCAUSET_SCALAR_INLINE void for_each_bit(const uint64_t* words, uint64_t nbits, F&& f) {
-    for (uint64_t q = 0; q * 64 < nbits; ++q)
-        for (uint64_t v = words[q] & low_bits(nbits - q * 64); v; v &= v - 1) f(q * 64 + static_cast<uint64_t>(std::countr_zero(v)));
+    for_each_bit(words, 0, nbits, std::forward<F>(f));
 }
 // Bits [bit, bit + n) of a word array set to x.
 inline void fill_bits(uint64_t* w, uint64_t bit, uint64_t n, bool x) {

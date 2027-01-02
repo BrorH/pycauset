@@ -731,6 +731,23 @@ void* MemoryMapper::take_write_handle() {
 #endif
 }
 
+void* MemoryMapper::write_over_handle() const {
+    ensure();
+    if (heap_ || private_ || !base_ptr_ || data_size_ < pycauset::core::explicit_read_min_bytes()) return nullptr;
+#ifdef _WIN32
+    HANDLE h = nullptr;
+    const HANDLE me = GetCurrentProcess();
+    return DuplicateHandle(me, hFile_, me, &h, 0, FALSE, DUPLICATE_SAME_ACCESS) ? h : nullptr;
+#else
+    void* const read = read_handle();
+    if (!read) return nullptr;
+    const int fd = static_cast<int>(reinterpret_cast<intptr_t>(read)) - 1;
+    if ((fcntl(fd, F_GETFL) & O_ACCMODE) != O_RDWR) return nullptr;
+    const int own = fcntl(fd, F_DUPFD_CLOEXEC, 0);
+    return own >= 0 ? reinterpret_cast<void*>(static_cast<intptr_t>(own) + 1) : nullptr;
+#endif
+}
+
 void* MemoryMapper::cached_write_handle() const {
 #ifdef _WIN32
     return hFile_ == INVALID_HANDLE_VALUE ? nullptr : hFile_;
@@ -1515,7 +1532,7 @@ void MemoryMapper::open_read_handle() const {
     // By name (the mapping's descriptor was closed: one per object hit the 1,024 limit), checked
     // to be the mapped file still. Plain reads through the file cache, coherent with MAP_SHARED
     // (no flush), not O_DIRECT (measured: P16 in the week plan's perf.md).
-    const int r = open(filename_.c_str(), O_RDONLY | O_CLOEXEC);
+    const int r = open(filename_.c_str(), (private_ ? O_RDONLY : O_RDWR) | O_CLOEXEC);  // (a shared file: write_over_handle's too)
     struct stat id{};
     if (r >= 0 && fstat(r, &id) == 0 && static_cast<uint64_t>(id.st_dev) == file_dev_ &&
         static_cast<uint64_t>(id.st_ino) == file_ino_) {

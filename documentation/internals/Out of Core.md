@@ -314,8 +314,7 @@ stored row. In selection order each value was its own page walk (n = 40,000: 920
 call waited (33 s, 85% of it blocked there, against r2's 17 s). In file order at n = 28,000 under a
 2 GB limit (Linux): 8.3-10.6 s, 6.27 GB written for 6.27 GB (r2 14.4 s).
 
-- **Mapped** (RAM storage, a result that fits in memory, a destination an operand reads (`A += x`:
-  written in place, its reads see each write), a call that writes only part of its result or some
+- **Mapped** (RAM storage, a file that stays in memory, a call that writes only part of its result or some
   bytes twice, scattered pieces): the piece is the mapping's own bytes, and `put` reports them
   to the write-behind's dirty-data budget (below), so its budget and counters hold for every family.
 - **Explicit**, for a fresh file-backed result past the memory that the call writes whole (a
@@ -330,6 +329,21 @@ call waited (33 s, 85% of it blocked there, against r2's 17 s). In file order at
   the file: the data's partial first and last units go through the mapping, so no page is written
   both ways (a mapped page dirty over direct bytes would overwrite them when written back). Workers
   wait only while 32 complete stripes wait for the writers.
+- **Explicit, over a file's values**, for a file past the memory that holds values already and is written
+  whole (`A += x`, `A[...] = B`, `out=`): the same stripes, written through the file cache on both systems, as
+  the call's readers may hold some of the mapping's pages (`MemoryMapper::write_over_handle`). Through the mapping
+  every page was read from the disk before it was written over. A stripe's old bytes go only when all its new ones
+  are there, so each element is read before its place is written. Bytes no piece puts keep their values: a stripe
+  that leaves early (the bound below, `finish()`) copies its pieces into the mapping. Whether the file stays in memory is its
+  plan's record (`Plan::of`), which its reads follow too; a file that fitted in memory when it was made keeps the
+  mapping. A call stopped half way leaves part of the
+  new values, as it did through the mapping.
+- **A write in part into a copy.** A write into a storage another object shares, or into a loaded file whose
+  written pages do not fit, needs a copy first. Its values are put into each piece of the copy before the
+  piece goes out (`core::CopyEdit`, `copy_into`), so the new file is written once, and a call stopped half way
+  leaves the matrix as it was. That needs positions that rise (or fall) with the storage's bytes: a window, steps,
+  sorted lists or pairs, a mask of an untransposed matrix. Others (a list in no order, a mask of a transposed matrix), and block
+  writes into the packed classes, go into the finished copy through its mapping, and the plan counts both writes.
 - **Any order, bounded.** The bytes the sink holds in open stripes are counted against a bound: a
   256 MiB floor, grown by claims of 256 MiB from the memory budget while it has room. A complete
   stripe is queued at once on every system. At the bound the sink makes room instead of growing:
@@ -338,7 +352,9 @@ call waited (33 s, 85% of it blocked there, against r2's 17 s). In file order at
   later piece of a spilled stripe goes into the mapping over those bytes, on the write-behind's
   budget. A producer's order (column blocks, tiles, a shuffle) changes its speed only, never its
   bytes, and nothing fails for it (`tests/test_range_writer.cpp`;
-  `explicit_write_spilled_stripes`, `explicit_write_held_peak`).
+  `explicit_write_spilled_stripes`, `explicit_write_held_peak`). Where the budget does not grant the
+  bound whole, the queue of complete stripes shrinks with its own claim, to two stripes beside the writers' at
+  least (about 40 MB on 4 threads).
 - **Builders that read their own rows back** (the closure and transitive percolation: each row,
   from the last up, ORs rows above it) open the sink with `read_back`: `RangeWriter::read` (and
   `io::Bits::row`) copies a range from its stripe while the sink holds it (open, or complete and
@@ -368,9 +384,9 @@ disk's speed with up to one extra pass of reading, inside PyCauset and outside i
 mapped file 0.53-0.73 GB/s, 15-40 GB read back), while an unbuffered, write-through `WriteFile` wrote
 the same bytes at 1.38 GB/s and read nothing (BUG_CATALOG.md on PR 258). A fresh result is "fresh" from
 its creation until its one call takes the write handle, any other write route is chosen for it, it is
-a destination (`out=`, in place) or a write passes the write gate: a byte is never written twice on
+a destination that an operand reads or a write passes the write gate: a byte is never written twice on
 the explicit route (a stripe asked for after it was written is a `logic_error`). The route is logged
-as `io.write.explicit` or `io.write.mapped: <reason>`; `_set_explicit_writes(0 | 1 | 2)` switches it
+as `io.write.explicit`, `io.write.explicit, over the file's values` or `io.write.mapped: <reason>`; `_set_explicit_writes(0 | 1 | 2)` switches it
 off, to the automatic rule (the default) or on for every fresh file (tests), and
 `_explicit_write_bytes()` counts the bytes written directly.
 

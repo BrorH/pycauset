@@ -148,12 +148,17 @@ public:
     // write has gone through the write gate yet; null after that and for every other storage.
     // The sink gives it back with release_write_handle when done.
     PYCAUSET_DOOR(raw_write) void* take_write_handle();
+    // A handle for writing over the bytes of a file that holds values already, through the file cache (coherent with
+    // the mapping: some of its pages may be in memory), given back the same way; null for RAM, a loaded file (its
+    // writes never reach it) and, on POSIX, a file with no descriptor open for writing.
+    PYCAUSET_DOOR(raw_write) void* write_over_handle() const;
     // A handle that writes the file through the file cache, coherent with the mapping (Windows: the
     // file's own; POSIX: none, the write handle's writes are cached already): a spilled stripe's
     // writes (RangeWriter::spill), whose later pieces go into the mapping.
     void* cached_write_handle() const;
     void release_write_handle(void* handle);
     // The storage is no longer fresh (a destination, a write through the mapping): no write handle.
+    bool is_fresh() const { return fresh_.load(std::memory_order_acquire); }
     void end_fresh() { fresh_.store(false, std::memory_order_release); }
     // The write gate of a call that writes every stored byte through the sink (PersistentObject::
     // ensure_unique_whole): the version is bumped, and a fresh storage stays fresh only if no page

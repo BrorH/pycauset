@@ -15,6 +15,7 @@ namespace pycauset {
 struct EntryCost;  // math/EntryPlan.hpp
 namespace core {
 class Plan;  // MemoryPlan.hpp
+class CopyEdit;  // RangeWriter.hpp
 }
 }  // namespace pycauset
 
@@ -68,9 +69,11 @@ public:
     // The write gate of a call that writes `bytes` of this object's storage itself (an assignment), under that call's
     // plan: `cost` is what the write reads and holds. The storage is declared with it, no new bytes; one of its own
     // that the object needs first is made by the plan. `whole`: every stored byte is written, so nothing is copied.
-    // The storage such a write left for a new one is put in `left`.
+    // The storage such a write left for a new one is put in `left`. `edit`: the write's values, put into the copy as it is
+    // made where one is needed (edit->done: nothing is left to write).
     class Left;
-    pycauset::core::Plan open_write(std::span<const WriteRun> runs, uint64_t bytes, bool whole, pycauset::EntryCost cost, Left* left = nullptr);
+    pycauset::core::Plan open_write(std::span<const WriteRun> runs, uint64_t bytes, bool whole, pycauset::EntryCost cost, Left* left = nullptr,
+                                    pycauset::core::CopyEdit* edit = nullptr);
     // Gives the object back the storage it left, unless the write ended (done()): stopped half way, by Ctrl-C or an
     // error, the rest of the new one holds no values.
     class Left {
@@ -203,7 +206,7 @@ protected:
     void gate(std::span<const WriteRun> runs, bool whole);  // ensure_unique and its whole form
     void block_write(uint64_t count, uint64_t bits, void (*f)(void*), void* g);
     bool shared_before(std::span<const WriteRun> runs);
-    pycauset::core::Plan separate(bool whole, pycauset::EntryCost cost);
+    pycauset::core::Plan separate(bool whole, pycauset::EntryCost cost, pycauset::core::CopyEdit* edit = nullptr);
     void written(bool whole);
 
     
