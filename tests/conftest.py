@@ -124,15 +124,20 @@ def _no_ctrl_c_timer_left_running():
 
 
 @contextlib.contextmanager
-def eager():
-    """Inside: lazy evaluation off, so an expression is computed eagerly (the oracle for lazy results)."""
+def lazy_results(on=True):
+    """Inside: lazy evaluation on (or off), whatever PYCAUSET_LAZY says."""
     native = pc._native
     previous = native._get_lazy()
-    native._set_lazy(False)
+    native._set_lazy(on)
     try:
         yield
     finally:
         native._set_lazy(previous)
+
+
+def eager():
+    """Inside: lazy evaluation off, so an expression is computed eagerly (the oracle for lazy results)."""
+    return lazy_results(False)
 
 
 @contextlib.contextmanager

@@ -12,7 +12,7 @@ import pycauset as pc
 import numpy as np
 import pytest
 
-from tests.conftest import eager, pinned_room
+from tests.conftest import eager, lazy_results, pinned_room
 from tests.engine import test_operation_routes as routes
 
 nat = pc._native
@@ -138,7 +138,8 @@ def test_a_preview_changes_nothing():
     """No value kept, no operand touched, a lazy operand still lazy: each answers as if it had not been previewed."""
     x = np.random.default_rng(6).random((500, 500))
     a, b = pc.matrix(x), pc.matrix(x)
-    lazy = a @ b
+    with lazy_results():  # (a pending operand in both modes)
+        lazy = a @ b
     nat._set_derived_cache(True)
 
     def calls():
