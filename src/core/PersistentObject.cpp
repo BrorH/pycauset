@@ -138,8 +138,9 @@ pycauset::core::Plan PersistentObject::separate(bool whole, pycauset::EntryCost 
     pycauset::core::Plan plan = pycauset::entry_plan(cost);
     const auto own = plan.make_vector(id)->shared_mapper();
     if (!whole) {
-        const uint64_t granted = plan.working(), copys = std::min(held, granted);
-        if (edit) edit->work = std::min(own_work, granted - copys);
+        const uint64_t granted = std::min(plan.working(), held + own_work);
+        const uint64_t copys = held ? granted * held / (held + own_work) : 0;  // (each its share of a short grant)
+        if (edit) edit->work = granted - copys;
         pycauset::core::copy_into(*own, *mapper_, copys, edit);
     }
     if (pycauset::core::Plan::previews()) throw pycauset::core::Plan::Previewed{};  // (the object keeps its storage)
