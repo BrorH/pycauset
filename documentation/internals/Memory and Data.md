@@ -227,7 +227,10 @@ The workflow is: create (reserve space) -> prefetch -> compute -> discard.
 A large object converted naively to a NumPy array would blow up RAM. The export guard
 (`src/bindings/numpy_export_guard.hpp`, the one check and the one ceiling; `_internal/export_guard.py` asks it
 through `_export_check`) is by size only: an export that would not fit in free RAM, or that exceeds
-the `set_export_max_bytes` ceiling, raises unless `allow_huge=True`. A refusal for free RAM is the
+the `set_export_max_bytes` ceiling, raises. `allow_huge=True` skips the ceiling and the margin below
+(`budget::Margin::none`), not the memory the machine has free. An export is an array in memory or a
+refusal that points to `pc.convert_file`, for every class: values that are not plain dense storage are
+written out into storage made in memory, which the array owns (`export_values`, bind_matrix.cpp). A refusal for free RAM is the
 budget's one text (`budget::refuse`, below). "Free" keeps half the
 reserve (at most half the default one, `budget::Margin::half`): the export may use PyCauset's
 share of the reserve, never the machine's. Whether the object is

@@ -441,11 +441,14 @@ void bind_vector_classes(py::module_& m) {
             "_to_numpy_fast",
             [](const VectorBase& v, bool allow_huge) -> py::object {
                 // pycauset.to_numpy: the same exporter as __array__, with the allow_huge policy.
-                if (!allow_huge) pycauset_bindings::ensure_numpy_export_allowed(v);
+                pycauset_bindings::ensure_numpy_export_allowed(v, allow_huge);
                 return pycauset_bindings::export_matrix_numpy(*pycauset::as_row_matrix(v))
                     .attr("reshape")(static_cast<py::ssize_t>(v.size()));
             },
             py::arg("allow_huge") = false)
+        .def("_own_values", [](const VectorBase& v) {
+            return pycauset_bindings::export_matrix_numpy(*pycauset::as_row_matrix(v)).attr("reshape")(static_cast<py::ssize_t>(v.size()));
+        })
         // NumPy's transpose of a 1-d array is the array itself (a view of it); v.H is v.conj().
         // A row is v.reshape(1, -1) or v[None, :], an outer product pc.outer(v, w).
         .def_property_readonly("T", &vector_view)

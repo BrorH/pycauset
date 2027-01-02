@@ -13,6 +13,7 @@
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/StoredRows.hpp"
 #include "pycauset/math/DtypeRules.hpp"
+#include "pycauset/math/Load.hpp"  // ResultPieces
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/VectorOps.hpp"
@@ -175,7 +176,7 @@ void rounded_rows(const MatrixBase& m, uint64_t i0, uint64_t i1, float16_t* out)
 // (view_rounds_values), read by its values (rounded_rows; s 1) instead of its storage.
 // (Function templates, not lambdas nested in generic lambdas: CLAUDE.md's MSVC rule.)
 template <typename M>
-bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::vector<float>& x, double s, double* y,
+bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::vector<float>& x, double s, ResultPieces<double>& y,
                       const MatrixBase* rounded) {
     // A rounded view under a real factor: its stored values scaled and rounded in bulk
     // (scaled_halves); under another factor read by the value reader (rounded_rows).
@@ -263,14 +264,16 @@ bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::v
                 });
                 ParallelFor(0, nb, [&](size_t b) { block(reinterpret_cast<const uint16_t*>(values.get()), p0, p1, b); });
             });
-            for (uint64_t j = 0; j < rows; ++j) y[j] = s * static_cast<double>(part[j / w][j % w]);
+            y.write(rows, [&](uint64_t j0, uint64_t j1, double* p) {
+                for (uint64_t j = j0; j < j1; ++j) p[j - j0] = s * static_cast<double>(part[j / w][j % w]);
+            });
             return true;
         }
     }
     // Tiles of rows [r0, r1), row r0's stored halves at `src` (a dense storage's: dotted there in
     // place, or scaled from there); other classes copy their stored rows (raw_rows: transposition and
     // mirrors applied), a rounded view under another factor reads its values.
-    auto tiles = [&](const uint16_t* src, uint64_t r0, uint64_t r1) {
+    auto tiles = [&](const uint16_t* src, uint64_t r0, uint64_t r1, double* y0) {
         const uint64_t most = std::min(tr, r1 - r0);
         const core::Plan held = scratch_plan<float16_t>(src && !rounded ? 0 : most * cols + raw_rows_scratch(typed, most, cols), core::Per::Thread);
         ParallelFor(0, (r1 - r0 + tr - 1) / tr, [&](size_t blk) {
@@ -291,7 +294,7 @@ bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::v
                 }
                 hb = reinterpret_cast<const uint16_t*>(raw->get());
             }
-            for (uint64_t i = i0; i < i1; ++i) y[i] = s * static_cast<double>(dot(hb + (i - i0) * cols, cols, x.data()));
+            for (uint64_t i = i0; i < i1; ++i) y0[i - r0] = s * static_cast<double>(dot(hb + (i - i0) * cols, cols, x.data()));
         });
     };
     // A file's stored rows (dense, read as stored) by the stored-rows source in 16 MB pieces: the
@@ -305,10 +308,12 @@ bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::v
         const access::Layout L = io::pitched_rows(stored_halves, rows, cols * sizeof(float16_t), true);
         io::StoredRows(L, io::pieces_by_bytes(L, 0, rows, 1, uint64_t{16} << 20), io::Passes::again, {},
                        walk->explicit_route()).for_each([&](const io::RowPiece& q) {
-            tiles(reinterpret_cast<const uint16_t*>(q.data), q.r0, q.r1);
+            tiles(reinterpret_cast<const uint16_t*>(q.data), q.r0, q.r1, y.at(q.r0, q.r1).get());
+            y.done(q.r0, q.r1);
         });
+        y.finish();
     } else {
-        tiles(stored_halves, 0, rows);
+        y.write(rows, [&](uint64_t r0, uint64_t r1, double* y0) { tiles(stored_halves ? stored_halves + r0 * cols : nullptr, r0, r1, y0); });
     }
     return ok;
 }
@@ -339,7 +344,8 @@ bool half_matvec_t(const MatrixBase& m, const VectorBase& v, DenseVector<double>
     visit_matrix(m, [&](const auto& typed) {
         if constexpr (has_raw_rows_v<In, std::decay_t<decltype(typed)>>) {
             readable = true;
-            ok = half_matvec_rows(typed, rows, cols, x, s, out.data(PYCAUSET_RAW), rounded ? &m : nullptr);
+            ResultPieces<double> y(out);
+            ok = half_matvec_rows(typed, rows, cols, x, s, y, rounded ? &m : nullptr);
         }
     });
     if (!readable) return false;

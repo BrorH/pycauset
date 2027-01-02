@@ -108,10 +108,14 @@ raises `ValueError`. A product not yet computed is computed by its export
 
 Keep large data in PyCauset and export small results, such as eigenvalues or one slice. An
 export that would not fit in the free RAM raises `MemoryError`, so that a huge matrix is not
-pulled into memory by accident.
+pulled into memory by accident. This holds for every kind of matrix: the array is a copy in
+memory or there is none. For a matrix larger than the memory,
+[`pc.convert_file`](../docs/functions/pycauset.convert_file.md) turns a saved matrix into a `.npy`
+file, which `np.load(path, mmap_mode="r")` opens without reading it whole.
 [`pc.set_export_max_bytes`](../docs/functions/pycauset.set_export_max_bytes.md) sets a lower
 limit of your own. Here it is 1,000 bytes, and a 3,200-byte export is refused until
-`allow_huge=True` says it is meant:
+`allow_huge=True` says it is meant (it skips your limit and the safety margin, not the memory the
+machine has):
 
 ```pycon
 >>> pc.set_export_max_bytes(1000)

@@ -107,4 +107,20 @@ std::unique_ptr<MatrixBase> compute_into(MatrixBase& dest, const F& compute) {
     return result;
 }
 
+// `fresh` (a whole storage nothing has read or written) holds the values of `result`, of its class, dtype and
+// shape and no view: nothing to do where the result is over it, else copied in once.
+void hold(MatrixBase& fresh, const MatrixBase& result);
+
+// compute()'s values in `fresh`, a storage chosen by the caller (a section of a file, one in memory),
+// whichever route makes them.
+template <typename F>
+void compute_fresh(MatrixBase& fresh, const F& compute) {
+    std::unique_ptr<MatrixBase> result;
+    {
+        const Destination into(fresh, Destination::Fresh::Yes);
+        result = compute();
+    }
+    hold(fresh, *result);
+}
+
 }  // namespace pycauset::core

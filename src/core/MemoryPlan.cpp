@@ -1125,6 +1125,9 @@ Plan::Plan(const Cost& cost, Handed handed) : s_(std::make_unique<State>()), sto
         s.file_room->store(room > claimed() ? room - claimed() : 0);
         s.grant = new Grant;
         s.grant->work.store(std::min(claimed(), pick.work), std::memory_order_relaxed);
+        // (The buffers a step has declared before the plan and not taken yet are out of this grant from here on: a pass
+        // over rows made on demand, ahead of its family's plan.)
+        s.grant->widen(governing_grant()->left());
         s.governing_before = t_governing;
         t_governing = &s;
         constexpr uint64_t kWatched = uint64_t{64} << 20;
@@ -1344,6 +1347,14 @@ int Plan::of_whole(StoreId id) const {
     return s_->whole->s_->part_makes[s_->part][static_cast<size_t>(id.at)];
 }
 
+std::unique_ptr<MatrixBase> Plan::make_in_ram(StoreId id) {
+    struct InRam {
+        int64_t before = budget::set_thread_request(budget::kInRam);
+        ~InRam() { budget::set_thread_request(before); }
+    } const in_ram;
+    return make(id);
+}
+
 std::unique_ptr<MatrixBase> Plan::make(StoreId id) {
     if (!s_) return stores_.build(id);  // (the trivial plan: a small storage, in RAM)
     if (s_->is_part)
@@ -1403,10 +1414,10 @@ Residency Plan::of(const MemoryMapper& storage, uint64_t bytes) {
     return storage.is_pending() ? Residency::Resident : record(*s, storage, bytes);
 }
 
-void Plan::require_export(uint64_t bytes, const char* hint) {
-    const auto fits = [&] { return budget::fits(bytes, budget::Margin::half); };
+void Plan::require_export(uint64_t bytes, budget::Margin margin, const char* hint) {
+    const auto fits = [&] { return budget::fits(bytes, margin); };
     if (!fits() && !(budget::give_back() && fits()) && !(budget::give_back(budget::GiveBack::files) && fits()))
-        budget::refuse("Export to NumPy", bytes, "the new array", hint, budget::Margin::half);
+        budget::refuse("Export to NumPy", bytes, "the new array", hint, margin);
 }
 
 Plan Plan::loop(uint64_t parts, uint64_t per_part, uint64_t shared) {

@@ -356,7 +356,7 @@ def test_a_packed_principal_window_is_written_through_the_sink(kind):
         M = {"symmetric": lambda: pc.matrix(a) + pc.matrix(a).T, "triangular": lambda: pc.triu(pc.matrix(a)),
              "strict": lambda: pc.triu(pc.matrix(a), 1)}[kind]()
         ref = np.asarray(M)
-        (on, log_on, bytes_on), (off, _, _) = _routes(lambda: np.asarray(M[100:1600, 100:1600]))
+        (on, log_on, bytes_on), (off, _, _) = _routes(lambda: np.asarray(M[100:1600, 100:1600].copy()))
         assert np.array_equal(on, off)
         np.testing.assert_array_equal(on, ref[100:1600, 100:1600])
         assert "io.write.explicit" in log_on and bytes_on > 0
@@ -384,7 +384,7 @@ def test_dense_gathers_are_written_through_the_sink(dtype):
                  (A.T, a.T, lambda m: m[::2], explicit), (A.T, a.T, lambda m: m[::-3], explicit),
                  (T, np.triu(a), lambda m: m[50:1450], explicit)]
         for M, m, key, route in cases:
-            (on, log_on, bytes_on), (off, _, _) = _routes(lambda: np.asarray(key(M)))
+            (on, log_on, bytes_on), (off, _, _) = _routes(lambda: np.asarray(key(M).copy()))
             assert np.array_equal(on, off)
             np.testing.assert_array_equal(on, key(m))
             assert route in log_on and bytes_on > 0, (route, log_on)

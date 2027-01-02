@@ -319,6 +319,9 @@ def test_a_plan_takes_the_memory_held_by_choice():
         # given back (2): at 2.2 matrices, 2 MB the process took after the limit was set (Python's own,
         # say) streamed X.
         pc.set_memory_limit(native._memory_pressure()["process_private"] + int(2.5 * N))
+        # (a's own pages on the disk first: still unwritten on a slow runner, they are owed too, one
+        # matrix less room than the figures below. Windows, run 53202247698.)
+        native._write_behind_flush_now()
         native._write_behind_set_keep(a, N)   # (as Windows' resident share of a new view)
         f = native._budget_figures()
         assert f["held_resident"] >= N - MIB, f

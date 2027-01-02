@@ -375,7 +375,7 @@ progress ticks), **Lazy** (deferred or cached).
 | dense `A @ B` (RAM, tiled, thin) ([[internals/engine-map/Linear algebra|LA]]) | yes | yes | `gemm_watched`, `tiled_gemm`, `panel_gemm` | mapping; StoredRows on the tiled route | yes (`matmul_cost`; result and digits by `Plan::make`) | part: `tiled_work` only on `ooc.tiled_gemm` | private writer; the digits' sums raw | yes | pending product |
 | integer products (LA) | yes + bounds | yes | `int_product_panels` | yes | yes | **yes** (`working()`) | yes | yes | yes |
 | structured products: bits, triangles, diagonals, `int_matmul_exact`, capped power (LA) | yes | yes | own | mapping by pointer | yes (`product_step`: `Plan::make`) | own | sink; popcount products and the capped power raw | part | `C @ C` pending |
-| `A @ v`, `v @ A`, block products (LA) | yes | n/a | gemv, packed, half, order layer | StoredRows + ReadRoute | yes (`matvec_plan`; results by `Plan::make`) | own (16 / 64 MB) | the plan's vector | yes | reads recipes |
+| `A @ v`, `v @ A`, block products (LA) | yes | n/a | gemv, packed, half, order layer | StoredRows + ReadRoute | yes (`matvec_plan`; results by `Plan::make`) | own (16 / 64 MB) | the plan's vector, by parts through the sink (`ResultPieces`) | yes | reads recipes |
 | `lu`, `cholesky`, `det`, `slogdet` (LA) | yes | yes | `slab_lu_factor`, `slab_cholesky` | reader; the factor by StoredRows (windowed chunks, explicit reads past the memory) | yes (`passes_at`) | yes (`working()`: groups of slabs) | private writer | yes | cached |
 | `solve`, `inv` past one slab (LA) | part | yes | `solve_by_chunks` | StoredRows (windowed chunks, explicit reads past the memory) | yes (`passes_at`) | yes (`solve_group`: X's blocks a group per pass, from the plan's work; `inv` one plan of two parts, F kept before X by their sweeps) | private writer | yes | `inv` cached |
 | triangular `solve` / `inv`, `compute_k` (LA) | yes | yes | `?trsm`, `?trtri` | mapping | yes (they declare X, K and the dense scratch) | own (512-wide blocks) | raw | yes (`cpu::blocking`) | `inv` cached |
@@ -752,7 +752,9 @@ A product's dense kernel result is one too (its operand copies never are: `Desti
 and so is a pending result's payload section when `save` computes it into its file. That section
 (and `save_npy`'s) is a fresh destination: `PersistentObject::new_storage`, where every new
 storage is made, gives it to the first new storage of its class, dtype, shape and size made outside
-an `Aside`, so the routine does not have to ask (`dev/design/ONE_PASS.md`). A lazy result
+an `Aside`, so the routine does not have to ask (`dev/design/ONE_PASS.md`). The NumPy export (its
+storage is made in memory) and `save_npy` go through `core::compute_fresh`, which copies the values in
+once where a routine still made them somewhere else. A lazy result
 computed inside another call is never that call's, nor is an operand's preparation. A packed bool
 result is written word for word into the destination only when every operand is bits in the
 result's own layout. A pending product handed to a destination is realized when it is taken.
@@ -912,7 +914,7 @@ chapter); the chapters name each file again where it plugs in.
 | `VectorProducts.cpp` | dot, cross, norms |
 | `VectorOps.hpp` / `VectorOps.cpp` | vector arithmetic through the matrix machinery; `diagonal` |
 | `Kron.cpp` | `kron`; `outer_product`, the zip family's broadcast product of a column and a row |
-| `Load.hpp` / `Load.cpp` | an operand read whole into memory for a routine, in rows or in columns, in the routine's dtype: `load`, `load_copy`, `transpose_into` (its column reads: `read_columns` in the value reader) |
+| `Load.hpp` / `Load.cpp` | an operand read whole into memory for a routine, in rows or in columns, in the routine's dtype: `load`, `load_copy`, `transpose_into` (its column reads: `read_columns` in the value reader); the vectors beside a matrix read in pieces, asked for by parts: `ResultPieces`, `BitsInMemory` (the operand's: `OperandPieces` in the value reader) |
 | `Decompositions.cpp` | solve, inverse, factorizations, eigen problems, norms, rank, pinv |
 | `Determinant.hpp` / `Determinant.cpp` | det, slogdet |
 | `MatrixFunctions.hpp` / `MatrixFunctions.cpp` | expm, sqrtm, logm |
@@ -1223,11 +1225,10 @@ date.
 - `src/math/StructureChecks.cpp`
 - `src/matrix/BlockMatrix.cpp`
 
-**`read.values`**: the value reader and typed row readers (math/Values, math/ViewRead); 19 files outside its own.
+**`read.values`**: the value reader and typed row readers (math/Values, math/ViewRead); 18 files outside its own.
 
 - `src/compute/cpu/CpuIterative.cpp`
 - `src/compute/cpu/CpuMatvecHalf.cpp`
-- `src/compute/cpu/CpuMatvecPacked.cpp`
 - `src/compute/cpu/CpuProductPanels.cpp`
 - `src/compute/cpu/CpuSolverMatvec.cpp`
 - `src/compute/ooc/PanelProduct.cpp`
@@ -1305,11 +1306,12 @@ date.
 - `src/math/ReduceFamily.hpp`
 - `src/order/StoredBits.cpp`
 
-**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 30 files outside its own.
+**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 31 files outside its own.
 
 - `include/pycauset/core/PersistentObject.hpp`
 - `include/pycauset/math/ViewRead.hpp`
 - `include/pycauset/order/Families.hpp`
+- `src/bindings/bind_matrix.cpp`
 - `src/bindings/bind_persistence.cpp`
 - `src/causet/Sprinkler.cpp`
 - `src/compute/cpu/CpuIterative.cpp`
@@ -1368,9 +1370,10 @@ date.
 - `src/math/Values.hpp`
 - `src/order/RelationMatrix.cpp`
 
-**`write.sink`**: results written through the one sink (core/Stored, core/RangeWriter); 31 files outside its own.
+**`write.sink`**: results written through the one sink (core/Stored, core/RangeWriter); 33 files outside its own.
 
 - `include/pycauset/core/InMemory.hpp`
+- `include/pycauset/math/Load.hpp`
 - `src/bindings/bind_diagnostics.cpp`
 - `src/bindings/bind_matrix.cpp`
 - `src/bindings/bind_order.cpp`
@@ -1384,6 +1387,7 @@ date.
 - `src/compute/cpu/CpuProductPanels.cpp`
 - `src/compute/ooc/SlabLu.cpp`
 - `src/compute/ooc/TiledGemm.hpp`
+- `src/core/Destination.cpp`
 - `src/core/PersistentObject.cpp`
 - `src/math/CausalMatrix.cpp`
 - `src/math/Conversions.cpp`
@@ -1441,7 +1445,7 @@ date.
 - `src/math/Reductions.cpp`
 - `src/math/StreamWalks.hpp`
 
-**`run.scratch`**: per-tile scratch from the buffer pool (core/BufferPool); 48 files outside its own.
+**`run.scratch`**: per-tile scratch from the buffer pool (core/BufferPool); 50 files outside its own.
 
 - `include/pycauset/core/InMemory.hpp`
 - `include/pycauset/core/Ram.hpp`
@@ -1450,6 +1454,7 @@ date.
 - `include/pycauset/math/RawRows.hpp`
 - `include/pycauset/math/ViewRead.hpp`
 - `src/bindings/bind_diagnostics.cpp`
+- `src/bindings/bind_math.cpp`
 - `src/bindings/matrix_indexing.cpp`
 - `src/bindings/matrix_indexing.hpp`
 - `src/causet/Sprinkler.cpp`
@@ -1475,6 +1480,7 @@ date.
 - `src/math/Kron.cpp`
 - `src/math/LinearAlgebra.cpp`
 - `src/math/LinearAlgebraShared.hpp`
+- `src/math/Load.cpp`
 - `src/math/MatVec.cpp`
 - `src/math/ReduceAccumulators.hpp`
 - `src/math/ReductionsAxis.cpp`

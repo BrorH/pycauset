@@ -10,6 +10,7 @@
 
 #include "pycauset/core/LazyRecipe.hpp"
 #include "pycauset/core/MemoryPlan.hpp"  // Plan::Handed
+#include "pycauset/core/Ram.hpp"
 #include "pycauset/math/Gather.hpp"  // StepAxis
 #include "pycauset/core/Types.hpp"
 
@@ -238,7 +239,7 @@ enum class BlockSums { Exact, OneDigit };
 // Y = M X for w float64 vectors (X, Y n x w row-major): column c is matrix_vector_multiply(M,
 // X[:, c]) as float64 (bit for bit with BlockSums::Exact); a lazy closure C +- C^T in one pass over
 // its bits.
-void matrix_block_multiply(const MatrixBase& m, const double* x, uint64_t w, double* y, BlockSums sums);
+void matrix_block_multiply(const MatrixBase& m, core::Ram<const double> x, uint64_t w, core::Ram<double> y, BlockSums sums);
 // A lazy closure times a thin matrix (at most 64 columns), either side, through
 // matrix_block_multiply's exact sums (MatVec.cpp); null where that rule does not apply.
 std::unique_ptr<MatrixBase> closure_block_product(const MatrixBase& a, const MatrixBase& b);

@@ -5,6 +5,7 @@
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/core/Stored.hpp"
 #include "pycauset/math/BlockOps.hpp"
+#include "pycauset/math/Load.hpp"  // OperandPieces
 #include "pycauset/order/Families.hpp"
 #include "pycauset/order/RelationMatrix.hpp"
 #include "LinearAlgebraShared.hpp"
@@ -23,39 +24,40 @@ namespace {
 // transposes cost more).
 static std::unique_ptr<VectorBase> bool_symmetric_counts(const SymmetricMatrix<bool>& sb, const VectorBase& v,
                                                          DataType rd) {
-    const uint64_t* x = cls::data<bool>(v, PYCAUSET_READ);  // the packed words of a bool vector
-    if (!x || !is_int_dtype(rd) || v.get_scalar() != std::complex<double>(1.0, 0.0)) return nullptr;
+    if (!BitsInMemory::lie_in(v) || !is_int_dtype(rd)) return nullptr;
     const uint64_t n = sb.rows();
     const MatrixBase* in[] = {&sb};
     EntryCost cost(in);
     const core::StoreId bits = cost.temp("S's upper bits", core::Shape::of<bool>(n, n, Structure::TRIANGULAR, true), core::How::Placed);
-    const core::StoreId sums = cost.result(core::Shape::vector<int64_t>(n), core::How::Placed, in);
-    const core::StoreId part = cost.temp("U^T x", core::Shape::vector<int64_t>(n), core::How::Placed);
+    const core::StoreId sums = cost.result(core::Shape::vector<int64_t>(n), core::How::Once, in);
+    cost.scratch<int64_t>(2 * n);
+    cost.scratch<char>(n);
     core::Plan plan = entry_plan(cost);
     const auto held = plan.make(bits);
     auto* U = &cls::expect<TriangularMatrix<bool>>(*held);
-    // (math/Access.hpp: S's rows of 0 / 1 bytes, U's of bits, both from column i.)
+    // (math/Access.hpp: S's rows of 0 / 1 bytes, from column i as U's of bits.)
     const access::Layout S = access::layout_of(sb);
-    const access::Layout B = access::packed_layout(*U, 0, U->data(PYCAUSET_READ), U->require_mapper()->get_data_size(), false);
+    const core::PoolScratch<char> on_diagonal(n);
     {
         io::write_each_row<uint64_t>(*U, n / 8, [&](uint64_t i, uint64_t* w) {
             const auto* r = reinterpret_cast<const bool*>(S.stored_row(i).ptr);  // columns i .., one 0 / 1 byte each
             const uint64_t len = n - i;
+            on_diagonal[i] = r[0];
             uint64_t k = 0;
             for (; k + 64 <= len; k += 64) *w++ = pack_bytes(r + k, 64);  // (a constant 64: the packing unrolls)
             if (k < len) *w = pack_bytes(r + k, len - k);
         });
     }
-    auto up = plan.make_vector(sums), down = plan.make_vector(part);
-    cpu::matrix_vector_multiply(*U, v, *up);
-    cpu::matrix_vector_multiply(*U->transposed_clone(), v, *down);
-    int64_t* y = cls::expect<DenseVector<int64_t>>(*up).data(PYCAUSET_RAW);
-    const int64_t* z = cls::expect<DenseVector<int64_t>>(*down).data(PYCAUSET_READ);
-    for (uint64_t i = 0; i < n; ++i) y[i] += z[i];
-    for_each_bit(x, n, [&](uint64_t i) { y[i] -= static_cast<int64_t>(*reinterpret_cast<const uint64_t*>(B.stored_row(i).ptr) & 1); });  // bit 0: (i, i)
+    const core::PoolScratch<int64_t> up(n), down(n);  // U x, U^T x
+    cpu::bit_sums(*U, v, up.get());
+    cpu::bit_sums(*U->transposed_clone(), v, down.get());
+    const BitsInMemory x(v);
+    for_each_bit(x.get(), n, [&](uint64_t i) { up[i] -= on_diagonal[i]; });
+    auto y = plan.make_vector(sums);
+    cls::expect<DenseVector<int64_t>>(*y).fill([&](uint64_t i) { return up[i] + down[i]; });
     debug_trace::set_last("cpu.matvec.bool_symmetric");
-    if (rd == DataType::INT64) return up;
-    return as_vector(convert(*as_row_matrix(*up), rd));
+    if (rd == DataType::INT64) return y;
+    return as_vector(convert(*as_row_matrix(*y), rd));
 }
 
 std::unique_ptr<VectorBase> bit_matvec_rule(const MatrixBase& m0, const VectorBase& v, DataType rd);
@@ -259,19 +261,18 @@ static std::unique_ptr<VectorBase> closure_int_matvec(const MatrixBase& m, const
     const uint64_t n = m.rows();
     const MatrixBase* in[] = {&cl->bits()};
     EntryCost cost(in);
-    const core::StoreId sums = cost.result(core::Shape::vector<int64_t>(n), core::How::Placed, in);
-    const core::StoreId part = cost.temp("C^T x", core::Shape::vector<int64_t>(n), core::How::Placed);
+    const core::StoreId sums = cost.result(core::Shape::vector<int64_t>(n), core::How::Once, in);
+    cost.scratch<int64_t>(2 * n);
     core::Plan plan = entry_plan(cost);
-    auto up = plan.make_vector(sums), down = plan.make_vector(part);
-    cpu::matrix_vector_multiply(cl->bits(), v, *up);
-    cpu::matrix_vector_multiply(*cl->bits().transposed_clone(), v, *down);
+    const core::PoolScratch<int64_t> up(n), down(n);  // C x, C^T x
+    cpu::bit_sums(cl->bits(), v, up.get());
+    cpu::bit_sums(*cl->bits().transposed_clone(), v, down.get());
     const int64_t k = static_cast<int64_t>(*unit), sg = cl->sign();
-    int64_t* y = cls::expect<DenseVector<int64_t>>(*up).data(PYCAUSET_RAW);
-    const int64_t* z = cls::expect<DenseVector<int64_t>>(*down).data(PYCAUSET_READ);
-    for (uint64_t i = 0; i < n; ++i) y[i] = k * (y[i] + sg * z[i]);  // within the bound: no overflow
+    auto y = plan.make_vector(sums);
+    cls::expect<DenseVector<int64_t>>(*y).fill([&](uint64_t i) { return k * (up[i] + sg * down[i]); });  // within the bound: no overflow
     debug_trace::set_last("cpu.matvec.int_closure");
-    if (target == DataType::INT64) return up;
-    return as_vector(convert(*as_row_matrix(*up), target));
+    if (target == DataType::INT64) return y;
+    return as_vector(convert(*as_row_matrix(*y), target));
 }
 
 // Structure rule: a dense float / complex matrix (any transpose, conjugation, factor, window)
@@ -384,32 +385,25 @@ static std::unique_ptr<VectorBase> int_matvec_exact(const MatrixBase& m, const V
 // Null: not a plain DiagonalMatrix of an integer or bool dtype.
 static std::unique_ptr<VectorBase> int_diagonal_matvec(const MatrixBase& m, const VectorBase& v, DataType target) {
     const uint64_t n = m.rows();
-    std::vector<int128> d(n);
     if (m.get_structure() != Structure::DIAGONAL || !is_integer_or_bit(m.get_data_type())) return nullptr;
-    visit_dtype(m.get_data_type(), [&](auto tag) {  // the stored diagonal as exact integers
-        using T = typename decltype(tag)::type;
-        using R = rules::Rules<T>;
-        if constexpr (R::is_int || R::is_bool) {
-            const T* s = cls::expect<DiagonalMatrix<T>>(m).data(PYCAUSET_READ);
-            for (uint64_t i = 0; i < n; ++i) {
-                if constexpr (R::kind != rules::Kind::Signed) d[i] = int128{static_cast<uint64_t>(s[i])};
-                else d[i] = int128{static_cast<int64_t>(s[i])};
-            }
-        }
-    });
+    // (uint64 values are read as their bits in int64: taken back as unsigned.)
+    const auto ds = diagonal_values<int64_t>(m);
+    const auto is_unsigned = [](const auto& a) { return a.get_data_type() == DataType::UINT64; };
+    const bool um = is_unsigned(m), ux = is_unsigned(v);
+    const auto d = [&](uint64_t i) { return um ? int128{static_cast<uint64_t>(ds[i])} : int128{ds[i]}; };
     auto x = vector_values<int64_t>(v);
-    const bool ux = v.get_data_type() == DataType::UINT64;
-    const auto product = [&](uint64_t i) { return d[i] * (ux ? int128{static_cast<uint64_t>(x[i])} : int128{x[i]}); };
+    const auto product = [&](uint64_t i) { return d(i) * (ux ? int128{static_cast<uint64_t>(x[i])} : int128{x[i]}); };
     debug_trace::set_last("cpu.matvec.int_diagonal");
     // The products' bound from d's and x's ranges: inside the target, each product is stored
     // without its own range check (per element it cost 29 ms at n = 10^6, NumPy's d * x 0.3).
     if (n > 0) {
-        IntRange rd{d[0], d[0]}, rx;
+        IntRange rd{d(0), d(0)}, rx;
         rx.lo = rx.hi = ux ? int128{static_cast<uint64_t>(x[0])} : int128{x[0]};
         for (uint64_t i = 0; i < n; ++i) {
             const int128 c = ux ? int128{static_cast<uint64_t>(x[i])} : int128{x[i]};
-            if (d[i] < rd.lo) rd.lo = d[i];
-            if (rd.hi < d[i]) rd.hi = d[i];
+            const int128 e = d(i);
+            if (e < rd.lo) rd.lo = e;
+            if (rd.hi < e) rd.hi = e;
             if (c < rx.lo) rx.lo = c;
             if (rx.hi < c) rx.hi = c;
         }
@@ -418,7 +412,7 @@ static std::unique_ptr<VectorBase> int_diagonal_matvec(const MatrixBase& m, cons
     std::vector<int128> y(n);
     for (uint64_t i = 0; i < n; ++i) {
         const int128 c = ux ? int128{static_cast<uint64_t>(x[i])} : int128{x[i]};
-        if (mul_overflow(d[i], c, &y[i]) || bounded_int_dtype(IntRange{y[i], y[i]}, target) != target)
+        if (mul_overflow(d(i), c, &y[i]) || bounded_int_dtype(IntRange{y[i], y[i]}, target) != target)
             throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
     }
     return int_vector_of(target, n, [&](uint64_t i) { return y[i]; });
@@ -708,21 +702,22 @@ static bool carried_result_suspect(const VectorBase& y, std::complex<double> f) 
         }
         return false;
     }
-    return visit_dtype(y.get_data_type(), [&](auto tag) {
+    if (y.get_structure() != Structure::VECTOR || is_integer_or_bit(rd)) return false;  // (integer results: no factor rounding)
+    bool suspect = false;  // (half precision is read in float32, exactly)
+    visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(rules::compute_dtype(rd), [&](auto tag) {
         using T = typename decltype(tag)::type;
-        if constexpr (rules::Rules<T>::is_float) {
-            if (y.get_structure() != Structure::VECTOR) return false;
-            const T* p = cls::expect<DenseVector<T>>(y).data(PYCAUSET_READ);
-            for (uint64_t i = 0; i < y.size(); ++i) {
-                if constexpr (rules::Rules<T>::is_complex) {
-                    if (bad(static_cast<double>(p[i].real())) || bad(static_cast<double>(p[i].imag()))) return true;
-                } else {
-                    if (bad(static_cast<double>(p[i]))) return true;
-                }
+        OperandPieces<T> values(y, OperandPieces<T>::As::Values);
+        constexpr uint64_t kPart = uint64_t{1} << 16;
+        for (uint64_t j = 0; j < y.size() && !suspect; j += kPart) {
+            const uint64_t n = std::min(kPart, y.size() - j);
+            const T* const p = values.at(j, j + n).get();
+            for (uint64_t i = 0; i < n && !suspect; ++i) {
+                if constexpr (rules::Rules<T>::is_complex) suspect = bad(static_cast<double>(p[i].real())) || bad(static_cast<double>(p[i].imag()));
+                else suspect = bad(static_cast<double>(p[i]));
             }
         }
-        return false;  // (integer results: no factor rounding)
     });
+    return suspect;
 }
 static bool carried_vector_factor(const VectorBase& v) {
     const std::complex<double> f = v.get_scalar();
@@ -1115,11 +1110,11 @@ uint64_t matrix_block_width(const MatrixBase& m) {
     return 4;
 }
 
-void matrix_block_multiply(const MatrixBase& m, const double* x, uint64_t w, double* y, BlockSums sums) {
+void matrix_block_multiply(const MatrixBase& m, core::Ram<const double> x, uint64_t w, core::Ram<double> y, BlockSums sums) {
     const uint64_t n = m.rows();
     if (m.rows() != m.cols()) throw std::invalid_argument("matrix_block_multiply: matrix must be square");
     const int parts = sums == BlockSums::Exact ? exact::kMaxParts : exact::kOneDigit;
-    if (closure_product_rule(m) && cpu::closure_block_multiply(m, x, w, y, parts)) return;
+    if (closure_product_rule(m) && cpu::closure_block_multiply(m, x.get(), w, y.get(), parts)) return;
     // A stored class: one read of its panels for the w products (OneDigit: to rounding).
     if (sums == BlockSums::OneDigit && stored_block_rule(m) && cpu::block_product(m, x, w, y)) return;
     for (uint64_t c = 0; c < w; ++c) {
@@ -1220,7 +1215,7 @@ std::unique_ptr<MatrixBase> closure_block_product(const MatrixBase& a, const Mat
                 }
             // (Bits: M X untransposed is the gather over M's stored rows; X M = (M^T X^T)^T flips.)
             if (rel) order::product<double>(*rel, m.is_transposed() != !left, xc.data(), cw, yc.data());
-            else matrix_block_multiply(*unit, xc.data(), cw, yc.data(), BlockSums::Exact);
+            else matrix_block_multiply(*unit, xc, cw, yc, BlockSums::Exact);
             for (uint64_t i = 0; i < n; ++i)
                 for (uint64_t c = 0; c < cw; ++c) y[i * W + c0 + c] = yc[i * cw + c];
         }

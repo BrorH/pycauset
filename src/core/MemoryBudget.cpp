@@ -157,13 +157,15 @@ namespace {
 // does not refuse a small export (157).
 uint64_t margin_of(const Account& a, Margin margin) {
     if (margin == Margin::reserve) return a.reserve;
+    if (margin == Margin::none) return 0;
     return std::min({a.reserve, a.total / 10, uint64_t{2} << 30}) / 2;
 }
 }  // namespace
 
 bool fits(uint64_t bytes, Margin margin) {
-    if (margin == Margin::half && bytes < kSmallBytes) return true;  // a small export: as a small object's placement
+    if (margin != Margin::reserve && bytes < kSmallBytes) return true;  // a small export: as a small object's placement
     const Account a = account();
+    if (margin == Margin::none) return bytes < less(a.free_private, a.owed());
     return bytes < private_room(a, margin_of(a, margin));
 }
 
@@ -182,7 +184,7 @@ void refuse(const std::string& what, uint64_t need, const char* why, const char*
     const uint64_t machine = less(free_now, keep + ours);
     const uint64_t holds = a.holds();
     const uint64_t under_cap = a.under_cap();
-    const bool by_limit = a.cap != 0 && under_cap < machine;
+    const bool by_limit = margin != Margin::none && a.cap != 0 && under_cap < machine;
     const uint64_t room_now = (by_limit ? under_cap : machine) + extra;
     auto h = [](uint64_t b) { return human(static_cast<double>(b)); };
     std::string msg = what + ": needs about " + h(need) + " of RAM";

@@ -168,7 +168,10 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
             core::Plan plan = entry_plan(cost);
             auto plain = plan.make(id);
             const double d = a.rows() > 0 && a.cols() > 0 ? a.get_element_as_double(0, 0) : 0.0;
-            for (uint64_t i = 0; i < std::min(a.rows(), a.cols()); ++i) plain->set_element_as_double(i, i, d);
+            io::write_each_row<double>(*plain, a.cols(), [&](uint64_t i, double* row) {
+                std::fill_n(row, a.cols(), 0.0);
+                if (i < a.cols()) row[i] = d;
+            });
             debug_trace::set_last("convert.identity_nonfinite");
             return dt == DataType::FLOAT64 ? std::move(plain) : convert(*plain, dt, keep);
         }
