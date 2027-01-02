@@ -198,17 +198,17 @@ jobs:
           prs=$(for s in $shas; do gh api "repos/$R/commits/$s/pulls" --jq '.[] | "- #\(.number) \(.title)"'; done | sort -u)
           head="r2 at ${SHA:0:8} (since ${PREV:0:8}). Run: $RUN"$'\n\n'"PRs merged since the last batch:"$'\n'"$prs"$'\n'
           if [ "$CI" = failure ] || [ "$ASAN" = failure ]; then
-            what=$( [ "$CI" = failure ] && echo CI ); [ "$ASAN" = failure ] && what="${what:+$what and }the sanitizers (ASan + UBSan)"
+            what=""; [ "$CI" = failure ] && what=CI; [ "$ASAN" = failure ] && what="${what:+$what and }the sanitizers (ASan + UBSan)"
             gh label create batch-ci-failure --color B60205 --description "CI or the sanitizers failed on r2 in a batch run" 2>/dev/null || true
             gh issue create --label batch-ci-failure --title "Batch CI failure on r2 at ${SHA:0:8}" --body "$what failed on $head"
           fi
           if [ "$STATUS" != ok ]; then
             gh label create benchmark-regression --color D93F0B --description "Speed gate regression in a batch run" 2>/dev/null || true
-            { echo "Speed gate ($STATUS, limit ${LIMIT}x) on $head"; echo; cat report.md 2>/dev/null; } > body.md
+            { echo "Speed gate ($STATUS, limit ${LIMIT}x) on $head"; echo; cat report.md 2>/dev/null || true; } > body.md
             gh issue create --label benchmark-regression --title "Benchmark ${STATUS} on r2 at ${SHA:0:8}" --body-file body.md
           fi
           if [ "$NARROW" != ok ]; then
             gh label create benchmark-regression --color D93F0B --description "Speed gate regression in a batch run" 2>/dev/null || true
-            { echo "Narrow matrices (${NARROW:-did not run}; benchmarks/narrow.py) on $head"; echo; cat narrow.md 2>/dev/null; } > body.md
+            { echo "Narrow matrices (${NARROW:-did not run}; benchmarks/narrow.py) on $head"; echo; cat narrow.md 2>/dev/null || true; } > body.md
             gh issue create --label benchmark-regression --title "Narrow matrices: ${NARROW:-no result} on r2 at ${SHA:0:8}" --body-file body.md
           fi
