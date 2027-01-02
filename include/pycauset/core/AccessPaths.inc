@@ -22,4 +22,5 @@ PATH(Rewritten, Once, Ahead, Ahead,
      "written back where it is read: with reads of our own lu_factor at n = 8,000 under 500 MB read 2.29 GB, not 1.63")
 PATH(Mapped, Again, Ahead, Ahead,
      "not measured: a tiled product's strips and a stepped window wait for step 6 of the cleanup's Part B, and "
-     "rows that the value reader takes from the mapping itself are only asked for ahead")
+     "rows that the value reader takes from the mapping itself are only asked for ahead; the values of an assignment "
+     "that the target's stored bytes do not take in their order wait for step 4")

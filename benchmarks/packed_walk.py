@@ -1,6 +1,6 @@
 """Packed products and solves of a file past the memory: S @ v of a symmetric float64 S and
 solve_triangular(T, b) of an upper triangular float64 T (the packed kernels: CpuMatvecPacked.cpp),
-each walking its stored rows once (io::walk_of: by pieces past the memory, one piece otherwise).
+each walking its stored rows once (io::path_of: by pieces past the memory, one piece otherwise).
 
     PYTHONPATH=<build>/python python benchmarks/packed_walk.py --n 16000 --dir DIR --label old|new
 

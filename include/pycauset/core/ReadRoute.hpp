@@ -12,7 +12,7 @@
 //
 // The route is chosen once per operand per walk, on the calling thread, from the storage alone
 // (io::path_of, core/AccessPaths.hpp: nothing else chooses one), and recorded in the kernel log for file-backed storage ("io.explicit",
-// "io.mapped: <reason>"; pc.last_io_trace). One rule on every system; the lowest read differs:
+// "io.mapped: <reason>"; pc.last_io_trace), all but the value reader's own rows (io::Style::Reached). One rule on every system; the lowest read differs:
 // Windows overlapped direct ReadFile, POSIX pread through the page cache (a prefetch's on a thread of its own).
 
 #include <cstddef>

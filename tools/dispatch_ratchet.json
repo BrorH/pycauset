@@ -30,7 +30,7 @@
     "src/math/LinearAlgebraShared.hpp": 1,
     "src/math/MatVec.cpp": 26,
     "src/math/Pattern.hpp": 3,
-    "src/math/Reductions.cpp": 6,
+    "src/math/Reductions.cpp": 5,
     "src/math/StructureChecks.cpp": 2,
     "src/math/ValueBounds.cpp": 3,
     "src/math/VectorProducts.cpp": 6,

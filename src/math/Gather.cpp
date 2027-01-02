@@ -81,18 +81,27 @@ int run_step(Positions p) {
 }
 
 // The least and the greatest position (0, 0 of none; no branch per element: the loop vectorizes).
-std::pair<uint64_t, uint64_t> ends(Positions p) {
-    if (p.empty()) return {0, 0};
-    if (p.step()) return std::minmax({p[0], p[p.size() - 1]});
+std::pair<uint64_t, uint64_t> list_ends(Positions p) {
     uint64_t lo = p[0], hi = lo;
     for (const uint64_t x : p.list()) lo = std::min(lo, x), hi = std::max(hi, x);
     return {lo, hi};
 }
+PYCAUSET_SCALAR_INLINE std::pair<uint64_t, uint64_t> rising_pair(uint64_t a, uint64_t b) { return {std::min(a, b), std::max(a, b)}; }
+PYCAUSET_SCALAR_INLINE std::pair<uint64_t, uint64_t> ends(const Positions& p) {  // (asked several times by every assignment)
+    if (p.empty()) return {0, 0};
+    return p.step() ? rising_pair(p[0], p[p.size() - 1]) : list_ends(p);
+}
 
-void check_positions(Positions p, uint64_t dim, const char* what) {
-    uint64_t top = p.step() ? ends(p).second : 0;
+[[noreturn]] PYCAUSET_NOINLINE void out_of_range(const char* what) { throw std::out_of_range(std::string(what) + ": position out of range"); }
+PYCAUSET_NOINLINE void check_list(const Positions& p, uint64_t dim, const char* what) {
+    uint64_t top = 0;
     for (const uint64_t x : p.list()) top = std::max(top, x);  // (no list needs both ends here: a third of their time)
-    if (!p.empty() && top >= dim) throw std::out_of_range(std::string(what) + ": position out of range");
+    if (top >= dim) out_of_range(what);
+}
+PYCAUSET_SCALAR_INLINE void check_positions(const Positions& p, uint64_t dim, const char* what) {
+    if (p.empty()) return;
+    if (!p.step()) return check_list(p, dim, what);
+    if (ends(p).second >= dim) out_of_range(what);
 }
 
 // Strictly increasing positions (no two equal: pieces of them can be written in parallel).
@@ -1644,11 +1653,11 @@ private:
 // Every mask piece's set bits, by pieces in parallel (`in_order`: on this thread): part(x, q0, q1, fill) for each piece
 // x, its set bits the selection's positions [q0, q1); fill(put) calls put(q, i, j) for each (the q-th set bit, (i, j)).
 // A writer opens the piece's slice of the result around it. (What a position becomes is a template argument of the bit
-// loop only.)
+// loop only.) Pieces [first, last) of them.
 template <class Part>
-void fill_pieces(MaskBits& src, const uint64_t* off, const Part& part, bool in_order = false) {
-    for (uint64_t p0 = 0, n = src.pieces(), band = src.band(); p0 < n; p0 += band) {
-        const uint64_t p1 = std::min(n, p0 + band);
+void fill_pieces(MaskBits& src, const uint64_t* off, const Part& part, bool in_order = false, uint64_t first = 0, uint64_t last = UINT64_MAX) {
+    for (uint64_t p0 = first, p1, n = std::min(src.pieces(), last), band = src.band(); p0 < n; p0 = p1) {
+        p1 = std::min(n, (p0 / band + 1) * band);
         src.prepare(p0, p1);
         const auto body = [&](size_t a, size_t b) {
             for (size_t p = p0 + a; p < p0 + b; ++p) {
@@ -1888,7 +1897,7 @@ WriteRun lines_run(const DenseMatrix<T>& d, uint64_t lo, uint64_t hi, uint64_t n
 // first to their last written place (evenly spaced ones one strided run), pairs and a mask's positions a run of one element
 // each (past 2^20 of them the whole storage); an upper bound of the pages, never less. `whole`: every stored element.
 template <typename T>
-core::Plan open_scatter(DenseMatrix<T>& d, const Targets& to, Positions lines, Positions at, uint64_t count, bool whole, EntryCost cost,
+PYCAUSET_SCALAR_INLINE core::Plan open_scatter(DenseMatrix<T>& d, const Targets& to, Positions lines, Positions at, uint64_t count, bool whole, EntryCost cost,
                         PersistentObject::Left& left, core::CopyEdit& edit) {
     const WriteRun all{0, d.require_mapper()->get_data_size(), 0, 1};
     const uint64_t nl = lines.size(), na = at.size();
@@ -1997,13 +2006,127 @@ bool falling(const Positions& p) {
     return true;
 }
 
+// A matrix in a file that a scatter assigns from: `x` (the scatter's own pointer to value 0) as its loops need it. Values that
+// the target's stored bytes take in their order come from the stored-rows source, a band of the write's units (lines, places,
+// pairs, mask pieces) at a time, the next one read while it is written: x is then good for the band in hand. Others stay whole in
+// the mapping. (Made for a file only, and out of line: an assignment in memory asks whether there is one.)
+template <typename T>
+class AssignedValues {
+public:
+    using W = std::conditional_t<rules::Rules<T>::is_bool, uint64_t, T>;  // what the storage and the values are made of
+    // The write: a mask's pieces, pairs, lines, or a single line's places, from line l0 and place a0 of the storage's lines
+    // of `width` W. `rising`: its units lie in the order of the storage's bytes (or the reverse).
+    struct Write {
+        const Targets& to;
+        Positions lines, at;
+        Spread spread;
+        uint64_t step;  // from a place's, a pair's or a bit's value to the next
+        uint64_t l0, a0, width;
+        bool rising;
+    };
+
+    PYCAUSET_NOINLINE AssignedValues(const MatrixBase& m, const W*& x, const Write& w) : m_(m), x_(x), w_(w) {
+        const bool mask = w.to.mask != nullptr, pairs = w.to.paired;
+        const uint64_t nl = w.lines.size(), na = w.at.size();
+        by_line_ = !mask && !pairs && nl > 1;
+        units_ = mask ? w.to.mask->pieces() : by_line_ || pairs ? nl : na;
+        // (Bits: in words of their own, so by whole lines.)
+        in_order_ = w.rising && (by_line_ ? w.spread.line > (na - 1) * w.spread.place && w.spread.line % kPer == 0
+                                          : kPer == 1 && w.step == 1);
+    }
+    bool in_order() const { return in_order_; }
+
+    // `work`: what two bands may hold. The write has `n` units, unit u's values begin at value first(u) (rising; first(n):
+    // their end), and a band begins at a multiple of `step`.
+    template <class First>
+    void open(uint64_t n, uint64_t step, const First& first, uint64_t work) {
+        bool read = in_order_ && first(n) > 0;
+        const uint64_t bytes = read ? first(n) * sizeof(W) : m_.shared_mapper()->get_data_size(), most = work / 2 / sizeof(W);
+        io::Pieces pieces{{0}};
+        for (uint64_t u = 0; read && u < n;) {
+            const uint64_t fit = first_past(n - u, [&](uint64_t k) { return first(u + k + 1) - first(u) > most; }) / step * step;
+            if (fit == 0) read = u + step >= n && first(n) - first(u) <= most;  // (a line wider than that: in the mapping, as it was)
+            bands_.push_back(u);
+            u = fit == 0 ? n : u + fit;
+            pieces.starts.push_back(first(u) * sizeof(W));
+        }
+        const access::Layout L = io::pitched_rows(x_, bytes, 1, true);
+        const io::Path path = io::path_of(&m_, L, read ? io::Style::Stream : io::Style::Mapped);
+        if (!read || !path.by_pieces()) return core::io_ledger::mapped_read(x_, bytes);
+        bands_.push_back(n);
+        rows_.emplace(L, std::move(pieces), path);
+        read_.emplace(*rows_);
+    }
+    PYCAUSET_NOINLINE void open(uint64_t work) {
+        const MaskSelection::Counted* const m = w_.to.mask ? &w_.to.mask->counted() : nullptr;
+        const uint64_t step = m && !m->src.own_words() ? m->src.per_row() : 1;  // (a triangle's pieces begin anywhere in a row)
+        open(units_, step, [&](uint64_t u) { return m ? m->off[u] : by_line_ ? u * line_values() : u; }, work);
+    }
+    uint64_t line_values() const { return w_.spread.line / kPer; }  // (W from a line's values to the next's)
+
+    // The band that begins at unit u (of n) in hand: its end.
+    PYCAUSET_NOINLINE uint64_t take(uint64_t u, uint64_t n) {
+        if (!read_) return n;
+        const size_t b = static_cast<size_t>(std::upper_bound(bands_.begin(), bands_.end(), u) - bands_.begin()) - 1;
+        hold(b, b + 1);
+        return bands_[b + 1];
+    }
+    // For a write into a copy, which walks the storage up: the values of its bytes from b0 in hand, and where they end (at most b1).
+    PYCAUSET_NOINLINE uint64_t until(uint64_t b0, uint64_t b1, uint64_t work) {
+        if (!opened_) opened_ = true, open(work);
+        if (!read_) return b1;
+        const size_t nb = bands_.size() - 1;
+        const bool down = nb > 1 && start(bands_[1]) < start(bands_[0]);
+        const auto begin = [&](size_t s) { return down ? start(bands_[nb - s] - 1) : start(bands_[s]); };  // band s from below
+        const size_t s = std::max<size_t>(first_past(nb, [&](uint64_t k) { return begin(k) > b0 / sizeof(W); }), 1) - 1;
+        hold(down ? nb - 1 - s : s, down ? nb - 2 - s : s + 1);
+        return s + 1 < nb ? std::min(b1, begin(s + 1) * sizeof(W)) : b1;
+    }
+
+private:
+    static constexpr uint64_t kPer = rules::Rules<T>::is_bool ? 64 : 1;  // (values a W)
+    uint64_t start(uint64_t u) const {  // the W of the storage where unit u begins
+        const uint64_t origin = w_.l0 * w_.width + w_.a0;
+        if (w_.to.mask) {
+            const uint64_t per = w_.to.mask->counted().src.per_row();
+            return origin + u / per * w_.width + u % per * MaskBits::kPieceBits;
+        }
+        if (w_.to.paired) return origin + w_.lines.pair_axis()[u] * w_.width + w_.at.pair_axis()[u];
+        return by_line_ ? (w_.l0 + w_.lines[u]) * w_.width : origin + w_.lines[0] * w_.width + w_.at[u];
+    }
+    void hold(size_t b, size_t next) {
+        if (b == in_hand_) return;
+        const io::RowPiece q = read_->get(b);
+        if (next < rows_->pieces()) read_->prefetch(next);
+        in_hand_ = b;
+        x_ = reinterpret_cast<const W*>(q.data) - q.r0 / sizeof(W);
+    }
+    const MatrixBase& m_;
+    const W*& x_;
+    const Write w_;
+    bool by_line_, in_order_, opened_ = false;
+    uint64_t units_;
+    std::vector<uint64_t> bands_;  // where they begin
+    size_t in_hand_ = SIZE_MAX;
+    std::optional<io::StoredRows> rows_;
+    std::optional<io::StoredRows::Cursor> read_;
+};
+
+// The next band [u0, u1) of a write's n units, its values in hand (begin with u0 = u1 = 0): in memory all of them.
+template <typename T>
+bool next_band(AssignedValues<T>* from, uint64_t n, uint64_t& u0, uint64_t& u1) {
+    if (u1 >= n) return false;
+    u0 = u1, u1 = from ? from->take(u0, n) : n;
+    return true;
+}
+
 // A scatter's write into a copy as it is made: its loops' answers by W of the storage (scatter_t's lambdas, by reference).
 template <typename W, class Rising, class Ready, class Write>
 class PartsEdit final : public core::CopyEdit {
 public:
     PartsEdit(const Rising& rising, const Ready& ready, const Write& write) : rising_(rising), ready_(ready), write_(write) {}
     bool by_parts() const override { return rising_(); }
-    uint64_t ready(uint64_t b0, uint64_t b1) override { return ready_(b0, b1); }
+    uint64_t ready(uint64_t b0, uint64_t b1) override { return ready_(b0, b1, work); }
     void write(char* p, uint64_t b0, uint64_t b1) const override {
         write_(reinterpret_cast<W*>(p) - b0 / sizeof(W), b0 / sizeof(W), b1 / sizeof(W));
     }
@@ -2064,10 +2187,11 @@ bool scatter_t(MatrixBase& a, const Targets& to, const ScatterValues& values) {
     const uint64_t down = values.as_column ? (vc == 1 ? 0 : 1) : (vr == 1 ? 0 : value_row);
     const uint64_t across = values.as_column || vc == 1 ? 0 : 1;
     const Spread spread = t ? Spread{across, down} : Spread{down, across};
-    const auto bit = [x](uint64_t k) {  // bit k of bit values
-        if constexpr (kBits) return bit_at(x, k);
+    const auto bit_of = [](const W* s, uint64_t k) {  // bit k of bit values
+        if constexpr (kBits) return bit_at(s, k);
         else return false;
     };
+    const auto bit = [&](uint64_t k) { return bit_of(x, k); };
 
     // The window's first line and place in the storage, and a storage line in W.
     uint64_t l0 = 0, a0 = 0, width;
@@ -2075,22 +2199,24 @@ bool scatter_t(MatrixBase& a, const Targets& to, const ScatterValues& values) {
     else l0 = d->row_offset(), a0 = d->col_offset(), width = d->base_cols();
     // By a mask or by pairs: element (l, j) of the storage's lines takes value k. (By value: no reload beside the writes.)
     const uint64_t step = across;
-    const auto put_at = [=](W* base) {
+    const auto put_at = [=](W* base, const W* s) {  // (s: the values in hand)
         return [=](uint64_t k, uint64_t l, uint64_t j) {
-            if constexpr (kBits) put_bit(base + l * width, j, bit(k * step));
-            else base[l * width + j] = x[k * step];
+            if constexpr (kBits) put_bit(base + l * width, j, bit_of(s, k * step));
+            else base[l * width + j] = s[k * step];
         };
     };
     // A mask piece's set bits in its line, the first of them value k.
-    const auto put_piece = [=](W* line, const MaskSelection::Piece& p, uint64_t k) {
+    const auto put_piece = [=, &x](W* line, const MaskSelection::Piece& p, uint64_t k) {
         if constexpr (kBits) put_masked_bits(line, p.first, p.w, p.bits, x, k * step, step);
-        else for_each_bit(p.w, p.bits, [line, first = p.first, x, step, &k](uint64_t b) { line[first + b] = x[k++ * step]; });
+        else for_each_bit(p.w, p.bits, [line, first = p.first, x = x, step, &k](uint64_t b) { line[first + b] = x[k++ * step]; });
     };
     const uint64_t* const lp = paired ? lines.pair_axis() : nullptr;
     const uint64_t* const ap = paired ? at.pair_axis() : nullptr;
-    const auto put_pairs = [=](W* base, size_t k0, size_t k1) {
-        const auto put = put_at(base);
-        for (size_t k = k0; k < k1; ++k) put(k, lp[nl == 1 ? 0 : k], ap[na == 1 ? 0 : k]);
+    const auto put_pairs = [=, &x](W* base, size_t k0, size_t k1) {
+        const auto put = put_at(base, x);
+        const uint64_t *const l = lp, *const a = ap;
+        const bool one_line = nl == 1, one_place = na == 1;
+        for (size_t k = k0; k < k1; ++k) put(k, l[one_line ? 0 : k], a[one_place ? 0 : k]);
     };
     const bool run = at.is_run();
     // (Bits written whole: a line's last word and its padding, zeros before its values.)
@@ -2111,7 +2237,8 @@ bool scatter_t(MatrixBase& a, const Targets& to, const ScatterValues& values) {
         if constexpr (!kBits)
             if (na == 1) {  // a place of each line
                 const uint64_t j = at[0];
-                for (size_t k = q0; k < q1; ++k) base[lines[k] * width + j] = x[k * spread.line];
+                const W* const s = x;
+                for (size_t k = q0; k < q1; ++k) base[lines[k] * width + j] = s[k * spread.line];
                 return;
             }
         // Values read down their columns (a turned target's): 64 places of 64 lines at a time.
@@ -2145,7 +2272,12 @@ bool scatter_t(MatrixBase& a, const Targets& to, const ScatterValues& values) {
         if (paired) return nl == na && increasing(lp, ap, nl);
         return (increasing(lines) || falling(lines)) && (increasing(at) || falling(at));
     };
-    const auto ready = [&](uint64_t b0, uint64_t b1) {  // (a mask is readable a band of its rows at a time)
+    std::unique_ptr<AssignedValues<T>> from;
+    if (v && !v->require_mapper()->is_heap()) [[unlikely]]
+        from = std::make_unique<AssignedValues<T>>(
+            *v, x, typename AssignedValues<T>::Write{to, lines, at, spread, mask || paired ? step : spread.place, l0, a0, width, rising()});
+    const auto ready = [&](uint64_t b0, uint64_t b1, uint64_t work) {  // (a mask is readable a band of its rows at a time)
+        if (from) b1 = from->until(b0, b1, work);
         if (!mask) return b1;
         const auto [i0, i1] = lines_of(b0 / sizeof(W), b1 / sizeof(W));
         const uint64_t end = i0 < i1 ? to.mask->counted().src.prepare_rows(i0, i1) : i1;
@@ -2168,7 +2300,7 @@ bool scatter_t(MatrixBase& a, const Targets& to, const ScatterValues& values) {
                     const uint64_t from = j.first > q.first ? std::min(j.first - q.first, q.bits) : 0;
                     uint64_t k = m.off[p] + mask_row_count(q.w, from);
                     if (from == 0) put_piece(base + i * width, q, k);
-                    else for_each_bit(q.w, from, q.bits, [&, put = put_at(base)](uint64_t b) { put(k++, i, q.first + b); });
+                    else for_each_bit(q.w, from, q.bits, [&, put = put_at(base, x)](uint64_t b) { put(k++, i, q.first + b); });
                 }
             }
         } else if (paired) {
@@ -2194,9 +2326,10 @@ bool scatter_t(MatrixBase& a, const Targets& to, const ScatterValues& values) {
     // (Opened after the values are read: a pending one is computed there, and stopped by Ctrl-C it leaves the target as it was.)
     const MatrixBase* const read[] = {v};
     PersistentObject::Left left;
-    const core::Plan plan = open_scatter(*d, to, lines, at, count, whole, EntryCost(std::span(read, v ? 1 : 0)), left, edit);
+    const bool bands = from && from->in_order();
+    const core::Plan plan = open_scatter(*d, to, lines, at, count, whole,
+                                         EntryCost(std::span(read, v ? 1 : 0), bands ? band_walk_bytes(*v) : 0, bands ? Work::wanted : Work::needed), left, edit);
     if (edit.done) return true;
-    if (v) core::io_ledger::mapped_read(x, kBits ? vr * value_row / 8 : vr * value_row * sizeof(T));
     io::Stored out(*d, whole);
 
     auto cells = [&] {
@@ -2205,8 +2338,8 @@ bool scatter_t(MatrixBase& a, const Targets& to, const ScatterValues& values) {
     }();
 
     if (mask || paired) {
+        if (from) from->open(plan.working());
         W* const base = cells.flat(0, 0) + l0 * width + a0;
-        const auto put = put_at(base);
         // Values [k0, k1) written in bytes `part` of lines [lo, hi). Anywhere in the storage (a transposed target's) a page
         // is counted once, not again for each of its values: their share of the storage's pages.
         const auto reach = [&](uint64_t lo, uint64_t hi, uint64_t k0, uint64_t k1, std::pair<uint64_t, uint64_t> part, bool anywhere) {
@@ -2221,26 +2354,34 @@ bool scatter_t(MatrixBase& a, const Targets& to, const ScatterValues& values) {
         const uint64_t all = t ? d->cols() : d->rows();
         if (mask) {  // its set bits in order, rows in parallel (but bits where two pieces share a word: a transposed target's)
             MaskSelection::Counted& m = to.mask->counted();
-            fill_pieces(m.src, m.off, [&](const MaskSelection::Piece& p, uint64_t q0, uint64_t q1, const auto& fill) {
-                if (t) {
-                    fill([=](uint64_t k, uint64_t i, uint64_t j) { put(k, j, i); });
-                    return reach(0, all, q0, q1, line_of, true);
-                }
-                put_piece(base + p.i * width, p, q0);
-                reach(p.i, p.i + 1, q0, q1, line_part(*d, Positions::run(p.first, p.bits)), false);
-            }, /*in_order=*/kBits && (t || !m.src.own_words()));
+            for (uint64_t u0 = 0, u1 = 0; next_band(from.get(), m.src.pieces(), u0, u1);) {
+                const auto put = put_at(base, x);
+                fill_pieces(m.src, m.off, [&](const MaskSelection::Piece& p, uint64_t q0, uint64_t q1, const auto& fill) {
+                    if (t) {
+                        fill([=](uint64_t k, uint64_t i, uint64_t j) { put(k, j, i); });
+                        return reach(0, all, q0, q1, line_of, true);
+                    }
+                    put_piece(base + p.i * width, p, q0);
+                    reach(p.i, p.i + 1, q0, q1, line_part(*d, Positions::run(p.first, p.bits)), false);
+                }, /*in_order=*/kBits && (t || !m.src.own_words()), u0, u1);
+            }
             return true;
         }
         const auto body = [&](size_t k0, size_t k1) { put_pairs(base, k0, k1); };
         // Increasing pairs do not repeat: written in parallel. Else in order (the last of repeated positions wins, as
         // NumPy). Bits on one thread: pairs share words. (Which lines they reach is not asked: a pass over their list.)
         if (!kBits && nr == nc && increasing(rows.pair_axis(), cols.pair_axis(), count))
-            ParallelBlocks(count, 1, [&](size_t k0, size_t k1) {
-                body(k0, k1);
-                if (t) reach(0, all, k0, k1, line_of, true);
-                else reach(lp[k0], lp[k1 - 1] + 1, k0, k1, line_of, false);
-            });
-        else body(0, count), reach(0, all, 0, count, line_of, true);
+            for (uint64_t u0 = 0, u1 = 0; next_band(from.get(), count, u0, u1);)
+                ParallelBlocks(u1 - u0, 1, [&](size_t a, size_t b) {
+                    const size_t k0 = u0 + a, k1 = u0 + b;
+                    body(k0, k1);
+                    if (t) reach(0, all, k0, k1, line_of, true);
+                    else reach(lp[k0], lp[k1 - 1] + 1, k0, k1, line_of, false);
+                });
+        else {
+            for (uint64_t u0 = 0, u1 = 0; next_band(from.get(), count, u0, u1);) body(u0, u1);
+            reach(0, all, 0, count, line_of, true);
+        }
         return true;
     }
 
@@ -2253,7 +2394,7 @@ bool scatter_t(MatrixBase& a, const Targets& to, const ScatterValues& values) {
     // vector's v[::2] = w; one thread: 10^6 int8 1.7 ms, NumPy 0.15) or the writer holds what it is given (a file written
     // whole and once). Pieces need places that do not repeat; bits' pieces begin in a word of their own.
     constexpr uint64_t kPiece = uint64_t{1} << 15;
-    const uint64_t parts = (nl == 1 || !out.direct()) && na >= 2 * kPiece && (whole || increasing(at)) ? (na + kPiece - 1) / kPiece : 1;
+    const uint64_t parts = (nl == 1 || !out.direct()) && na >= 2 * kPiece && (whole || increasing(at) || falling(at)) ? (na + kPiece - 1) / kPiece : 1;
     const auto begin = [&](uint64_t q) -> uint64_t {  // part q's first place
         uint64_t k = q * kPiece;
         if (q == 0 || q >= parts) return q == 0 ? 0 : na;
@@ -2263,7 +2404,7 @@ bool scatter_t(MatrixBase& a, const Targets& to, const ScatterValues& values) {
     };
     // The line's W that places [p0, p1) lie in (a line written whole takes its padding too).
     const auto held = [&](uint64_t p0, uint64_t p1) -> std::pair<uint64_t, uint64_t> {
-        const auto [lo, hi] = parts == 1 ? ends(at) : std::minmax({at[p0], at[p1 - 1]});
+        const auto [lo, hi] = parts == 1 ? ends(at) : rising_pair(at[p0], at[p1 - 1]);
         if constexpr (!kBits) return {a0 + lo, a0 + hi + 1};
         else return {word_of(lo), whole && hi + 1 == d->base_cols() ? width : word_of(hi) + 1};
     };
@@ -2298,7 +2439,7 @@ bool scatter_t(MatrixBase& a, const Targets& to, const ScatterValues& values) {
     const auto work = [&](size_t q0, size_t q1) {
         body(q0, q1);
         if (!out.direct()) return;
-        const auto [lo, hi] = std::minmax({lines[q0 / parts], lines[(q1 - 1) / parts]});
+        const auto [lo, hi] = rising_pair(lines[q0 / parts], lines[(q1 - 1) / parts]);
         const uint64_t p0 = parts == 1 ? 0 : begin(q0), p1 = parts == 1 ? na : begin(q1);
         const auto [w0, w1] = parts == 1 ? whole_line : held(p0, p1);
         out.wrote(lines_run(*d, lo, hi, parts == 1 ? q1 - q0 : 1, {w0 * sizeof(W), w1 * sizeof(W)}), p1 - p0);
@@ -2308,9 +2449,15 @@ bool scatter_t(MatrixBase& a, const Targets& to, const ScatterValues& values) {
     // took 17 s on one thread, ten took 2.3 s on all.)
     const MemoryMapper& stored = *d->require_mapper();
     const uint64_t waits = !stored.is_heap() && stored.get_data_size() >= core::explicit_read_min_bytes() ? 4096 / sizeof(W) : 0;
-    if (nl == 1 || whole || increasing(lines))
-        ParallelBlocks(nl * parts, std::max(waits, kBits && run && spread.place <= 1 ? words_of(a_part) : a_part), work);
-    else work(0, nl * parts);
+    const bool side_by_side = nl == 1 || whole || increasing(lines);
+    if (from) from->open(nl * parts, nl == 1 ? 1 : parts, [&](uint64_t q) { return nl == 1 ? begin(q) * spread.place : q / parts * from->line_values(); },
+                         plan.working());
+    for (uint64_t u0 = 0, u1 = 0; next_band(from.get(), nl * parts, u0, u1);) {
+        if (side_by_side)
+            ParallelBlocks(u1 - u0, std::max(waits, kBits && run && spread.place <= 1 ? words_of(a_part) : a_part),
+                           [&](size_t a, size_t b) { work(u0 + a, u0 + b); });
+        else work(u0, u1);
+    }
     out.finish(), left.done();
     return true;
 }

@@ -294,12 +294,12 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
         const uint64_t bytes = ObjectFactory::storage_bytes(shape), have = a.require_mapper()->get_data_size();
         if (s == Structure::DENSE ? have >= bytes : have == bytes) {
             const MatrixBase* in[] = {&a};
-            EntryCost cost(in);
+            EntryCost cost(in, core::copy_held(*a.require_mapper()), Work::wanted);
             const core::StoreId id = cost.result(shape, core::How::Once, in);  // (written whole below: nothing to clear)
             core::Plan plan = entry_plan(cost);
             auto out = plan.make(id);
             debug_trace::set_last("pack_as.same_class_copy");
-            core::copy_into(*out->require_mapper(), *a.require_mapper());
+            core::copy_into(*out->require_mapper(), *a.require_mapper(), plan.working());
             return out;
         }
     }

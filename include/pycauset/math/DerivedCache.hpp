@@ -64,25 +64,32 @@ inline std::string view_key(const MatrixBase& m, const char* quantity, const std
     return key;
 }
 
+// "No read", asked first: the storage that keeps m's derived values, null where none does. Not a window's, and not a
+// written lazy closure's: it holds its own values (materialized) but keeps C's bit storage as its mapper, shared
+// with C's other closures, and a write to one closure would answer for every other.
+inline std::shared_ptr<MemoryMapper> keeper(const MatrixBase& m) {
+    if (m.is_subview()) return nullptr;
+    if (const auto* v = cls::bit_view(m); v && v->is_materialized()) return nullptr;
+    return m.shared_mapper();
+}
+// The value kept there under `key` (in `slot`), null where there is none.
+template <typename V>
+const V* find(const MemoryMapper& keeper, const std::string& key, std::any& slot) {
+    return keeper.cache_get(key, slot) ? std::any_cast<V>(&slot) : nullptr;
+}
+
 // compute() through the cache of m's storage when `on` and keep(result) allows; Held is the
 // stored (shared, copyable) form.
 template <typename Held, typename F, typename ToHeld, typename FromHeld, typename Keep>
 auto cached_if(bool on, const MatrixBase& m, const char* quantity, const std::string& params, F&& compute, ToHeld&& to_held,
                FromHeld&& from_held, Keep&& keep) -> decltype(compute()) {
-    if (!on || m.is_subview()) return compute();
-    // A written lazy closure holds its own values (materialized) but keeps C's bit storage as
-    // its mapper, shared with C's other closures: no entry, or a write to one closure would
-    // answer for every other.
-    if (const auto* cl = cls::bit_view(m); cl && cl->is_materialized()) return compute();
-    const auto mapper = m.shared_mapper();
+    const auto mapper = on ? keeper(m) : nullptr;
     if (!mapper) return compute();
     const std::string key = view_key(m, quantity, params);
     std::any hit;
-    if (mapper->cache_get(key, hit)) {
-        if (const Held* h = std::any_cast<Held>(&hit)) {
-            hits().fetch_add(1, std::memory_order_relaxed);
-            return from_held(*h);
-        }
+    if (const Held* h = find<Held>(*mapper, key, hit)) {
+        hits().fetch_add(1, std::memory_order_relaxed);
+        return from_held(*h);
     }
     const uint64_t version = mapper->version();
     auto fresh = compute();

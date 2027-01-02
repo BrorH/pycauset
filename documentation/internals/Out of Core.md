@@ -237,6 +237,8 @@ and recorded in the kernel log (`pc.last_io_trace`'s `kernels`): `io.explicit`, 
 | `mapped: fits in memory` | the file and the memory reserve fit in the available memory: the mapping reads it from the file cache at memory speed |
 | `mapped: no read handle (...)` | a file below 64 MiB when it was mapped (`small when mapped`), a file that fitted when it was mapped and was renamed over since (`renamed since mapped`, Linux, whose descriptor for such a file is opened by name on its first explicit read: one kept per object would reach the process's limit), on a volume with sectors above 4 KiB (`sector size`, Windows), or the handle could not be opened (`reopen failed`) |
 | `mapped: small` | below 64 MiB now (the minimum was raised after the file was mapped) |
+| `mapped: a window of the file` | the walk's rows are not laid out from the storage's first byte (`A[5:, 7:] @ v`) |
+| `mapped: a walk that stays in the mapping` | the walk's style has no explicit path in the table (`io::Style::Mapped`, `Rewritten`). The value reader's own rows (`Reached`) are not logged: it opens that walk beside its others and may never take it |
 | `explicit` | otherwise (out of core, Windows and Linux) |
 
 The rule and the reader are the same on both systems; only the lowest call differs. On Windows the

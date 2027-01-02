@@ -45,12 +45,12 @@ private:
     friend class StoredRows;
     friend class HeldPiece;
     friend class HeldTiles;
-    friend struct PathOfTest;  // (tests/test_stored_rows.cpp: a file of its own)
     void of_file(const MemoryMapper* storage, const access::Layout& L, Style style, uint64_t r0, uint64_t r1);  // (the table read)
     void of_file(const MatrixBase* m, const access::Layout& L, Style style, uint64_t r0, uint64_t r1);
     core::ReadRoute route_;
     bool pieces_ = false;
     bool ahead_ = false;   // in the mapping: the next piece asked for, the used ones let go
+    bool whole_ = false;   // in the mapping: its bytes stay in memory whole (asked once: StoredRows::keep_from)
     bool again_ = false;   // (the walk is made again)
     bool asked_ = false;   // path_of made it
 };
