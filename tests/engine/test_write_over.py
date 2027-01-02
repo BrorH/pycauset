@@ -18,14 +18,18 @@ OVER = "io.write.explicit, over the file's values"
 
 @pytest.fixture(autouse=True)
 def past_memory():
-    """Files past a room of 4 MB, read and written explicitly from 1 MB on."""
+    """Files past a room of 4 MB, read and written explicitly from 1 MB on, and no part of one kept in memory: Windows
+    keeps one where there is room, more of it once earlier tests' files are let go, and a walk reads that part through
+    the mapping."""
     reads = nat._explicit_reads()
     kept = nat._set_derived_cache(False)
     nat._set_explicit_reads(reads[0], MB)
+    nat._set_io_hints(True, True, False)
     threads = pc.get_num_threads()
     with pinned_room(4 * MB):
         yield
     pc.set_num_threads(threads)
+    nat._set_io_hints(True, True, True)  # (the defaults; no getter)
     nat._set_explicit_reads(*reads)
     nat._set_derived_cache(kept)
 
@@ -252,8 +256,7 @@ def test_the_matrix_assigned_from_is_read_from_its_file_once(name, target, tmp_p
     y = x[key] + 1000
     with pinned_room(400 * MB):
         a = pc.matrix(x)
-    # (Always: whether a file fits is not the question here, and a pinned room may grow as held files are let go.)
-    nat._set_explicit_reads(2, MB)
+    nat._set_explicit_reads(2, MB)  # (always: whether a file fits is not the question here)
     with pinned_room(2 * MB):
         if target != "in memory":
             a = pc.matrix(x)
