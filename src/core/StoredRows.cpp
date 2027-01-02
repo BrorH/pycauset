@@ -136,7 +136,7 @@ uint64_t StoredRows::widest() const {
 
 uint64_t StoredRows::keep_from() const {
     const auto& s = pieces_.starts;
-    if (!layout_.file || s.size() <= 2) return UINT64_MAX;  // (one piece: nothing to let go before its use)
+    if (!layout_.file || path_.whole_ || s.size() <= 2) return UINT64_MAX;  // (one piece: nothing to let go before its use)
     const uint64_t b0 = begin_of(s.front()), b1 = end_of(s.front(), s.back());
     const uint64_t k = core::Plan::keep(layout_.base + (b0 - layout_.origin), b1 - b0, kInFlight);
     if (k >= b1 - b0) return UINT64_MAX;  // the walk's rows stay in memory whole

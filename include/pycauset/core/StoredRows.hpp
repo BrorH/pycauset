@@ -334,6 +334,7 @@ public:
     class Cursor {
     public:
         Cursor(const StoredRows& rows, const Path& path);
+        explicit Cursor(const StoredRows& rows) : Cursor(rows, rows.path_) {}  // (on the rows' own path, their buffers from the plan)
         ~Cursor();
         Cursor(const Cursor&) = delete;
         Cursor& operator=(const Cursor&) = delete;

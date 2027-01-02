@@ -274,7 +274,8 @@ void Path::of_file(const MemoryMapper* storage, const access::Layout& L, Style s
     if (row.file != How::Read) return;
     r1 = std::min(r1, L.stored_rows());
     const uint64_t at = L.offset(r0);
-    pieces_ = reads() || (ahead_ && !stays(data + at, L.offset(r1) - at));
+    whole_ = ahead_ && !reads() && stays(data + at, L.offset(r1) - at);
+    pieces_ = reads() || (ahead_ && !whole_);
 }
 
 void Path::of_file(const MatrixBase* m, const access::Layout& L, Style style, uint64_t r0, uint64_t r1) {

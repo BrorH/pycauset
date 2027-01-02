@@ -50,6 +50,7 @@ private:
     core::ReadRoute route_;
     bool pieces_ = false;
     bool ahead_ = false;   // in the mapping: the next piece asked for, the used ones let go
+    bool whole_ = false;   // in the mapping: its bytes stay in memory whole (asked once: StoredRows::keep_from)
     bool again_ = false;   // (the walk is made again)
     bool asked_ = false;   // path_of made it
 };

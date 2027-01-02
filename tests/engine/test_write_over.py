@@ -252,6 +252,8 @@ def test_the_matrix_assigned_from_is_read_from_its_file_once(name, target, tmp_p
     y = x[key] + 1000
     with pinned_room(400 * MB):
         a = pc.matrix(x)
+    # (Always: whether a file fits is not the question here, and a pinned room may grow as held files are let go.)
+    nat._set_explicit_reads(2, MB)
     with pinned_room(2 * MB):
         if target != "in memory":
             a = pc.matrix(x)
@@ -261,14 +263,17 @@ def test_the_matrix_assigned_from_is_read_from_its_file_once(name, target, tmp_p
         hold = a.T if target == "shared" else None
         values = pc.matrix(y) if y.ndim == 2 else pc.vector(y)
         keys = {nat._storage_key(a)[0]}
-        (read, mapped), _ = _sources(lambda: a.__setitem__(key, values), keys)
+        if y.ndim == 2:  # (however much room there was: from a file)
+            pc.save(values, tmp_path / "b.pycauset")
+            values = pc.load(tmp_path / "b.pycauset")
+        (read, mapped), log = _sources(lambda: a.__setitem__(key, values), keys)
     x0, want = x.T, x.copy()
     want[key] = y
     np.testing.assert_array_equal(np.asarray(a), want)
     if hold is not None:
         np.testing.assert_array_equal(np.asarray(hold), x0)
     if y.ndim == 2:  # (a vector's values are laid out in a storage of the call's first)
-        assert y.nbytes <= read <= y.nbytes * 1.08 and mapped == 0  # (a page more at each end of a band of 64 KiB)
+        assert y.nbytes <= read <= y.nbytes * 1.08 and mapped == 0, (read, mapped, log)  # (a page a band more)
 
 
 @pytest.mark.parametrize("dtype", ["bool", "int8", "float16", "complex128"])
@@ -289,6 +294,25 @@ def test_values_by_bands_are_the_values(dtype, shape):
             view[k] = values
             t[pc.matrix(k) if name == "matrix mask" else k] = pc.matrix(values) if values.ndim == 2 else values
             np.testing.assert_array_equal(np.asarray(t), view, err_msg=f"{name} turned={turned}")
+
+
+@pytest.mark.parametrize("key", [np.s_[:, 3:-2], slice(None, None, -1)])
+def test_bands_of_a_few_long_lines_stay_in_the_grant(key):
+    """Two bands are in hand, each of whole lines: lines too long for that come through the mapping, as they did."""
+    x = _values((4, 1_500_000), "float64")
+    with pinned_room(8 * MB):
+        nat._set_explicit_writes(0)  # (the shared writer's own stripes are not the question)
+        try:
+            a, b = pc.matrix(x), pc.matrix(x[key] + 1000)
+            nat._account_check(True)
+            a[key] = b
+            account = nat._plan_account()
+        finally:
+            nat._account_check(False)
+            nat._set_explicit_writes(1)
+    x[key] += 1000
+    np.testing.assert_array_equal(np.asarray(a), x)
+    assert account["grown"] <= account["claimed"] + 3 * MB, account
 
 
 def test_a_walk_that_stays_in_the_mapping_says_so():

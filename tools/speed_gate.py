@@ -125,6 +125,20 @@ for rows, cols in ((1 << 16, 1), (1 << 14, 4), (1, 1 << 16)):
                 CASES[f"{name}: +1"] = (f"({one},)", COMPUTED.format(f"o[0]{turned} + 1"))
                 CASES[f"{name}: astype f32"] = (f"({one},)", COMPUTED.format(f"o[0]{turned}.astype('float32')"))
 
+# Small assignments, which people make in loops: their cost is their setup.
+for dt in ("bool", "float64"):
+    m = f"pc.matrix((rng.random((32, 32)) * 2).astype('{dt}'))"
+    for name, key, values in (
+        ("whole", "slice(None)", m),
+        ("window", "(slice(1, None), slice(1, None))", m + "[1:, 1:].copy()"),
+        ("rows", "np.arange(0, 32, 2)", m + "[::2].copy()"),
+        ("cols", "(slice(None), np.arange(0, 32, 2))", m + "[:, ::2].copy()"),
+        ("mask", "pc.matrix(np.arange(1024).reshape(32, 32) % 2 == 0)", m + "[:16].reshape(512).copy()"),
+        ("pairs", "(np.arange(32), np.arange(32))", m + "[0].copy()"),
+        ("one value", "(3, 4)", "True"),
+    ):
+        CASES[f"{dt} 32x32 A[{name}] = B"] = (f"({m}, {key}, {values})", "o[0].__setitem__(o[1], o[2])")
+
 # Linear algebra (the BLAS / LAPACK calls) at n = 128, every BLAS type.
 SQ = "pc.matrix((lambda a: a @ a.conj().T + 128 * np.eye(128))(rng.random((128, 128)) + {im}).astype('{dt}'))"
 for dt, im in (("float32", "0"), ("float64", "0"), ("complex64", "1j * rng.random((128, 128))"),
