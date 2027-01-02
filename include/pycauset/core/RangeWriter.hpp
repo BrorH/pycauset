@@ -158,6 +158,9 @@ public:
     // bound's floor, one open per worker past it, the full queue and the writers' own, no more than the file has.
     // The plan's peak names it (core::Decision::writing).
     static uint64_t most_held(uint64_t bytes);
+    // The budget had less than least_held() for this sink: it queues nothing, so a producer that fills one stripe at a
+    // time holds one.
+    bool tight() const { return tight_; }
     // `scattered`: choose_write_route's. `read_back`: the caller reads bytes it has put (read());
     // the stripes are then written through the file cache (Windows: the file's own handle, as a
     // spill), coherent with the mapping.
@@ -214,9 +217,10 @@ private:
     size_t queued_ = 0;
     // The queue's and the writers' stripes in the memory budget (a claim of up to kQueue + kWriters
     // stripes: 288 MB on Linux, beside the open stripes their caller claims, access::bands); the
-    // queue holds what was granted (at least 2 stripes).
+    // queue holds what was granted (at least 2 stripes; tight(): none).
     std::unique_ptr<budget::Claim> claim_;
     size_t queue_cap_ = 0;
+    bool tight_ = false;
     // The bound (rule 1): bytes held in open stripes, against bound_.
     std::vector<std::atomic<uint8_t>> spilled_;  // per stripe: its pieces go through the mapping
     std::vector<std::atomic<int>> pins_;         // per stripe: pieces being written into it, or read (spill() leaves it)

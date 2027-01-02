@@ -1,6 +1,6 @@
-"""What the shared writer can do beside a new file (core/RangeWriter.hpp): write over a file that holds values (`A += x`,
-`A[...] = B`), and put a write in part into the copy it needs first, while the copy is made (core::CopyEdit). Each byte
-then goes to the disk once, none through the mapping, and the plan says so."""
+"""What the shared writer can do beside a new file (core/RangeWriter.hpp): write over a file that holds values
+(`A += x`, `A[...] = B`), and put a write in part into the copy it needs first, while the copy is made
+(core::CopyEdit). Each byte then goes to the disk once, none through the mapping, and the plan says so."""
 import functools
 
 import pycauset as pc
@@ -32,7 +32,9 @@ def past_memory():
 
 def _values(shape, dtype, seed=0):
     x = np.random.default_rng(seed).integers(0, 90, shape)
-    return x % 2 == 0 if dtype == "bool" else (x + 1j * x[::-1]).astype(dtype) if "complex" in dtype else x.astype(dtype)
+    if dtype == "bool":
+        return x % 2 == 0
+    return (x + 1j * x[::-1]).astype(dtype) if "complex" in dtype else x.astype(dtype)
 
 
 def _traffic(call, m):
@@ -118,7 +120,8 @@ def _selections(n, m, rng):
     }
 
 
-SHAPES = {"square": (1200, 1200), "one row": (1, 1500007), "one column": (1500007, 1), "narrow": (500009, 3), "wide": (3, 500009)}
+SHAPES = {"square": (1200, 1200), "one row": (1, 1500007), "one column": (1500007, 1), "narrow": (500009, 3),
+          "wide": (3, 500009)}
 
 
 @pytest.mark.parametrize("shape", SHAPES)
@@ -201,3 +204,24 @@ def test_the_ledger_has_the_read_of_a_written_matrix(key):
         entries = nat._io_ledger_stop()
     mine = [e for e in entries if e["key"] == nat._storage_key(values)[0]]
     assert sum(e["read"] + e["mapped_read"] for e in mine) == np.asarray(values).nbytes
+
+
+@pytest.mark.parametrize("name", ["mask", "matrix mask", "window"])
+def test_with_little_room_such_a_write_holds_what_it_claims(name, tmp_path):
+    """The writer's own stripe is in the copy's grant: nothing is queued beside it."""
+    n = 4000
+    x = _values((n, n), "float64")
+    pc.save(pc.matrix(x), tmp_path / "a.pycauset")
+    mask = np.random.default_rng(7).random((n, n)) < 0.5
+    key = {"mask": mask, "matrix mask": pc.matrix(mask), "window": np.s_[100 : n - 100, :]}[name]
+    with pinned_room(16 * MB):
+        a = pc.load(tmp_path / "a.pycauset")
+        nat._account_check(True)
+        try:
+            a[key] = -1.0
+            account = nat._plan_account()
+        finally:
+            nat._account_check(False)
+    x[mask if "mask" in name else key] = -1.0
+    assert np.array_equal(np.asarray(a), x)
+    assert account["claimed"] <= 20 * MB and account["grown"] <= account["claimed"] + 3 * MB, account

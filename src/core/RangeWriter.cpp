@@ -163,8 +163,10 @@ static void copy_into(MemoryMapper& m, const char* from, size_t bytes, const Mem
     const uint64_t a = w.route().file_offset;
     constexpr uint64_t kPart = uint64_t{1} << 20;
     static_assert(RangeWriter::kStripe % kPart == 0);
-    const uint64_t blocks = std::max<uint64_t>(32, 4 * ThreadPool::get_num_threads());  // (ParallelBlocks')
-    const uint64_t piece = file ? std::min(copy_piece(bytes), std::max(down(held / 2), kPart)) : io::kStreamPieceBytes;
+    const uint64_t blocks = std::max<uint64_t>(32, 4 * ThreadPool::get_num_threads());  // (ParallelFor shares 32 or more)
+    // (A tight sink's one stripe is held out of the copy's grant, and the next is opened when it is written.)
+    const uint64_t stripe = w.tight() ? RangeWriter::kStripe : 0;
+    const uint64_t piece = file ? std::min(copy_piece(bytes), std::max(down((held - std::min(held, stripe)) / 2), kPart)) : io::kStreamPieceBytes;
     io::StoredRows(L, io::pieces_by_bytes(L, 0, bytes, 1, piece), io::Passes::once, {},
                    route.explicit_route() ? &route : nullptr).for_each([&](const io::RowPiece& q) {
         if (!w.explicit_route() && !edit) {
@@ -175,16 +177,15 @@ static void copy_into(MemoryMapper& m, const char* from, size_t bytes, const Mem
         // Parts of the file, none across two stripes: no buffer of its own. (1 MiB; enough of them for every thread where the
         // piece is small, a power of two.)
         for (uint64_t r0 = q.r0, r1; r0 < q.r1; r0 = r1) {
-            r1 = edit ? edit->ready(r0, q.r1) : q.r1;
+            r1 = stripe ? std::min<uint64_t>(q.r1, ((a + r0) / stripe + 1) * stripe - a) : q.r1;
+            if (edit) r1 = edit->ready(r0, r1);
             const uint64_t part = std::bit_floor(std::clamp<uint64_t>((r1 - r0) / blocks, uint64_t{1} << 14, kPart)), k0 = (a + r0) / part;
-            ParallelBlocks(static_cast<size_t>((a + r1 - 1) / part - k0 + 1), part, [&](size_t from_k, size_t to_k) {
-                for (size_t k = from_k; k < to_k; ++k) {
-                    const uint64_t lo = std::max(a + r0, (k0 + k) * part) - a, hi = std::min(a + r1, (k0 + k + 1) * part) - a;
-                    char* const p = w.get(lo, hi - lo);
-                    std::memcpy(p, q.data + (lo - q.r0), static_cast<size_t>(hi - lo));
-                    if (edit) edit->write(p, lo, hi);
-                    w.put(p, lo, hi - lo);
-                }
+            ParallelFor(0, static_cast<size_t>((a + r1 - 1) / part - k0 + 1), [&](size_t k) {
+                const uint64_t lo = std::max(a + r0, (k0 + k) * part) - a, hi = std::min(a + r1, (k0 + k + 1) * part) - a;
+                char* const p = w.get(lo, hi - lo);
+                std::memcpy(p, q.data + (lo - q.r0), static_cast<size_t>(hi - lo));
+                if (edit) edit->write(p, lo, hi);
+                w.put(p, lo, hi - lo);
             });
         }
     });
@@ -238,12 +239,15 @@ RangeWriter::RangeWriter(MemoryMapper& m, bool whole, bool scattered, bool read_
     } else {
         held_claims_.push_back(std::make_unique<budget::Claim>(0, floor + slack));
         roomy = held_claims_.back()->bytes() >= floor + slack;
+        tight_ = held_claims_.back()->bytes() < least_held(r_.size);
         bound_.store(std::max(floor, held_claims_.back()->bytes() > slack ? held_claims_.back()->bytes() - slack : 0));
     }
     // (No more than the file has past the open ones. All of both granted: the whole queue.)
     const uint64_t queued = most_held(r_.size) - std::min(most_held(r_.size), floor + slack);
     claim_ = std::make_unique<budget::Claim>(0, queued);
-    queue_cap_ = roomy && claim_->bytes() >= queued
+    // (Tight: a complete stripe is on the disk before its worker goes on, none waits in memory.)
+    queue_cap_ = tight_ ? 1
+                 : roomy && claim_->bytes() >= queued
                      ? kQueue
                      : std::clamp<size_t>(static_cast<size_t>(claim_->bytes() / kStripe), kWriters + 2, kQueue + kWriters) - kWriters;
     for (int t = 0; t < kWriters; ++t) threads_.emplace_back([this] { writer(); });

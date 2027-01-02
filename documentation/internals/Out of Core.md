@@ -353,8 +353,9 @@ call waited (33 s, 85% of it blocked there, against r2's 17 s). In file order at
   budget. A producer's order (column blocks, tiles, a shuffle) changes its speed only, never its
   bytes, and nothing fails for it (`tests/test_range_writer.cpp`;
   `explicit_write_spilled_stripes`, `explicit_write_held_peak`). Where the budget does not grant the
-  bound whole, the queue of complete stripes shrinks with its own claim, to two stripes beside the writers' at
-  least (about 40 MB on 4 threads).
+  bound whole, the queue of complete stripes shrinks with its own claim. Where it has less than a stripe per
+  worker and two more, nothing is queued: a complete stripe is on the disk before its worker goes on, and a
+  copy (`copy_into`) fills one stripe at a time and takes it out of its own grant.
 - **Builders that read their own rows back** (the closure and transitive percolation: each row,
   from the last up, ORs rows above it) open the sink with `read_back`: `RangeWriter::read` (and
   `io::Bits::row`) copies a range from its stripe while the sink holds it (open, or complete and
