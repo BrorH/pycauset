@@ -223,10 +223,9 @@ def operator_errors() -> list[str]:
         if not set(reads.replace(" ", "").split("|")) <= {"Once", "Product", "Factor", "Iterative"}:
             out.append(f"{where}: {label}: unknown read class in {reads!r}")
         named = set(routes.replace(" ", "").split("|"))
-        if named - ROUTES - MOVED and routes not in ("Unrouted", "Moves"):
+        if named - ROUTES - MOVED and routes != "Unrouted":
             out.append(f"{where}: {label}: unknown step in {routes!r} (one or more of "
-                       f"{', '.join(sorted(ROUTES | MOVED))}, one in a style ({', '.join(STYLES)}), or "
-                       f"Unrouted or Moves alone)")
+                       f"{', '.join(sorted(ROUTES | MOVED))}, one in a style ({', '.join(STYLES)}), or Unrouted alone)")
         if exempt and reads != "Once":
             out.append(f"{where}: {label}: exempt from the meter and given a read class: one or the other")
     engine = engine_labels()
