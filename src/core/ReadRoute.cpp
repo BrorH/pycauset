@@ -386,10 +386,14 @@ void read_lanes(const ReadRoute& r, char* p, uint64_t origin, const std::vector<
 }
 }  // namespace
 
-StoredRows::Cursor::Cursor(const StoredRows& rows, const Path& path) : s_(rows), r_(path.route_) {
-    const char* const first = rows.layout_.base ? rows.layout_.base - rows.layout_.origin : nullptr;
-    if (path.asked_ && !rows.layout_.file && !r_.data) r_.data = first, r_.size = rows.layout_.bytes;  // (in memory)
-    if (first && first != r_.data)
+StoredRows::Cursor::Cursor(const StoredRows& rows, const Path& path)
+    : s_(rows), r_([&] {
+          core::ReadRoute r = path.route_;
+          if (path.asked_ && !rows.layout_.file && !r.data && rows.layout_.base)  // (in memory: where the rows are)
+              r.data = rows.layout_.base - rows.layout_.origin, r.size = rows.layout_.bytes;
+          return r;
+      }()) {
+    if (rows.layout_.base && rows.layout_.base - rows.layout_.origin != r_.data)
         throw std::logic_error("StoredRows::Cursor: the route is another storage's");
 #ifndef _WIN32
     if (r_.explicit_route()) {
