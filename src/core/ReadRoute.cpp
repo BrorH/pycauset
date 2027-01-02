@@ -255,7 +255,8 @@ bool stays(const char* p, uint64_t bytes) { return core::Plan::keep(p, bytes, kI
 void Path::of_file(const MemoryMapper* storage, const access::Layout& L, Style style, uint64_t r0, uint64_t r1) {
     const Row& row = kPaths[static_cast<size_t>(style)];
     again_ = row.passes == Passes::Again, ahead_ = row.mapping == How::Ahead;
-    const char* const data = route_.data;
+    const char* const data = L.base ? L.base - L.origin : nullptr;
+    route_.data = data, route_.size = L.bytes;
     if (row.file == How::Ahead || !storage || !data || storage->get_data(PYCAUSET_READ) != data) return;
     route_ = route_of(*storage);
     if (row.file != How::Read) return;
@@ -386,7 +387,9 @@ void read_lanes(const ReadRoute& r, char* p, uint64_t origin, const std::vector<
 }  // namespace
 
 StoredRows::Cursor::Cursor(const StoredRows& rows, const Path& path) : s_(rows), r_(path.route_) {
-    if (rows.layout_.base && rows.layout_.base - rows.layout_.origin != r_.data)
+    const char* const first = rows.layout_.base ? rows.layout_.base - rows.layout_.origin : nullptr;
+    if (path.asked_ && !rows.layout_.file && !r_.data) r_.data = first, r_.size = rows.layout_.bytes;  // (in memory)
+    if (first && first != r_.data)
         throw std::logic_error("StoredRows::Cursor: the route is another storage's");
 #ifndef _WIN32
     if (r_.explicit_route()) {

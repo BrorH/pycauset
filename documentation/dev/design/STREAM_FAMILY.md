@@ -103,9 +103,9 @@ A path depends on the storage and the direction alone.
   running value from one to the next: the page visits of a band, and a buffer that stays in a cache (a band's whole rows
   are 32 MB at 8,000 float64). The columns right of the band, which the storage holds along the rows, are read where they lie.
 - **Operands stored as the result is, all in memory,** go over the storage in one flat span (`map::flat_walk`); one read
-  from a file sets up the stored-rows walk. To take back at step 3 (F7, the path table): asking each operand's read route
-  and the loop's setup cost `&` of 32 x 32 bits about 200 instructions a call more than before the loop (dense) or 450
-  (causal), of about 19,000 (`bit_words_small` in `benchmarks/db`).
+  from a file sets up the stored-rows walk. Operands in memory ask the path table
+  nothing (`core::detail::in_file`): `&` of 32 x 32 bits is about 150 instructions a call fewer than when each asked for its
+  read route (dense 15,037 to 14,898, causal 16,207 to 16,055).
 - **Short rows** of bits or of a window (at most 64 values): several rows gathered, then stepped.
 - **Any other row** is cut into spans of values, bits and constants.
 - **A row over 65,536 values**, along the rows or as one line, is read and written piece by piece; no whole row is held

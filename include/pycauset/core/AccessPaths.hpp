@@ -46,9 +46,6 @@ private:
     friend class HeldPiece;
     friend class HeldTiles;
     friend struct PathOfTest;  // (tests/test_stored_rows.cpp: a file of its own)
-    explicit Path(const access::Layout& L) : asked_(true) {  // (used where it is)
-        route_.data = L.base ? L.base - L.origin : nullptr, route_.size = L.bytes;
-    }
     void of_file(const MemoryMapper* storage, const access::Layout& L, Style style, uint64_t r0, uint64_t r1);  // (the table read)
     void of_file(const MatrixBase* m, const access::Layout& L, Style style, uint64_t r0, uint64_t r1);
     core::ReadRoute route_;
@@ -63,12 +60,14 @@ private:
 // storage's first one (a stepped window) are used in the mapping.
 // Bytes in memory ask nothing.
 inline Path path_of(const MemoryMapper* storage, const access::Layout& L, Style style, uint64_t r0 = 0, uint64_t r1 = UINT64_MAX) {
-    Path p(L);
+    Path p;
+    p.asked_ = true;
     if (L.file) p.of_file(storage, L, style, r0, r1);
     return p;
 }
 inline Path path_of(const MatrixBase* m, const access::Layout& L, Style style, uint64_t r0 = 0, uint64_t r1 = UINT64_MAX) {
-    Path p(L);
+    Path p;
+    p.asked_ = true;
     if (L.file) p.of_file(m, L, style, r0, r1);
     return p;
 }
