@@ -20,13 +20,15 @@
 using namespace pycauset;
 
 // The path of a file that the test opened itself (path_of takes an engine's storage).
-struct pycauset::io::PathOfTest {
+namespace pycauset::io {
+struct PathOfTest {
     static Path make(const core::ReadRoute& route) {
         Path p;
         p.route_ = route, p.asked_ = true;
         return p;
     }
 };
+}  // namespace pycauset::io
 
 namespace {
 
