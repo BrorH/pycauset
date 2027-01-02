@@ -64,7 +64,7 @@ def _never_under(call, room):
 @pytest.mark.parametrize("label", sorted(set(routes.CASES) - {"build"}))
 @pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
 def test_a_preview_is_never_under_the_run(label, lazy, o, tmp_path):
-    with contextlib.nullcontext() if lazy else eager():
+    with lazy_results(lazy):
         _never_under(lambda: routes.CASES[label](o, tmp_path), 1 << 40)
 
 
@@ -256,7 +256,7 @@ def test_no_operation_writes_in_a_preview(label, lazy, sized, tmp_path):
         pc.materialize(x + x)
         routes.CASES[label](o, tmp_path)
 
-    with contextlib.nullcontext() if lazy else eager():
+    with lazy_results(lazy):
         for call in (lambda: routes.CASES[label](o, tmp_path), after_a_step):
             try:
                 nat._plan_preview(call, 1 << 40)
@@ -296,7 +296,7 @@ def test_a_preview_writes_nothing_of_the_users(name, dtype, lazy, shared):
     c = pc.matrix((np.random.default_rng(3).random((n, n)) < 0.5).astype(dtype))
     other = c.copy() if shared else None
     before = np.asarray(c).tobytes()
-    with contextlib.nullcontext() if lazy else eager():
+    with lazy_results(lazy):
         with contextlib.suppress(TypeError):  # (an in-place operation its dtype cannot hold)
             nat._plan_preview(lambda: write(c, a), 1 << 40)
     assert np.asarray(c).tobytes() == before

@@ -27,7 +27,7 @@ from pycauset import spacetime, synthetic
 import numpy as np
 import pytest
 
-from tests.conftest import eager
+from tests.conftest import eager, lazy_results
 
 nat = pc._native
 ROUTES = tuple(nat._work_routes())
@@ -101,8 +101,8 @@ def _file(save, load=None):
 
 
 def _lazy(o, t):
-    nat._set_lazy(True)  # (the caller's `eager` turns it back)
-    pc.materialize(o.A + o.B)
+    with lazy_results():
+        pc.materialize(o.A + o.B)
 
 
 def _drawn(o, t):

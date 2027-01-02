@@ -123,6 +123,18 @@ def _no_ctrl_c_timer_left_running():
     assert not left, "the test left a threading.Timer running: its Ctrl-C would land in a later test"
 
 
+@pytest.fixture(autouse=True)
+def _lazy_setting_left_as_found():
+    """A test that changes lazy evaluation puts it back: one left it on, and every later test of the PYCAUSET_LAZY=0
+    round ran with lazy results. The test that leaves it changed fails, by name."""
+    native = pc._native
+    before = native._get_lazy()
+    yield
+    after = native._get_lazy()
+    native._set_lazy(before)
+    assert after == before, f"the test left lazy evaluation {'on' if after else 'off'}"
+
+
 @contextlib.contextmanager
 def lazy_results(on=True):
     """Inside: lazy evaluation on (or off), whatever PYCAUSET_LAZY says."""
