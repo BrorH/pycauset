@@ -163,3 +163,208 @@ def test_a_matrix_function_reads_its_operand_into_one_copy(f, make, dtype):
     getattr(pc, f)(a)
     log = nat._debug_kernel_log_stop()
     assert any(k.startswith(f"cpu.{f}") for k in log) and "convert.map" not in log
+
+
+def _in_files(f):
+    """f() with every object it makes in a file."""
+    nat._set_thread_placement(0)
+    try:
+        return f()
+    finally:
+        nat._set_thread_placement(-1)
+
+
+def _values(dtype, *shape):
+    x = np.random.default_rng(5).integers(-4, 5, shape)
+    if dtype == "bool":
+        return x > 0
+    if np.dtype(dtype).kind in "fc":
+        x = x / 8 + (1j * x[::-1] if dtype.startswith("complex") else 0)
+    return x.astype(dtype)
+
+
+@pytest.mark.parametrize("name", ["sum", "mean", "nanmean"])
+@pytest.mark.parametrize("axis", [0, 1])
+def test_the_bit_kernels_sums_go_through_the_writer(checked, name, axis):
+    """The sums down the stored rows of a bool matrix are the bit kernel's, whose result was written through its file's
+    mapping (found by a reader, 1 January 2027). The result is 2.3 MB: below 1 MiB the check does not look."""
+    a = _values("bool", 65, 300_000)
+    if axis:
+        a = a.T
+    A = _in_files(lambda: pc.matrix(a.T).T if axis else pc.matrix(a))
+    got = _in_files(lambda: pc.materialize(getattr(pc, name)(A, axis=axis)))
+    assert got.backing_file != ":memory:"
+    np.testing.assert_array_equal(to_np(got), getattr(np, name)(a, axis=axis))
+
+
+def _matrices(dtype):
+    a = _values(dtype, 300, 300)
+    yield "dense", lambda: pc.matrix(a)
+    yield "transposed", lambda: pc.matrix(a).T
+    yield "window", lambda: pc.matrix(a)[7:-20, 3:]
+    yield "tall", lambda: pc.matrix(_values(dtype, 2000, 9))
+    yield "wide", lambda: pc.matrix(_values(dtype, 9, 2000))
+    yield "triangle", lambda: pc.triu(pc.matrix(a))
+    yield "symmetric", lambda: pc.symmetric(a | a.T if dtype == "bool" else a + a.T)
+    if dtype != "bool":
+        yield "diagonal", lambda: pc.diag(pc.vector(a[0]))
+    else:
+        yield "closure", lambda: pc.triu(pc.matrix(a), 1) - pc.triu(pc.matrix(a), 1).T
+
+
+@pytest.mark.parametrize("vector", ["bool", "int8", "float32", "float64", "complex128"])
+@pytest.mark.parametrize("dtype", ["bool", "int32", "int64", "float16", "float32", "float64", "complex128"])
+def test_a_matrix_times_a_vector_is_the_same_from_files(checked, dtype, vector):
+    """The vectors are read and written by parts (math/Load.hpp); the I/O check names a part that went
+    around the writer."""
+    for name, make in _matrices(dtype):
+        want, got = (place(lambda: (lambda A: pc.materialize(A @ pc.vector(_values(vector, A.shape[1]))))(make()))
+                     for place in (lambda f: f(), _in_files))
+        assert got.backing_file != ":memory:", name
+        want, got = np.asarray(want), np.asarray(got)
+        assert want.dtype == got.dtype, name
+        np.testing.assert_array_equal(got, want, err_msg=name)
+
+
+@pytest.mark.parametrize("thread", ["float64", "float32"])
+def test_a_sum_that_is_not_finite_is_read_again_as_complex(checked, thread):
+    """A real matrix takes a complex vector as two real ones, and the result's file is written again when a sum is
+    not finite: NumPy's nan of inf * 0j."""
+    a = np.random.default_rng(6).standard_normal((400, 400)).astype(thread)
+    v = np.ones(400, dtype=complex)
+    a[399, 17] = np.inf
+    for view in (lambda m: m, lambda m: m.T):
+        with np.errstate(invalid="ignore"):
+            want = view(a) @ v
+        got = _in_files(lambda: pc.materialize(view(pc.matrix(a)) @ pc.vector(v)))
+        np.testing.assert_allclose(np.asarray(got), want, rtol=1e-5, atol=1e-4)
+
+
+@pytest.mark.parametrize("transposed", [False, True])
+def test_the_vector_along_the_long_side_is_held_by_parts(transposed):
+    """A matrix of 24 million rows and one column, 192 MB, and a vector as long: under 64 MB the vector, which nothing
+    bounds (catalog 875), is read or written a piece at a time."""
+    n = 24_000_000
+    a = (np.arange(n) % 7).astype(np.float64)
+    A, x = _in_files(lambda: (pc.matrix(a[:, None]), pc.vector(a) if transposed else pc.vector([3.0])))
+    with pinned_room(64 << 20):
+        nat._plan_scratch(True)
+        r = pc.materialize((A.T if transposed else A) @ x)
+        held = nat._plan_scratch(False)
+    assert held["peak"] < 96 << 20 and not held["over"] and not held["unplanned"], held
+    if transposed:
+        assert float(r[0]) == float((a * a).sum())
+    else:
+        assert r.backing_file != ":memory:"
+        assert float(pc.sum(r)) == 3 * a.sum()
+
+
+def test_a_stored_row_past_the_bound_of_a_line_is_taken_in_windows():
+    """One row of 272 MB (MEMORY_PLAN.md §3.9)."""
+    n = 34_000_000
+    a = (np.arange(n) % 5).astype(np.float64)
+    A = pc.matrix(a[None, :])
+    assert float((A @ pc.vector(a))[0]) == float((a * a).sum())
+    y = A.T @ pc.vector([2.0])
+    assert y.shape == (n,) and float(y[3]) == 6.0 and float(pc.sum(y)) == 2 * a.sum()
+
+
+@pytest.mark.parametrize("dtype", ["bool", "int8", "uint64", "float16", "float32", "complex128"])
+def test_an_export_is_a_copy_in_memory_for_every_class(dtype):
+    """Also where the plan puts every new storage on a file: no array lies on a temporary file (decided
+    1 January 2027)."""
+    for name, make in _matrices(dtype):
+        for view in (lambda m: m, lambda m: m.T, lambda m: m[1:5, 2:], lambda m: m.conj()):
+            A = view(make())
+            want = np.array([[A[i, j] for j in range(3)] for i in range(3)])
+            np.asarray(A)  # (a pending A gets its own storage here, not below)
+            files = nat._live_temp_files()
+            got = _in_files(lambda: np.asarray(A))
+            assert nat._live_temp_files() == files, name
+            np.testing.assert_array_equal(got, np.asarray(A), err_msg=name)
+            np.testing.assert_array_equal(got[:3, :3], want, err_msg=name)
+
+
+@pytest.mark.parametrize("name", ["dense", "transposed", "window", "triangle", "symmetric", "diagonal", "vector",
+                                  "blocks"])
+def test_an_export_that_does_not_fit_is_refused(name):
+    """Every class, by the same rule and before any work: the text points to a file NumPy can open itself."""
+    n = 1800  # 26 MB of float64
+    a = np.ones((n, n))
+    A = {
+        "dense": lambda: pc.matrix(a),
+        "transposed": lambda: pc.matrix(a).T,
+        "window": lambda: pc.matrix(a)[1:, 1:],
+        "triangle": lambda: pc.triu(pc.matrix(a)),
+        "symmetric": lambda: pc.symmetric(a),
+        "diagonal": lambda: pc.diag(pc.vector(a[0])),
+        "vector": lambda: pc.vector(np.ones(n * n)),
+        "blocks": lambda: pc.block([[pc.matrix(a[:900]), ], [pc.matrix(a[900:])]]),
+    }[name]()
+    want = np.asarray(A)
+    margin = nat._get_ram_safety_margin()
+    try:
+        nat._set_pressure_override(0)
+        nat._set_available_override(8 << 20)  # (the machine's: less than the array)
+        for export in (lambda: np.asarray(A), lambda: pc.to_numpy(A), lambda: pc.to_numpy(A, allow_huge=True)):
+            with pytest.raises(MemoryError, match="(?i)export to numpy.*convert_file"):
+                export()
+        nat._set_available_override((8 << 20) + nat._memory_budget()[1] + want.nbytes)  # (past the margin only)
+        if margin > 32 << 20:
+            with pytest.raises(MemoryError, match="allow_huge=True.*convert_file"):
+                np.asarray(A)
+        files = nat._live_temp_files()
+        got = pc.to_numpy(A, allow_huge=True)
+        assert nat._live_temp_files() == files
+    finally:
+        nat._set_available_override(0)
+        nat._set_pressure_override(-1)
+    np.testing.assert_array_equal(got, want)
+
+
+@pytest.mark.parametrize("name, dtype", [("bool", None), ("float64", "float32"), ("float64", None),
+                                         ("transposed", None), ("triangle", "float32"), ("vector", "float32")])
+def test_a_npy_file_is_written_with_little_memory_free(name, dtype, tmp_path):
+    """Its panels are PyCauset's own work, not an array the user asked for: the export's check of the
+    free memory refused them, with the advice to write a .npy file."""
+    rng = np.random.default_rng(1)
+    a = rng.standard_normal({"vector": 3_000_000, "transposed": (1500, 6000)}.get(name, (3000, 3000)))
+    if name == "bool":
+        a = np.tile(a > 0, (1, 9))
+    if name == "triangle":
+        a = np.triu(a)
+    M = pc.vector(a) if name == "vector" else pc.matrix(a)
+    if name == "triangle":
+        M = pc.triu(M)
+    if name == "transposed":
+        M, a = M.T, a.T
+    want = a if dtype is None else a.astype(dtype)
+    pc.save(M, tmp_path / "m.pycauset")
+    # (A bool panel's bits, 8 MiB, are made first: room for them and not for the panel's 64 MiB of bytes.)
+    reserve = pc.get_memory_reserve()
+    pc.set_memory_reserve(0)
+    pc._native._set_available_override((32 if name == "bool" else 2) << 20)
+    try:
+        with pytest.raises(MemoryError, match="convert_file"):
+            pc.to_numpy(M, allow_huge=True)
+        pc.save_npy(M, tmp_path / "a.npy", dtype=dtype)
+        pc.convert_file(tmp_path / "m.pycauset", tmp_path / "b.npy")
+    finally:
+        pc._native._set_available_override(0)
+        pc.set_memory_reserve(reserve)
+    assert np.array_equal(np.load(tmp_path / "a.npy"), want)
+    assert np.array_equal(np.load(tmp_path / "b.npy"), a)
+
+
+def test_a_labelled_causal_set_loads_with_little_memory_free(tmp_path):
+    """Its points and labels are the load's own reads (own_values), not an export."""
+    n = 400_000
+    c = pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=1)
+    c._labels = np.arange(n, dtype=np.int64)[::-1]
+    pc.save(c, tmp_path / "c.pycauset")
+    pc._native._set_available_override(2 << 20)
+    try:
+        d = pc.load(tmp_path / "c.pycauset")
+    finally:
+        pc._native._set_available_override(0)
+    np.testing.assert_array_equal(d._labels, c._labels)

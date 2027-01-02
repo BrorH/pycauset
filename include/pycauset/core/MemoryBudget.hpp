@@ -78,8 +78,9 @@ PYCAUSET_DOOR(budget) uint64_t room_for_files();
 // Whether `bytes` more fit: in the room, or (Margin::half) in the free memory less half the
 // reserve (at most half the default reserve), for an allocation that is not PyCauset's own (an export into NumPy): it may use
 // PyCauset's share of the reserve, never the machine's (an export that took the free memory to
-// 0 froze the machine as any other allocation).
-enum class Margin { reserve, half };
+// 0 froze the machine as any other allocation). Margin::none, an export its caller asked for past the margin
+// (allow_huge=True): all the machine has free, whatever set_memory_limit says.
+enum class Margin { reserve, half, none };
 PYCAUSET_DOOR(budget) bool fits(uint64_t bytes, Margin margin = Margin::reserve);
 
 // The one refusal of a fit (MemoryError in Python; every "does not fit" is this text): `what`

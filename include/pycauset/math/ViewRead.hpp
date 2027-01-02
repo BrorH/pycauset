@@ -8,6 +8,7 @@
 
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/Doors.hpp"
+#include "pycauset/core/InMemory.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
@@ -123,6 +124,49 @@ VectorValues<C> vector_values(const VectorBase& v) {
 // Whether a's rows as C are its stored bytes as they lie (dense, of C, no view).
 template <typename C>
 bool reads_stored(const MatrixBase& a);
+
+// The vectors beside a matrix read in pieces of stored rows (a matrix-vector product). One of them is as long as a stored
+// row, and the routine needs all of it for every piece; the other follows the long side, which nothing bounds (catalog 875:
+// a vector of 24 GB), and a piece of rows needs its own part only. So both are asked for by parts, at(i0, i1): a vector in
+// memory is used where it is, whole; one in a file has each part read into, or written from, a buffer of the largest part
+// asked for, which is in the plan whatever the room (core::Stores::scratch). No routine reads or writes a vector's mapping.
+
+// Values [i0, i1) of an operand in T.
+template <typename T>
+class OperandPieces {
+public:
+    // Stored: without the vector's factor, which the caller applies (a BLAS call's alpha). Values: as they read.
+    enum class As { Stored, Values };
+    OperandPieces(const VectorBase& v, As as) {
+        if (as == As::Values) row_ = as_row_matrix(v);
+        if (!row_ || reads_stored<T>(*row_)) own_ = core::Held<const T>::storage(v);
+        if (own_) return;
+        if (!row_) row_ = as_row_matrix(v), row_->set_scalar(1.0);
+    }
+    // Rows of `width` values each, in memory.
+    explicit OperandPieces(core::Ram<const T> own, uint64_t width = 1) : own_(own), width_(width) {}
+    // Valid until the next call for values outside [i0, i1).
+    core::Ram<const T> at(uint64_t i0, uint64_t i1) {
+        i0 += origin_, i1 += origin_;
+        if (own_) return own_ + static_cast<std::ptrdiff_t>(i0 * width_);
+        if (i0 < from_ || i1 > to_) {
+            if (i1 - i0 > buf_.size()) buf_ = {}, held_ = scratch_plan<T>(i1 - i0), buf_ = core::PoolScratch<T>(i1 - i0);
+            read_rows(*row_, 0, 1, i0, i1, buf_.get());
+            from_ = i0, to_ = i1;
+        }
+        return core::Ram<const T>(buf_) + static_cast<std::ptrdiff_t>(i0 - from_);
+    }
+    // at() counts from value `i` on.
+    void count_from(uint64_t i) { origin_ = i; }
+
+private:
+    core::Ram<const T> own_;
+    uint64_t width_ = 1, origin_ = 0;
+    std::unique_ptr<MatrixBase> row_;  // (a file's, or values that are not T as they lie)
+    core::Plan held_;
+    core::PoolScratch<T> buf_;
+    uint64_t from_ = 0, to_ = 0;  // what buf_ holds
+};
 
 // Rows [r0, r1) of a's columns [j0, j1) into s, column-major (leading dimension r1 - r0), for a BLAS routine (float,
 // double, complex64, complex128). Storage read by its rows goes through a buffer of at most `band` bytes.

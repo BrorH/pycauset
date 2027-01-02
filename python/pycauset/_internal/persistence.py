@@ -702,7 +702,7 @@ def _load_causet(obj: Any, metadata: dict, path: Path) -> Any:
         # the limit in NumPy work (catalog 658).
         from . import export_guard
 
-        coords = export_guard.export_to_numpy(points, allow_huge=True)
+        coords = export_guard.own_values(points)
         P = _native._EmbeddedPoints(spacetime._native_spacetime(), coords)
         seed = int(metadata["seed"]) if metadata.get("seed_kept", False) else None
         if seed is not None:
@@ -750,5 +750,7 @@ def _load_labels(c: Any, metadata: dict, path: Path) -> None:
     labels = _open_section(metadata["labels"], path)
     if labels is None:
         raise ValueError(f"invalid file: the labels of {path} do not match their checksum")
-    c._labels = np.array(np.asarray(labels), dtype=np.int64)
+    from .export_guard import own_values
+
+    c._labels = np.array(own_values(labels), dtype=np.int64)
     c._labels.flags.writeable = False

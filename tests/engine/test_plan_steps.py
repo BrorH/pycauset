@@ -234,6 +234,16 @@ def test_a_preview_writes_nothing_of_the_users(name, dtype, lazy, shared):
         assert np.asarray(other).tobytes() == before
 
 
+def test_a_preview_closes_nothing_of_the_users():
+    x = np.random.default_rng(4).random((30, 30))
+    a = pc.matrix(x)
+    for held in (a, a.T, pc.vector(x[0]), pc.block([[a], [a]]), pc.identity(30)):
+        before = np.asarray(held).tobytes()
+        nat._plan_preview(held.close, 1 << 40)
+        nat._plan_preview(lambda h=held: (pc.materialize(h + h).close(), h.close()), 1 << 40)
+        assert np.asarray(held).tobytes() == before
+
+
 @pytest.mark.parametrize("n", [2400, 3100])
 @pytest.mark.parametrize("dtype", ["bool", "int8", "float64"])
 def test_a_masked_read_is_previewed(n, dtype):

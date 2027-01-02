@@ -7,6 +7,7 @@ check of a save, the export guard, the planned eigensolvers and the integer prod
 Run it once per build (PYTHONPATH picks the build; `--label` names it in the run's profile) and
 compare the medians. Each call is timed `--repeat` times; the first, warm-up call is not kept.
 `--one-value`: only the reads and writes of one element, per call, for each storage that answers them.
+`--small`: only products and exports of 4 x 4 matrices, per call.
 """
 
 from __future__ import annotations
@@ -34,6 +35,21 @@ def one_value(run: Run, repeat: int, calls: int = 2000) -> None:
     for k, x, at, value in (("float64", M, (3, 7), 1.5), ("bool", B, (3, 7), True), ("complex128", Z, (3, 7), 1j),
                             ("vector float64", V, 5, 1.5)):
         ops[f"write {k}"] = (lambda x, at, value: lambda: x.__setitem__(at, value))(x, at, value)
+    per_call(run, ops, "one value", repeat, calls)
+
+
+def small_calls(run: Run, repeat: int, calls: int = 2000) -> None:
+    """Products and exports of 4 x 4 matrices, as people call them in loops: a sample is the mean of `calls` calls."""
+    a = np.random.default_rng(0).standard_normal((4, 4))
+    M, N = pc.matrix(a), pc.matrix((a * 4).astype("i8"))
+    v, w, B = pc.vector(a[0]), pc.vector((a[0] * 4).astype("i8")), pc.matrix(np.eye(8))
+    exports = {"dense": M, "transpose": M.T, "window": B[1:5, 2:6], "triangle": pc.triu(M)}
+    ops = {"A @ v float64": lambda: M @ v, "A @ v int64": lambda: N @ w}
+    ops |= {f"np.asarray {k}": (lambda x: lambda: np.asarray(x))(x) for k, x in exports.items()}
+    per_call(run, ops, "4 x 4", repeat, calls)
+
+
+def per_call(run: Run, ops: dict, group: str, repeat: int, calls: int) -> None:
     for name, op in ops.items():
         samples = []
         for _ in range(repeat + 1):
@@ -41,7 +57,7 @@ def one_value(run: Run, repeat: int, calls: int = 2000) -> None:
             for _ in range(calls):
                 op()
             samples.append((time.perf_counter() - t0) / calls)
-        run.add(name, samples[1:], group="one value")
+        run.add(name, samples[1:], group=group)
     run.save()
 
 
@@ -50,11 +66,14 @@ def main() -> None:
     ap.add_argument("--label", default="", help="the build's name, kept in the run's profile")
     ap.add_argument("--repeat", type=int, default=7)
     ap.add_argument("--one-value", action="store_true", help="only single-element reads and writes, per call")
+    ap.add_argument("--small", action="store_true", help="only products and exports of 4 x 4 matrices, per call")
     add_arguments(ap)
     a = ap.parse_args()
     run = Run("overhead", a, settings={"build": a.label, "pycauset": os.path.dirname(pc.__file__)})
     if a.one_value:
         return one_value(run, a.repeat)
+    if a.small:
+        return small_calls(run, a.repeat)
     rng = np.random.default_rng(7)
     tmp = tempfile.mkdtemp(prefix="pycauset-overhead-")
     pc.set_backing_dir(tmp)

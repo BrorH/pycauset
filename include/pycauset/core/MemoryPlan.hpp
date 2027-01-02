@@ -37,6 +37,9 @@ class MatrixBase;
 class VectorBase;
 }  // namespace pycauset
 
+namespace pycauset::core::budget {
+enum class Margin;  // (MemoryBudget.hpp)
+}
 namespace pycauset::core {
 struct Grant;   // MemoryPlan.cpp: the scratch of a call
 class NameKey;  // LongRun.hpp: a record that names its operation is given for the key
@@ -399,6 +402,8 @@ public:
         return {std::move(storage), data};
     }
 
+    // make(id) in RAM whatever the room: an export's values, which require_export let through.
+    std::unique_ptr<MatrixBase> make_in_ram(StoreId id);
     // Whether `id` goes in RAM, for a caller that opens another file for it otherwise (a save's section).
     bool in_ram(StoreId id) const;
 
@@ -515,8 +520,9 @@ public:
     static Residency of(const MemoryMapper& storage, uint64_t bytes);
     // Refuses (pycauset::storage_error, the budget's one text with `hint`) an
     // allocation of `bytes` that is not PyCauset's own (an export into NumPy) unless it fits: the
-    // trivial plan of a result in RAM that may use half the reserve (budget::Margin::half).
-    static void require_export(uint64_t bytes, const char* hint);
+    // trivial plan of a result in RAM that may use half the reserve (budget::Margin::half), or all
+    // the machine has free (Margin::none).
+    static void require_export(uint64_t bytes, budget::Margin margin, const char* hint);
     // Working memory a step of the call holds beside the plan's own claim (a band's rows past
     // 64 MB: access::bands): up to `want`, at most half the room now, claimed (a budget::Claim:
     // the write-behind, the derived cache and placements see it) and taken off the

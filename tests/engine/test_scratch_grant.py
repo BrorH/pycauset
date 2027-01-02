@@ -227,3 +227,22 @@ def test_small_calls_of_many_python_threads_do_not_refuse_each_other():
         nat._plan_scratch(True)
         list(pool.map(work, range(16)))
         assert nat._plan_scratch(False)["over"] == 0
+
+
+@pytest.mark.parametrize("threads", [4, 16])
+@pytest.mark.parametrize("room", [2 * MB, 20 * MB], ids=["2 MB of room", "20 MB of room"])
+def test_rows_made_on_demand_are_granted_ahead_of_the_plan(threads, room):
+    """A causal matrix held as its points, its rows made a piece a thread: the pass declares those buffers before its
+    family's plan is made, and they stay granted under it
+    (with little room the call was refused, or took them past its grant: the batch run of 1 January 2027 found it)."""
+    c = pc.spacetime.MinkowskiDiamond(4).sprinkle(33_000, seed=7).causal_matrix
+    k, v = 0.5 * (c - c.T), pc.vector(np.ones(33_000))
+    with _threads(threads):
+        full = np.asarray(k @ v)
+        with pinned_room(room):
+            nat._plan_scratch(True)
+            y = k @ v
+            r = nat._plan_scratch(False)
+        nat._io_ledger_breaches()  # (the same ones, by name: reported here)
+        assert r["over"] == 0, r
+        np.testing.assert_array_equal(np.asarray(y), full)

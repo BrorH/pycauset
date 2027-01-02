@@ -221,6 +221,18 @@ template <typename T, typename Out, typename F>
 void write_rows(Out& out, uint64_t row_work, F&& fill) {
     write_rows<T>(out, row_work, 1, std::forward<F>(fill));
 }
+// `count` values from value q of a contiguous storage that `s` writes (a vector, dense rows), out of the caller's buffer.
+template <typename T>
+void put_values(Stored& s, const T* from, uint64_t q, uint64_t count) {
+    Rows<T> to = s.rows<T>();
+    constexpr uint64_t kPart = (uint64_t{1} << 20) / sizeof(T);
+    for (uint64_t a = 0; a < count; a += kPart) {
+        const uint64_t len = std::min(kPart, count - a);
+        T* const p = to.flat(q + a, len);
+        std::copy_n(from + a, len, p);
+        to.put_flat(p, q + a, len);
+    }
+}
 // The same, a stored row at a time, in any storage's layout (dense, packed, a diagonal's):
 // row(i, p) writes stored row i's values at p (as T: its values, or a bool storage's words), its
 // first stored column first; the row's padding after them is zeroed here.

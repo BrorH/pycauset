@@ -367,6 +367,9 @@ class MatrixBase:
         Internal: the same matrix as the source of a causal set made from it (a valid order): element writes are checked to keep it an order, other writes mark it for validation. Storage shared.
 """
 
+    def _own_values(self) -> typing.Any:
+        ...
+
     def _power(self, other: typing.Any, reflected: builtins.bool) -> typing.Any:
         """
         The ufunc np.power(M, s) / np.power(s, M): `**` without its sqrt loop for 0.5.
@@ -980,6 +983,9 @@ class VectorBase:
         ...
 
     def __xor__(self, other: typing.Any) -> typing.Any:
+        ...
+
+    def _own_values(self) -> typing.Any:
         ...
 
     def _power(self, other: typing.Any, reflected: builtins.bool) -> typing.Any:

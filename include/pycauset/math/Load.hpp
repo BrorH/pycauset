@@ -5,10 +5,13 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 
 #include "pycauset/core/InMemory.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/core/Stored.hpp"
 #include "pycauset/core/StoredRows.hpp"  // kStreamPieceBytes
+#include "pycauset/math/EntryPlan.hpp"  // scratch_plan
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 
@@ -52,6 +55,71 @@ core::Line<const T> load_line(const VectorBase& v) {
 inline constexpr uint64_t kLoadBand = io::kStreamPieceBytes / 4;
 // The staging a load of `a` in `dt` may hold besides its copy, for the cost of a routine that loads it.
 uint64_t load_staging(const MatrixBase& a, DataType dt);
+
+// A result vector beside a matrix read in pieces (OperandPieces, math/ViewRead.hpp, is the operand's half).
+// Values [i0, i1) of a result the call made, each written once: at() is where to (not cleared), done() says they are
+// written, finish() ends. A result in a file goes through the shared writer.
+template <typename T>
+class ResultPieces {
+public:
+    explicit ResultPieces(VectorBase& out) : own_(core::Held<T>::storage(out)), out_(own_ ? nullptr : &out) {}
+    explicit ResultPieces(core::Ram<T> own, uint64_t width = 1) : own_(own), width_(width) {}
+    // Whether its parts are a buffer: a caller whose parts would be the whole vector then takes smaller ones.
+    bool buffered() const { return out_ != nullptr; }
+    core::Ram<T> at(uint64_t i0, uint64_t i1) {
+        i0 += origin_, i1 += origin_;
+        if (!out_) return own_ + static_cast<std::ptrdiff_t>(i0 * width_);
+        if (i0 < from_ || i1 > to_) {
+            if (i1 - i0 > buf_.size()) buf_ = {}, held_ = scratch_plan<T>(i1 - i0), buf_ = core::PoolScratch<T>(i1 - i0);
+            from_ = i0, to_ = i1;
+        }
+        return core::Ram<T>(buf_) + static_cast<std::ptrdiff_t>(i0 - from_);
+    }
+    void done(uint64_t i0, uint64_t i1) {
+        if (!out_ || i0 == i1) return;
+        i0 += origin_, i1 += origin_;
+        if (!writer_) writer_ = std::make_unique<io::Stored>(*out_, /*whole=*/true);
+        io::put_values(*writer_, buf_.get() + (i0 - from_), i0, i1 - i0);
+    }
+    void finish() {
+        if (writer_) writer_->finish();
+    }
+    void count_from(uint64_t i) { origin_ = i; }
+    // All n values, a part at a time in order (in memory: one): f(i0, i1, p) writes values [i0, i1) from p on.
+    template <typename F>
+    void write(uint64_t n, const F& f) {
+        const uint64_t part = out_ ? std::max<uint64_t>(io::kStreamPieceBytes / 4 / sizeof(T), 1) : n;
+        for (uint64_t i0 = 0; i0 < n; i0 += part) {
+            const uint64_t i1 = std::min(n, i0 + part);
+            f(i0, i1, at(i0, i1).get());
+            done(i0, i1);
+        }
+        finish();
+    }
+
+private:
+    core::Ram<T> own_;
+    uint64_t width_ = 1, origin_ = 0;
+    VectorBase* out_ = nullptr;  // (a file)
+    core::Plan held_;
+    core::PoolScratch<T> buf_;
+    uint64_t from_ = 0, to_ = 0;  // the values buf_ stands for
+    std::unique_ptr<io::Stored> writer_;
+};
+
+// A bool vector's words to read, where they are in memory, else read once into the call's.
+class BitsInMemory {
+public:
+    // Whether v's values are the bits it stores: a bool vector without a factor.
+    static bool lie_in(const VectorBase& v);
+    explicit BitsInMemory(const VectorBase& v);
+    const uint64_t* get() const { return p_; }
+
+private:
+    core::Plan held_;
+    core::PoolScratch<uint64_t> buf_;
+    const uint64_t* p_;
+};
 
 // Rows [i0, i1) of dst = src^T (dst cols x rows, row-major; src rows x cols, row-major), row i
 // at dst + (i - i0) * ld (ld >= rows): a row-major block copied column-major for

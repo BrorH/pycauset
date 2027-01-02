@@ -67,12 +67,14 @@ array([[False,  True],
 ```
 
 An export is always a copy, and an array that would not fit in free RAM raises `MemoryError`
-instead of pushing the machine into swap. Two options change the check:
+instead of pushing the machine into swap. For a matrix larger than the memory, save it, turn the
+file into a `.npy` with [`pc.convert_file`](../../docs/functions/pycauset.convert_file.md) and open
+that with `np.load(path, mmap_mode="r")`. Two options change the check:
 
 | option | effect |
 |---|---|
 | [`pc.set_export_max_bytes(limit)`](../../docs/functions/pycauset.set_export_max_bytes.md) | sets a lower limit of your own |
-| `allow_huge=True`, in [`pc.to_numpy`](../../docs/functions/pycauset.to_numpy.md) | skips the check for that call |
+| `allow_huge=True`, in [`pc.to_numpy`](../../docs/functions/pycauset.to_numpy.md) | skips that limit and the safety margin, not the memory the machine has free |
 
 ## Mixing the two
 

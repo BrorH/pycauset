@@ -52,6 +52,8 @@ bool PersistentObject::is_file_backed() const {
 }
 
 void PersistentObject::close() {
+    if (mapper_) mapper_->refuse_previewed_write();  // (a preview closes nothing it did not make)
+    else if (pycauset::core::Plan::previews()) throw pycauset::core::Plan::Previewed{};
     // The storage (and its temporary file, if any) goes with its last owner: other views of
     // it keep it alive.
     mapper_.reset();
