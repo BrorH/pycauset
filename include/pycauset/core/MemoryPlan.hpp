@@ -22,8 +22,10 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <atomic>
 #include <memory>
 #include <span>
+#include <type_traits>
 #include <vector>
 
 #include "pycauset/core/MatrixTraits.hpp"
@@ -353,6 +355,7 @@ struct Decision {
     uint64_t peak = 0;   // work, every kept storage and `writing`
     double read = 0, write = 0;
     double arithmetic = 0;  // the parts' together
+    bool at_most = false;   // a preview's step after one whose answer it assumed (Plan::answer): no run has more
     std::vector<Storage> storages;
     std::string text() const;  // one line: routes, each storage's place, the predicted bytes
 };
@@ -418,25 +421,73 @@ public:
     // use): what the constructor decides when the budget reads `room`. Reads no data and claims
     // nothing (CI previews the plan at sizes it cannot run: n = 54,000 on a small machine).
     static Decision preview(const Cost& cost, uint64_t room);
-    // In preview mode a public call runs to its governing plan, which records its decision (at
-    // `room`) and throws Plan::Previewed, so the call unwinds before any work. Nested modes nest.
-    class Previewing {
+    // The steps of the calls made on this thread while it lives: the decision of every governing plan, in order.
+    // Steps() records them as the calls run. Steps(room) previews them: each governing plan decides at `room` bytes
+    // and throws Previewed, so its step unwinds before any work, and whoever asked for the step (answer, outcome
+    // below) goes on to the next with what the step would have given. Nested ones nest.
+    class Steps {
     public:
-        explicit Previewing(uint64_t room);
-        ~Previewing();
-        Previewing(const Previewing&) = delete;
-        Previewing& operator=(const Previewing&) = delete;
-        const Decision& decision() const { return decision_; }
-        bool made() const { return made_; }
+        Steps();
+        explicit Steps(uint64_t room);
+        ~Steps();
+        Steps(const Steps&) = delete;
+        Steps& operator=(const Steps&) = delete;
+        const std::vector<Decision>& decisions() const { return decisions_; }
+        bool assumed() const { return assumed_; }  // the call went on with an answer nobody has (Plan::answer)
 
     private:
         friend class Plan;
-        uint64_t room_;
-        Decision decision_;
-        bool made_ = false;
-        Previewing* saved_;
+        void add(Decision&& d, const Stores& made);
+        [[noreturn]] void preview(const Cost& cost, uint64_t scratch);
+        uint64_t room() const { return room_ - std::min(room_, held_->load()); }
+        const bool previews_;
+        const uint64_t id_;
+        const uint64_t room_;
+        // What earlier steps' results, alive, hold in memory (shared with them).
+        std::shared_ptr<std::atomic<uint64_t>> held_ = std::make_shared<std::atomic<uint64_t>>(0);
+        std::vector<Decision> decisions_;
+        Shape result_{};       // the last step's (rows, cols and dtype of none: UNKNOWN)
+        bool in_ram_ = false;  // where that step's decision put it
+        bool assumed_ = false;
+        Steps* saved_;
     };
-    struct Previewed {};  // thrown by the governing plan in preview mode (caught by the previewer)
+    struct Previewed {  // thrown by a governing plan in a preview (`planned`), and by a read of a storage only imagined there
+        bool planned = false;
+    };
+
+    // Whether this thread previews (`id`: in that Steps).
+    static uint64_t preview_id() { return g_steps.load(std::memory_order_relaxed) == 0 ? 0 : previewing(); }  // (a pool worker's: its caller's)
+    static bool previews() { return preview_id() != 0; }
+    // On a thread that previews: a lazy result's storage computed by `compute`, which its plan unwinds: `storage` is then
+    // imagined (MemoryMapper::imagine) where the decision put it.
+    static void imagine(MemoryMapper& storage, const std::function<void()>& compute);
+    // (Both are a handler only: a call that is not previewed runs f and pays nothing.)
+    // A step whose answer the rest of the call is planned by (a mask's count, a matrix's extremes, a check): f(). In a
+    // preview, where f's plan unwinds it, most(): the answer whose rest costs the most, and the steps after it are `at_most`.
+    template <typename F, typename Most, typename R = std::invoke_result_t<F>>
+    static R answer(F&& f, const Most& most) {
+        try {
+            return f();
+        } catch (const Previewed&) {
+            go_on(/*assumed=*/true);
+        }
+        return most();
+    }
+    // A step whose result the rest of the call reads: f(). In a preview a matrix or vector of the declared shape where
+    // the decision put it, with no values (reading them unwinds the call); 1 for a number; any other result unwinds the call.
+    template <typename F, typename R = std::invoke_result_t<F>>
+    static R outcome(F&& f) {
+        try {
+            return f();
+        } catch (const Previewed& p) {
+            if constexpr (std::is_void_v<R>) return go_on(false);
+            if (!p.planned) throw;  // (it read what is only imagined, outside a step)
+            if constexpr (std::is_constructible_v<R, std::unique_ptr<MatrixBase>>) return R(imagined_matrix());
+            else if constexpr (std::is_constructible_v<R, std::unique_ptr<VectorBase>>) return R(imagined_vector());
+            else if constexpr (std::is_constructible_v<R, int> && !std::is_aggregate_v<R>) return go_on(true), R(1);
+            else throw;
+        }
+    }
 
     // The one placement of a new storage of `bytes` made on this thread: true for RAM, false for a
     // file. One a plan is making (make): where that plan's decision put it. Under the thread's governing plan (carried into the pool's workers) the bytes are charged
@@ -585,6 +636,12 @@ public:
     };
 
 private:
+    static std::atomic<int> g_steps;  // the Steps alive in the process
+    // In the handler of a Previewed: rethrows it where the call cannot go on (refused, or nothing was previewed).
+    static void go_on(bool assumed);
+    static uint64_t previewing();
+    static std::unique_ptr<MatrixBase> imagined_matrix();
+    static std::unique_ptr<VectorBase> imagined_vector();
     // The name in a call's refusals, trace and records: its own (inv runs solve's entry: "inverse"),
     // the cost's label outside every call.
     static const char* name_of(const Cost& cost);

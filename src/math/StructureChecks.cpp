@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cmath>
 #include <complex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -244,6 +245,16 @@ static bool held_by_class(const MatrixBase& a, Structure s, bool by_class) {
     return cls::holds_structure(a, s, /*finite=*/!by_class);
 }
 
+// The plan of a check's reads of a; none in a preview, which takes the check to pass. `mirror`: a's transpose is read
+// too, which computes a lazy a first.
+static std::optional<core::Plan> check_plan(const MatrixBase& a, bool mirror) {
+    const MatrixBase* in[] = {&a};
+    return core::Plan::answer([&] { return std::optional(entry_plan(EntryCost(in))); }, [&] {
+        if (const auto storage = mirror ? a.shared_mapper() : nullptr) storage->ensure();
+        return std::optional<core::Plan>();
+    });
+}
+
 bool has_structure(const MatrixBase& a, Structure s, double rtol, double atol) {
     if (s != Structure::SYMMETRIC && s != Structure::ANTISYMMETRIC && s != Structure::HERMITIAN)
         throw std::invalid_argument("has_structure: symmetric, antisymmetric or hermitian");
@@ -254,8 +265,8 @@ bool has_structure(const MatrixBase& a, Structure s, double rtol, double atol) {
     if (held_by_class(a, s, false)) return true;  // exactly, so within any tolerance
     debug_trace::set_last("has_structure");
     // One plan over the call's reads of a and a^T (residency and read route decided once).
-    const MatrixBase* in[] = {&a};
-    const core::Plan plan = entry_plan(EntryCost(in));
+    const auto plan = check_plan(a, true);
+    if (!plan) return true;
     bool r = false;
     with_compute_type(a, [&](auto tag) { r = mirrored<typename decltype(tag)::type>(a, s, Tol{rtol, atol, false}); });
     return r;
@@ -289,8 +300,8 @@ bool has_exact_structure(const MatrixBase& a, Structure s, bool by_class) {
     }
     debug_trace::set_last("has_exact_structure");
     // One plan over the call's reads of a and a^T (residency and read route decided once).
-    const MatrixBase* in[] = {&a};
-    const core::Plan plan = entry_plan(EntryCost(in));
+    const auto plan = check_plan(a, true);
+    if (!plan) return true;
     bool r = false;
     with_compute_type(a, [&](auto tag) { r = mirrored<typename decltype(tag)::type>(a, s, Tol{0.0, 0.0, true, by_class}); });
     return r;
@@ -300,8 +311,8 @@ std::pair<bool, bool> causal_input_check(const MatrixBase& a) {
     const uint64_t rows = a.rows(), cols = a.cols();
     debug_trace::set_last("causal_input_check");
     if (rows == 0 || cols == 0) return {false, false};
-    const MatrixBase* in[] = {&a};
-    const core::Plan plan = entry_plan(EntryCost(in));
+    const auto plan = check_plan(a, false);
+    if (!plan) return {false, false};
     std::atomic<bool> lower{false};
     // Bits whose clear and set bits read 0 and 1 (the usual input, a NumPy bool array, and a
     // causal matrix): only "lower" can hold. Dense bits: read from the words of columns 0 .. i of

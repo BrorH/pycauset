@@ -52,6 +52,8 @@ bool PersistentObject::is_file_backed() const {
 }
 
 void PersistentObject::close() {
+    if (mapper_) mapper_->refuse_previewed_write();  // (a preview closes nothing it did not make)
+    else if (pycauset::core::Plan::previews()) throw pycauset::core::Plan::Previewed{};
     // The storage (and its temporary file, if any) goes with its last owner: other views of
     // it keep it alive.
     mapper_.reset();
@@ -136,6 +138,7 @@ pycauset::core::Plan PersistentObject::separate(bool whole, pycauset::EntryCost 
     pycauset::core::Plan plan = pycauset::entry_plan(cost);
     const auto own = plan.make_vector(id)->shared_mapper();
     if (!whole) pycauset::core::copy_into(*own, *mapper_);
+    if (pycauset::core::Plan::previews()) throw pycauset::core::Plan::Previewed{};  // (the object keeps its storage)
     adopt_storage(own);
     return plan;
 }
@@ -146,6 +149,7 @@ void PersistentObject::written(bool whole) {
     // storage has none; the old one keeps its own (its bytes do not change). A whole write
     // through the sink leaves a storage fresh whose mapping was never written
     // (MemoryMapper::bump_version_whole): its new storage here, a new result.
+    mapper_->refuse_previewed_write();
     if (whole) mapper_->bump_version_whole(); else mapper_->bump_version();
 }
 
@@ -181,6 +185,7 @@ static bool place_in_ram(uint64_t bytes, bool charged) {
 void PersistentObject::adopt_storage(std::shared_ptr<MemoryMapper> mapper) {
     if (!mapper || (mapper_ && mapper->get_data_size() != mapper_->get_data_size()))
         throw std::logic_error("adopt_storage: a storage of another size");
+    mapper->refuse_imagined();
     mapper_ = std::move(mapper);
     accelerator_.reset();
 }

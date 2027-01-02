@@ -239,11 +239,28 @@ Plan plan(const Cost&, Destination dest = {});  // the route, its claim, the res
   (`plan: ...` in the kernel log); the I/O check compares each operand's reads with its predicted
   sweeps past the memory.
 - **Preview.** `Plan::preview(cost, room)` is the decision as a pure function (the constructor
-  is that function at the budget's figures). `Plan::Previewing(room)` puts the thread in preview
-  mode: a public call runs to its governing plan, which records its decision at `room` and
-  throws `Plan::Previewed`, so the call unwinds before any work. From Python,
-  `_pycauset._plan_preview(fn, room)` returns the decision as a dict (None when the call made no
-  plan): CI dry-runs the plan at sizes it cannot run.
+  is that function at the budget's figures). `Plan::Steps(room)` previews every step of the calls
+  made while it lives: each governing plan records its decision at `room` and throws
+  `Plan::Previewed`, so the step unwinds before any work, and the call goes on to its next plan with
+  what the step would have given. Two shared places do that, and a routine says nothing of it
+  elsewhere. `Plan::outcome(f)` (every binding, through `without_gil`; the importers) answers with a
+  matrix or vector of the plan's declared result, where the decision put it, whose values throw when
+  read; what earlier results hold in memory is off the later steps' room. `Plan::answer(f, most)` is for a
+  value the rest of the call is planned by (a mask's count, a matrix's extremes, a structure check): `most()`
+  is the answer whose rest costs the most, and the steps after it are marked `at_most`. A lazy
+  operand is a step too, and is lazy again afterwards; nothing is kept in the derived-value cache.
+  A small call has no plan, so it runs, also after a step that was unwound. It can change nothing the user holds:
+  a storage knows the preview it was made in, and the doors to its bytes (the write gate `PersistentObject::written`,
+  the writable pointer, `RangeWriter`) give a previewing thread, and the pool workers of its loops, only the
+  storages of that preview; at any other they throw `Plan::Previewed`, which ends the call
+  (`MemoryMapper::refuse_previewed_write`); `close` asks the same. An imagined storage has no bytes to read on those threads either, and a
+  file being saved does not take its name (`_refuse_in_preview`). An error raised after an assumed answer ends the
+  preview too: it may be that answer's. `Plan::Steps()` records the steps of a real run the same way.
+  From Python, `_pycauset._plan_preview(fn, room)` returns the whole call as a dict (its bytes summed,
+  the largest peak, each step under `steps`; None when the call made no plan; `whole`: false when
+  the call read a value a preview does not have, or had several results, and so ended there), and
+  `_pycauset._plan_steps(fn)` the run's. `tests/engine/test_plan_steps.py` runs both for every public
+  operation: the preview is never under what ran. CI dry-runs the plan at sizes it cannot run.
 
 ### 3.3 The panel source (`src/compute/ooc/Panels.hpp`)
 One way for every routine to read an operand past the memory: the value reader (Values.hpp),
@@ -1013,6 +1030,9 @@ bit rows.
 *Seen:* save_npy at 54k writes 23.35 GB the plan does not know.
 *Fix:* one store kind for "a file this call writes" (not an engine storage), declared by every
 export through the shared writer, so its write-behind and room are planned.
+*Done for the files:* `file_plan` (bind_persistence.cpp) declares the storage read and the file written
+(`Stores::over`) in one cost; `save`'s payload takes it, and `save_npy` holds it over its three ways
+(`_file_plan`). Left: an export into NumPy's memory (a copy whose target is not a file).
 
 ### 10.3.6 The claim is granted less than the decision needs
 *Seen:* the 54k `inv` on the PC, 1,826 s against 1,105 (r2 e515f85e): the plan kept the factor in

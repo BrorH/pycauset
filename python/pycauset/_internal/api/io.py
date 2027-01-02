@@ -393,7 +393,7 @@ def _write_npy(obj: Any, f: Any, dtype: Any, staging: Any, path: Path, what: str
     # Panels go along the stored rows: a transposed matrix's are its columns (Fortran order).
     src = obj.T if transposed else obj
     n, width = (int(obj.size), 1) if is_vector else tuple(src.shape)
-    item = _export_guard.own_values(src[0:min(n, 1)], dtype).dtype
+    item = _export_guard._numpy_dtype(obj.dtype if dtype is None else dtype)
     header = {"descr": _np.lib.format.dtype_to_descr(item), "fortran_order": transposed and not is_vector,
               "shape": tuple(obj.shape)}
     handle, nbytes = _persistence._os_handle(staging.fileno()), n * width * item.itemsize
@@ -407,16 +407,24 @@ def _write_npy(obj: Any, f: Any, dtype: Any, staging: Any, path: Path, what: str
         f.flush()
         _persistence._write_payload(src, staging.part, f.tell(), path)
         return
+    step = _panel_rows(width * item.itemsize)
+    with _native._file_plan(src, nbytes):
+        _write_npy_values(src, f, dtype, item, staging, path, step)
+
+
+def _write_npy_values(src: Any, f: Any, dtype: Any, item: Any, staging: Any, path: Path, step: int) -> None:
+    """`_write_npy`'s payload for values that are not the storage's bytes, under its plan."""
     # Any other matrix in its own dtype: written out dense straight into the payload, each value
     # written once (a panel was a new storage first: past the memory a file of its own, 600).
-    if (f is staging and not is_vector and item.name in _MAPPABLE_NPY and item.name == str(src.dtype)):
+    if (f is staging and not isinstance(src, _native.VectorBase) and item.name in _MAPPABLE_NPY
+            and item.name == str(src.dtype)):
         f.flush()
         try:
             if _native._write_dense_section(src, str(staging.part), f.tell()):
                 return
         except OSError as e:
             raise OSError(e.errno, e.strerror, str(path)) from None
-    step = _panel_rows(width * item.itemsize)
+    n = len(src)
     for i in range(0, n, step):
         f.write(memoryview(_export_guard.own_values(src[i:min(n, i + step)], dtype)).cast("B"))
 

@@ -61,7 +61,7 @@ void require_disk_room(int64_t os_handle, uint64_t bytes, const std::string& wha
 void require_storage_room(uint64_t bytes, const std::string& what);
 // Tests only: new backing files sparse (sized, no blocks reserved) and neither room check made
 // (require_storage_room, the new file's own), for operands of a previewed call
-// (Plan::Previewing), which unwinds before it reads or writes them: a preview at n = 54,000 in CI,
+// (core::Plan::Steps), which unwinds before it reads or writes them: a preview at n = 54,000 in CI,
 // whose operand of 23 GB is never touched. A file of it that is written can find the disk full
 // (SIGBUS on a mapping). Process-wide; returns the previous setting.
 bool set_sparse_files(bool on);
@@ -190,7 +190,18 @@ public:
     // instead of the elements; it is dropped (and with it the operands) once realized.
     using Producer = std::function<std::shared_ptr<MemoryMapper>()>;
     static std::shared_ptr<MemoryMapper> pending(Producer producer, std::shared_ptr<const pycauset::LazyRecipe> recipe);
-    PYCAUSET_DOOR(pending) bool is_pending() const { return pending_.load(std::memory_order_acquire); }
+    // The storage a previewed step would have made (core::Plan::Steps): its size and whether it is in RAM, with no values.
+    // Reading or writing them throws Plan::Previewed. `hold` lives as long as it does.
+    static std::shared_ptr<MemoryMapper> imagined(size_t bytes, bool in_ram, std::shared_ptr<void> hold);
+    // A preview writes only what it made itself: a small call after an unwound step runs, with what the step would have given.
+    void refuse_previewed_write() const;
+    void refuse_imagined() const;  // (an object of the user's never takes one either)
+    // A lazy result's storage whose computing a preview unwound: imagined until that preview ends, pending as before after it.
+    void imagine(size_t bytes, bool in_ram, std::shared_ptr<void> hold, uint64_t preview);
+    PYCAUSET_DOOR(pending) bool is_pending() const {
+        if (!pending_.load(std::memory_order_acquire)) [[likely]] return false;
+        return !is_imagined();
+    }
     // A file mapped shared across a fork: a forked child's view of its parent's file-backed
     // storage, or the parent's own storage mapped before a fork since. A write there would
     // reach the other process (a matrix in RAM, or a loaded file's copy-on-write mapping, is
@@ -214,6 +225,10 @@ public:
     void fulfil(std::shared_ptr<MemoryMapper> src) const;
     void ensure() const {
         if (pending_.load(std::memory_order_acquire)) [[unlikely]] realize();
+    }
+    // ensure, for the values themselves.
+    void ensure_values() const {
+        if (pending_.load(std::memory_order_acquire)) [[unlikely]] realize_values();
     }
     // How waiting for and computing a pending storage run. The bindings set one that releases
     // Python's GIL: a lazy product computed inside an element read must not freeze the other
@@ -313,13 +328,8 @@ public:
         }
         return out;
     }
-    void cache_put(const std::string& key, uint64_t computed_at, std::any value, CacheChecks checks = {}) {
-        if (version() != computed_at) return;  // changed meanwhile
-        std::lock_guard<std::mutex> lock(cache_mutex_);
-        if (!cache_) cache_.emplace();
-        (*cache_)[key] = CacheEntry{computed_at, std::move(value), std::move(checks)};
-        has_cache_.store(true, std::memory_order_release);
-    }
+    // (Nothing on a thread that previews: a value there may be assumed.)
+    void cache_put(const std::string& key, uint64_t computed_at, std::any value, CacheChecks checks = {});
 
     // Bytes of new backing files made so far in the process (temporaries included), for the
     // tests that check an operation writes no O(n^2) file (tests/scale/test_no_quadratic_ram.py).
@@ -416,10 +426,18 @@ private:
     MemoryMapper(const std::string& filename, size_t data_size, size_t offset, Open open, bool create_new);
     void realize() const;
     void realize_now() const;
+    void realize_values() const;
     std::shared_ptr<MemoryMapper> run_producer() const;   // null when realized meanwhile
     void take_produced(std::shared_ptr<MemoryMapper> src) const;
     void adopt(MemoryMapper& src);  // takes src's storage (src is left empty)
     mutable std::atomic<bool> pending_{false};
+    // The preview it is imagined in (core::Plan::Steps), kAlways for imagined's; 0: none. pending_ stays set with it: an
+    // access to any other storage costs nothing more.
+    static constexpr uint64_t kAlways = UINT64_MAX;
+    uint64_t imagined_ = 0;
+    bool is_imagined() const;
+    std::shared_ptr<void> imagined_hold_;
+    uint64_t made_in_;  // the preview it was made in (0: none)
     mutable std::atomic<int> pending_reads_{0};
     mutable std::once_flag realize_once_;
     mutable std::mutex pending_mutex_;  // producer_ and recipe_

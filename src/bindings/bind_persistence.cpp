@@ -23,6 +23,7 @@
 
 #include <cstring>
 #include <future>
+#include <optional>
 #include <string>
 #include <tuple>
 
@@ -78,6 +79,16 @@ static_assert(pycauset::io::kStreamPieceBytes % 32 == 0);
 pycauset::io::StoredRows payload_bytes(const pycauset::core::ReadRoute& route) {
     const pycauset::access::Layout L = pycauset::io::pitched_rows(route.data, route.size, 1, route.file_backed);
     return {L, pycauset::io::pieces_by_bytes(L, 0, route.size, 1, pycauset::io::kStreamPieceBytes), pycauset::io::Passes::once};
+}
+
+// The plan of a call that writes `bytes` into a file the engine has no storage for (a save's, an export's: MEMORY_PLAN.md
+// §10.3.5), reading `storages` once and holding `work` (wanted).
+pycauset::core::Plan file_plan(std::span<const pycauset::core::Operand> storages, uint64_t bytes, uint64_t work) {
+    pycauset::EntryCost cost({}, work, pycauset::Work::wanted);
+    cost.storages = storages;
+    cost.result_file = false;
+    cost.over(bytes, /*in_ram=*/false);
+    return pycauset::entry_plan(cost);
 }
 
 // The checksum of a storage's bytes (load's check; a saved derived value's check, run by the
@@ -311,6 +322,9 @@ void bind_persistence(py::module_& m) {
         if (!mapper) throw std::invalid_argument("operation on a closed matrix or vector (close() released its storage)");
         const uint64_t size = mapper->get_data_size();
         if (size == 0) return py::make_tuple(size, PayloadHash().finish());
+        // (Planned outside without_gil: a preview goes no further, or a file never written would replace the user's.)
+        const pycauset::core::Operand read{mapper.get(), size};
+        const pycauset::core::Plan plan = file_plan({&read, 1}, size, pycauset::core::copy_held(size));
         const uint64_t checksum = without_gil(sized(static_cast<double>(size) / 8.0), [](auto& mapper, auto& path, uint64_t offset, uint64_t size) {
             PayloadHash hash;
             const pycauset::core::ReadRoute route = pycauset::core::choose_read_route(*mapper);
@@ -396,6 +410,27 @@ void bind_persistence(py::module_& m) {
     m.def("_storage_bytes", [](const pycauset::VectorBase& vec) -> uint64_t {
         return vec.shared_mapper() ? vec.require_mapper()->get_data_size() : 0;
     }, py::arg("obj"));
+    // The plan of an export that runs over several of the engine's calls (save_npy's panels), held from `with` to its
+    // end: each panel's own plan is then a step of it, and claims the panel's memory itself (claimed here, it was held
+    // twice, and with little memory free a panel's bits went to a file). `bytes`: the file it writes.
+    struct FilePlan {
+        std::shared_ptr<MemoryMapper> mapper;  // (kept: its file is read under the plan)
+        uint64_t bytes;
+        std::optional<pycauset::core::Plan> plan;
+    };
+    py::class_<FilePlan>(m, "_FilePlan")
+        .def("__enter__", [](FilePlan& p) {
+            // (A lazy operand is computed here, first: a step of its own.)
+            const pycauset::core::Operand read{p.mapper.get(), p.mapper ? p.mapper->get_data_size() : 0};
+            p.plan.emplace(file_plan({&read, read.bytes ? size_t{1} : 0}, p.bytes, 0));
+        })
+        .def("__exit__", [](FilePlan& p, const py::args&) { p.plan.reset(); });
+    m.def("_file_plan", [](const pycauset::MatrixBase& a, uint64_t bytes) {
+        return FilePlan{a.shared_mapper(), bytes, {}};
+    }, py::arg("obj"), py::arg("bytes"));
+    m.def("_file_plan", [](const pycauset::VectorBase& a, uint64_t bytes) {
+        return FilePlan{a.shared_mapper(), bytes, {}};
+    }, py::arg("obj"), py::arg("bytes"));
     m.def("_write_payload", [write_payload](const pycauset::MatrixBase& mat, const std::string& path, uint64_t offset) {
         return write_payload(mat.shared_mapper(), path, offset);
     }, py::arg("obj"), py::arg("path"), py::arg("offset"));
@@ -419,6 +454,12 @@ void bind_persistence(py::module_& m) {
         pycauset::EntryCost cost(in);
         cost.result_file = false;
         const pycauset::core::StoreId id = cost.returned("result", shape, pycauset::core::How::Placed);
+        using pycauset::core::Plan;
+        if (Plan::previews()) {  // (the save goes on past this step only where the result is in RAM: it writes no file)
+            const auto made = Plan::outcome([&] { Plan plan = pycauset::entry_plan(cost); return plan.make(id); });
+            if (!made->shared_mapper()->is_heap()) throw Plan::Previewed{};
+            return SavePlan{};
+        }
         SavePlan s{pycauset::entry_plan(cost), nullptr};
         if (s.plan.in_ram(id)) return s;
         const pycauset::SectionStorage writing;

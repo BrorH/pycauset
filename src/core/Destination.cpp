@@ -199,6 +199,7 @@ std::unique_ptr<VectorBase> Stores::build_vector(StoreId id, DataType as) {
 namespace {
 bool take_state(PersistentObject& dest, const PersistentObject& r, bool taken) {
     if (dest.get_rows() != r.get_rows() || dest.get_cols() != r.get_cols()) return false;  // (another layout)
+    if (Plan::previews()) return true;  // (nothing was computed: dest keeps its values)
     const auto storage = r.shared_mapper();
     if (storage != dest.shared_mapper()) {
         if (!storage || !dest.shared_mapper()) return false;
@@ -230,7 +231,7 @@ bool assign(MatrixBase& dest, const MatrixBase& result, const std::shared_ptr<Me
     }
     // A family that took the destination wrote the result there: any other object is a route
     // that wrote an intermediate over the destination and may have read it after (a bug).
-    if (taken && result.shared_mapper() != taken)
+    if (taken && result.shared_mapper() != taken && !Plan::previews())
         throw std::logic_error("in place: a result other than the call's was written into the destination");
     if (!same_layout(dest, result)) return false;
     return take_state(dest, result, taken != nullptr);

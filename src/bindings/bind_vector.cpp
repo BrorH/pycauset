@@ -406,8 +406,10 @@ void bind_vector_classes(py::module_& m) {
             [](const VectorBase& v) { return std::string(pycauset::dtype_name(v.get_data_type())); },
             "Element type, e.g. 'float64', 'int32', 'bool' (bit), 'complex128'.")
         .def("__getitem__", &vector_getitem, py::arg("key"))
-        .def("__setitem__", &vector_setitem, py::arg("key"), py::arg("value"))
-        .def("fill", [](VectorBase& v, const py::object& value) {
+        .def("__setitem__", [](VectorBase& v, const py::object& key, const py::object& value) {
+            pycauset::core::Plan::outcome([&] { vector_setitem(v, key, value); });
+        }, py::arg("key"), py::arg("value"))
+        .def("fill", [](VectorBase& v, const py::object& value) { pycauset::core::Plan::outcome([&] {
             // v[:] = value: the bulk write through the vector's row (its casts and checks);
             // element by element through Python objects it was 300x the matrix's fill.
             // A dense vector: the matrix's typed fill over its 1 x n row (one parallel store; the
@@ -435,7 +437,7 @@ void bind_vector_classes(py::module_& m) {
                 }
             }
             vector_setitem(v, py::slice(py::none(), py::none(), py::none()), value);
-        }, py::arg("value"))
+        }); }, py::arg("value"))
         .def_property_readonly("shape", [](const VectorBase& v) { return py::make_tuple(v.size()); })
         .def(
             "_to_numpy_fast",
@@ -509,7 +511,7 @@ void bind_vector_classes(py::module_& m) {
     py::class_<pycauset::DenseVectorBase, VectorBase, std::shared_ptr<pycauset::DenseVectorBase>>(
         m, "DenseVector", "Dense vector of any dtype. Prefer pycauset.vector / zeros to construct.")
         .def(py::init([](pycauset_bindings::SizeArg n, const py::object& dtype) {
-                 auto zeros = pycauset::new_vector(dim_arg(n), dtype_arg(dtype), pycauset::core::How::Placed).out;
+                 auto zeros = pycauset::core::Plan::outcome([&] { return std::move(pycauset::new_vector(dim_arg(n), dtype_arg(dtype), pycauset::core::How::Placed).out); });
                  return std::shared_ptr<pycauset::DenseVectorBase>(pycauset::as_class<pycauset::DenseVectorBase>(std::move(zeros)));
              }),
              py::arg("n"), py::arg("dtype") = "float64");

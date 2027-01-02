@@ -188,7 +188,8 @@ std::unique_ptr<MatrixBase> binary_function(const MatrixBase& a, const MatrixBas
         const auto ra = int_range(a), rb = int_range(b);
         if (!ra || !rb) throw std::logic_error("binary_function: integer range");
         if (const auto range = int_result_range(f, *ra, *rb)) {
-            const auto dt = bounded_int_dtype(*range, r);
+            auto dt = bounded_int_dtype(*range, r);
+            if (!dt && core::Plan::previews()) dt = promotion::kInt;  // (ranges assumed: the widest result that is not refused)
             // (A uint64 result of signed operands: the loop would read them modulo 2^64.)
             if (!dt || (*dt == DataType::UINT64 && (is_signed_int_dtype(da) || is_signed_int_dtype(db))))
                 throw std::overflow_error(std::string(fi.name) + ": integer result does not fit int64 (PyCauset does not wrap)");

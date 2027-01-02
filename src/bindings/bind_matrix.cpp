@@ -97,7 +97,7 @@ template <typename StructureBase>
 std::shared_ptr<StructureBase> make_structure(uint64_t rows, uint64_t cols, pycauset::Structure s, const py::object& dtype,
                                               bool has_diagonal = false) {
     const pycauset::core::Shape shape{rows, cols, dtype_arg(dtype), s, has_diagonal};
-    return pycauset::as_class<StructureBase>(pycauset::new_matrix(shape, pycauset::core::How::Placed).out);
+    return pycauset::as_class<StructureBase>(pycauset::core::Plan::outcome([&] { return std::move(pycauset::new_matrix(shape, pycauset::core::How::Placed).out); }));
 }
 
 // A bool matrix of class M, each entry 1 with probability p.
@@ -621,10 +621,10 @@ void bind_matrix_classes(py::module_& m) {
             return matrixbase_getitem_dispatch(mat, key);
         }, py::arg("key"))
         .def("__setitem__", [](MatrixBase& mat, const py::object& key, const py::object& value) {
-            matrixbase_setitem_dispatch(mat, key, value);
+            pycauset::core::Plan::outcome([&] { matrixbase_setitem_dispatch(mat, key, value); });
         }, py::arg("key"), py::arg("value"))
         .def("fill", [](MatrixBase& mat, const py::object& value) {
-            pycauset::visit_matrix(mat, [&](auto& typed) {
+            pycauset::core::Plan::outcome([&] { pycauset::visit_matrix(mat, [&](auto& typed) {
                 using M = std::remove_reference_t<decltype(typed)>;
                 if constexpr (requires { typed.fill(element_from_py<M>(value)); }) {
                     GilKept write;  // (a write keeps the GIL: Bindings & Dispatch.md)
@@ -632,7 +632,7 @@ void bind_matrix_classes(py::module_& m) {
                 } else {
                     throw py::type_error(std::string("fill() is not supported for ") + describe(mat));
                 }
-            });
+            }); });
         }, py::arg("value"))
         // Comparisons: element-wise, a bool matrix. Defining __eq__ makes the class unhashable,
         // as NumPy's arrays. NumPy's truth value: one element is its value; more (or none) is

@@ -149,7 +149,8 @@ MatrixFunctionResult apply(const MatrixBase& a, Fn f) {
     }
     // scipy's sqrtm and logm refuse a matrix holding inf or nan (check_finite), of every class:
     // the symmetric family's eigh returned nan for it (and LAPACK printed a DLASCL complaint).
-    if (f != Fn::Exp && (contains(*unary_math(a, MathFn::Isnan), false) || contains(*unary_math(a, MathFn::Isinf), false)))
+    const auto holds = [&](MathFn what) { return core::Plan::answer([&] { return contains(*unary_math(a, what), false); }, [] { return false; }); };
+    if (f != Fn::Exp && (holds(MathFn::Isnan) || holds(MathFn::Isinf)))
         throw std::invalid_argument("array must not contain infs or NaNs");
     const Structure st = a.get_structure();
     if (is_diagonal_family(st) && !a.is_subview()) {

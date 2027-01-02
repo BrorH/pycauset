@@ -29,6 +29,7 @@
 #include "pycauset/order/RelationMatrix.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/math/ScalarOps.hpp"
+#include "pycauset/math/ValueBounds.hpp"
 #include "../compute/cpu/CpuKernelsCommon.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
@@ -475,6 +476,16 @@ void put(const ExtremesSlot& slot, uint64_t version, const Extremes& e) {
     slot.mapper->cache_put(slot.key, version, std::any(e));
     derived_cache::stores().fetch_add(1, std::memory_order_relaxed);
 }
+// The extremes that cost the calls planned by them the most: the whole range of m's dtype.
+Extremes widest_extremes(const MatrixBase& m) {
+    Extremes e;
+    e.lo.kind = e.hi.kind = value_kind(m);
+    const IntRange r = is_int_dtype(m.get_data_type()) ? dtype_range(m.get_data_type()) : IntRange{0, 1};
+    e.lo.i = r.lo, e.hi.i = r.hi;
+    e.hi.r = std::numeric_limits<double>::infinity(), e.lo.r = -e.hi.r;
+    e.lo.c = e.lo.r, e.hi.c = e.hi.r;
+    return e;
+}
 }  // namespace
 
 std::optional<Extremes> kept_extremes(const MatrixBase& m) {
@@ -492,9 +503,11 @@ Extremes extremes(const MatrixBase& m) {
     }
     const auto slot = extremes_slot(m);
     const uint64_t version = slot ? slot->mapper->version() : 0;
-    const Extremes e = extremes_compute(m);
-    if (slot) put(*slot, version, e);
-    return e;
+    return core::Plan::answer([&] {
+        const Extremes e = extremes_compute(m);
+        if (slot) put(*slot, version, e);
+        return e;
+    }, [&] { return widest_extremes(m); });
 }
 
 void record_extremes(const MatrixBase& m, const Extremes& e) {

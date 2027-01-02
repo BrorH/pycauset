@@ -98,6 +98,17 @@ def test_npy_and_npz_round_trip(tmp_path, dtype):
     np.testing.assert_array_equal(to_np(pc.load_npz(str(npz))), x)
 
 
+@pytest.mark.parametrize("dtype", ["bit", "single", "int", "float32", np.float32, "complex128", None])
+def test_save_npy_takes_the_dtypes_to_numpy_takes(tmp_path, dtype):
+    for a in (pc.matrix([[0.0, 1.5], [2.0, 0.0]]), pc.vector([0.0, 2.0]), pc.matrix([[True, False]])):
+        pc.save_npy(a, tmp_path / "a.npy", dtype=dtype)
+        out, expected = np.load(tmp_path / "a.npy"), pc.to_numpy(a, dtype=dtype)
+        assert out.dtype == expected.dtype
+        np.testing.assert_array_equal(out, expected)
+    with pytest.raises(TypeError, match="unsupported dtype"):
+        pc.save_npy(a, tmp_path / "a.npy", dtype="nonsense")
+
+
 def test_npy_and_npz_stream_every_view_by_panels_and_map_back(tmp_path, monkeypatch):
     # save_npy / save_npz write a panel of rows at a time (never the whole object in NumPy; a
     # transposed matrix in Fortran order, as stored); load_npz maps an uncompressed member and
