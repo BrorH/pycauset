@@ -225,7 +225,7 @@ PYCAUSET_SCALAR_INLINE void stored_row(const Step& step, const std::array<Side<C
         j0 = i + 1;
     }
     if (lie.bits && j0 < j1) {
-        typename values::Reader<C>::BitRun run;
+        typename values::Reader<C>::BitRun run{};
         S[0].r.bit_run(i, j0, run);
         if (!f.clear) f.clear = step.one({run.v0}), f.set = step.one({run.v1});
         if constexpr (rules::Rules<Out>::is_bool)
