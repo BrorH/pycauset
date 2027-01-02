@@ -7,7 +7,7 @@ check of a save, the export guard, the planned eigensolvers and the integer prod
 Run it once per build (PYTHONPATH picks the build; `--label` names it in the run's profile) and
 compare the medians. Each call is timed `--repeat` times; the first, warm-up call is not kept.
 `--one-value`: only the reads and writes of one element, per call, for each storage that answers them.
-`--small`: only products and exports of 4 x 4 matrices, per call.
+`--small`: only calls on 4 x 4 and 32 x 32 matrices, and copies of narrow stored ones, per call.
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ def one_value(run: Run, repeat: int, calls: int = 2000) -> None:
 
 
 def small_calls(run: Run, repeat: int, calls: int = 2000) -> None:
-    """Products and exports of 4 x 4 matrices, as people call them in loops: a sample is the mean of `calls` calls."""
+    """Calls on small matrices, as people make them in loops: a sample is the mean of `calls` calls."""
     a = np.random.default_rng(0).standard_normal((4, 4))
     M, N = pc.matrix(a), pc.matrix((a * 4).astype("i8"))
     v, w, B = pc.vector(a[0]), pc.vector((a[0] * 4).astype("i8")), pc.matrix(np.eye(8))
@@ -47,6 +47,18 @@ def small_calls(run: Run, repeat: int, calls: int = 2000) -> None:
     ops = {"A @ v float64": lambda: M @ v, "A @ v int64": lambda: N @ w}
     ops |= {f"np.asarray {k}": (lambda x: lambda: np.asarray(x))(x) for k, x in exports.items()}
     per_call(run, ops, "4 x 4", repeat, calls)
+    # What a call costs beside its arithmetic (it weighs no plan: small_call, EntryPlan.cpp).
+    for n in (4, 32):
+        x = np.random.default_rng(1).random((n, n))
+        A, C, D = pc.matrix(x), pc.matrix(x + n * np.eye(n)), pc.diag(pc.vector(x[0]))
+        lazy = {"A + A.T": lambda: A + A.T, "A @ A": lambda: A @ A, "D @ D": lambda: D @ D}
+        ops = {k: (lambda f: lambda: pc.materialize(f()))(f) for k, f in lazy.items()}
+        ops |= {"norm(A)": lambda: pc.norm(A), "A[1:3]": lambda: A[1:3], "A.copy()": A.copy}
+        ops |= {"solve(C, A)": lambda: pc.solve(C, A)}
+        per_call(run, ops, f"{n} x {n}, its own work", repeat, calls)
+    narrow = {f"{m} x {n} {t}": pc.matrix(np.ones((m, n), t))
+              for m, n in ((65536, 1), (1, 65536), (16384, 4)) for t in ("int8", "float64")}
+    per_call(run, {f"copy {k}": m.copy for k, m in narrow.items()}, "narrow copies", repeat, calls // 4)
 
 
 def per_call(run: Run, ops: dict, group: str, repeat: int, calls: int) -> None:
@@ -66,7 +78,7 @@ def main() -> None:
     ap.add_argument("--label", default="", help="the build's name, kept in the run's profile")
     ap.add_argument("--repeat", type=int, default=7)
     ap.add_argument("--one-value", action="store_true", help="only single-element reads and writes, per call")
-    ap.add_argument("--small", action="store_true", help="only products and exports of 4 x 4 matrices, per call")
+    ap.add_argument("--small", action="store_true", help="only calls on small and narrow matrices, per call")
     add_arguments(ap)
     a = ap.parse_args()
     run = Run("overhead", a, settings={"build": a.label, "pycauset": os.path.dirname(pc.__file__)})

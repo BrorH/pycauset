@@ -295,7 +295,7 @@ inline std::vector<Piece> plan(const Layout& L, const Region& g, uint64_t rows_p
         out.push_back({r, std::min(m1, r + step), true});
         r += step;
     }
-    std::stable_sort(out.begin(), out.end(), [](const Piece& a, const Piece& b) { return a.r0 < b.r0; });
+    if (out.size() > 1) std::stable_sort(out.begin(), out.end(), [](const Piece& a, const Piece& b) { return a.r0 < b.r0; });
     return out;
 }
 

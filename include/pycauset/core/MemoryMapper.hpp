@@ -200,6 +200,7 @@ public:
     static std::shared_ptr<MemoryMapper> imagined(size_t bytes, bool in_ram, std::shared_ptr<void> hold);
     // A preview writes only what it made itself: a small call after an unwound step runs, with what the step would have given.
     void refuse_previewed_write() const;
+    bool is_imagined() const;  // in this thread's preview
     void refuse_imagined() const;  // (an object of the user's never takes one either)
     // A lazy result's storage whose computing a preview unwound: imagined until that preview ends, pending as before after it.
     void imagine(size_t bytes, bool in_ram, std::shared_ptr<void> hold, uint64_t preview);
@@ -440,7 +441,6 @@ private:
     // access to any other storage costs nothing more.
     static constexpr uint64_t kAlways = UINT64_MAX;
     uint64_t imagined_ = 0;
-    bool is_imagined() const;
     std::shared_ptr<void> imagined_hold_;
     uint64_t made_in_;  // the preview it was made in (0: none)
     mutable std::atomic<int> pending_reads_{0};

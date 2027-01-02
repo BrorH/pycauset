@@ -290,13 +290,14 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
     // storage copied. (Element by element, copy() of a 1900 x 2950 window took 80-90 ms in every
     // dtype, NumPy 1-13.) Not a view over bits: another storage behind the same class.
     if (a.get_structure() == s && is_plain(a) && !cls::bit_view(a) && pattern::has_diagonal(a) == has_diagonal) {
-        const MatrixBase* in[] = {&a};
-        EntryCost cost(in, core::copy_held(*a.require_mapper()), Work::wanted);
-        const core::StoreId id = cost.result({n, cols, dt, s, has_diagonal}, core::How::Placed, in);
-        core::Plan plan = entry_plan(cost);
-        auto out = plan.make(id);
-        const size_t bytes = out->require_mapper()->get_data_size(), have = a.require_mapper()->get_data_size();
+        const core::Shape shape{n, cols, dt, s, has_diagonal};
+        const uint64_t bytes = ObjectFactory::storage_bytes(shape), have = a.require_mapper()->get_data_size();
         if (s == Structure::DENSE ? have >= bytes : have == bytes) {
+            const MatrixBase* in[] = {&a};
+            EntryCost cost(in, core::copy_held(*a.require_mapper()), Work::wanted);
+            const core::StoreId id = cost.result(shape, core::How::Once, in);  // (written whole below: nothing to clear)
+            core::Plan plan = entry_plan(cost);
+            auto out = plan.make(id);
             debug_trace::set_last("pack_as.same_class_copy");
             core::copy_into(*out->require_mapper(), *a.require_mapper(), plan.working());
             return out;

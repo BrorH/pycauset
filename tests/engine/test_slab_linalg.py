@@ -379,8 +379,9 @@ def test_a_factor_in_a_file_claims_the_slab_buffers(n, small_slabs, rng):
     claim = int(line.split("claim ")[1].split(";")[0])
     slab = n * n * 8 if n * n * 8 <= small_slabs else small_slabs // (n * 8) // 64 * 64 * n * 8
     assert claim >= slab, line
-    # In memory the in-place route, the factor beside it in the claim.
-    line = _plan_line(lambda: pc.lu_factor(pc.matrix(a)))
+    # In memory the in-place route, the factor beside it in the claim (past 1 MiB: a small call weighs no plan).
+    large = pc.matrix(np.eye(400))
+    line = _plan_line(lambda: pc.lu_factor(large))
     assert "route ram.slab_lu;" in line, line
 
 
