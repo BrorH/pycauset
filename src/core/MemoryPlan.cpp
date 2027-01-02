@@ -1125,6 +1125,9 @@ Plan::Plan(const Cost& cost, Handed handed) : s_(std::make_unique<State>()), sto
         s.file_room->store(room > claimed() ? room - claimed() : 0);
         s.grant = new Grant;
         s.grant->work.store(std::min(claimed(), pick.work), std::memory_order_relaxed);
+        // (The buffers a step has declared before the plan and not taken yet are out of this grant from here on: a pass
+        // over rows made on demand, ahead of its family's plan.)
+        s.grant->widen(governing_grant()->left());
         s.governing_before = t_governing;
         t_governing = &s;
         constexpr uint64_t kWatched = uint64_t{64} << 20;
