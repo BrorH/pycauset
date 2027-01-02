@@ -1545,12 +1545,12 @@ size_t Plan::side_by_side() {
     return static_cast<size_t>(std::max<uint64_t>((std::max(claim, s->shared) - s->shared) / s->per_part, 1));
 }
 
-bool Plan::all_small(const Stores& makes, uint64_t work) {
+bool Plan::small_in_files() {
     const int64_t request = budget::thread_request();
-    return std::max(makes.largest(), work) < budget::kSmallBytes && (request < 0 || static_cast<uint64_t>(request) >= budget::kSmallBytes);
+    return request >= 0 && static_cast<uint64_t>(request) < budget::kSmallBytes;
 }
 
-bool Plan::small_read(const Operand& o) { return o.bytes < budget::kSmallBytes && !(o.storage && o.storage->is_imagined()); }
+bool Plan::imagined_now(const Operand& o) { return o.storage && o.storage->is_imagined(); }
 
 Plan::Plan(const Stores& stores, uint64_t work) : stores_(stores), small_work_(work) {
     if (const uint64_t scratch = stores.scratch_bytes(); past_small(scratch) && budget::known())

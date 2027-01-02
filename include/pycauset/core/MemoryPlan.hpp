@@ -381,11 +381,10 @@ public:
     // The trivial plan (no state) of a call whose storages and working memory (`work`) are all small (entry_plan): its
     // declared scratch is granted, no more.
     PYCAUSET_DOOR(plan) explicit Plan(const Stores& stores, uint64_t work = 0);
-    // Whether what a call makes and holds (`work`) is small, each below budget::kSmallBytes, and no request puts it in a file.
-    static bool all_small(const Stores& makes, uint64_t work);
-    // Whether what it reads is: below budget::kSmallBytes, and there to read (a storage an earlier step of a preview would
-    // have made is not: the call is then a step of the preview too, which goes on).
-    static bool small_read(const Operand& o);
+    // Whether a request puts even small storages in files (storage="disk").
+    static bool small_in_files();
+    // Whether an operand is a storage that an earlier step of this thread's preview would have made: not there to read.
+    static bool only_imagined(const Operand& o) { return previews() && imagined_now(o); }
     // Part `i` of this composed plan (empty when it is itself nested in another call's plan: the
     // parts then decide in what that call leaves). It must not outlive this plan, nor the plan move meanwhile.
     Handed part(size_t i);
@@ -667,6 +666,7 @@ private:
     // In the handler of a Previewed: rethrows it where the call cannot go on (refused, or nothing was previewed).
     static void go_on(bool assumed);
     static uint64_t previewing();
+    static bool imagined_now(const Operand& o);
     static std::unique_ptr<MatrixBase> imagined_matrix();
     static std::unique_ptr<VectorBase> imagined_vector();
     // The name in a call's refusals, trace and records: its own (inv runs solve's entry: "inverse"),
