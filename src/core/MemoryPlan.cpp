@@ -381,7 +381,7 @@ Plan& Plan::operator=(Plan&& o) noexcept {
     if (this != &o) {
         Plan dropped(std::move(*this));  // this plan ends first
         s_ = std::move(o.s_);
-        stores_ = o.stores_;
+        stores_ = o.stores_, small_work_ = o.small_work_;
     }
     return *this;
 }
@@ -815,6 +815,7 @@ uint64_t least_need(const Cost& cost) {
 }
 
 thread_local Plan::Steps* t_steps = nullptr;
+thread_local int t_outside_depth = 0;  // (Plan::Outside's)
 }  // namespace
 
 std::atomic<int> Plan::g_steps{0};
@@ -872,15 +873,38 @@ Plan::Steps::~Steps() {
 }
 
 void Plan::Steps::add(Decision&& d, const Stores& made) {
-    d.at_most = assumed_;
-    d.peak = sat_add(d.peak, held_->load());
     result_ = {}, in_ram_ = false;
     if (const int i = made.main_result(); i >= 0 && !d.refused) {
         const Stores::Declared& r = made.store(i);
         result_ = r.shape;
         in_ram_ = r.into ? r.into_ram : d.storages.back().kept;  // (record_of: the first result is the last storage)
     }
+    if (around_ >= 0 && t_outside_depth == 0) return void(decisions_[static_cast<size_t>(around_)].refused |= d.refused);
+    d.at_most = assumed_;
+    d.peak = sat_add(d.peak, held_->load());
     decisions_.push_back(std::move(d));
+}
+
+Plan::Around::Around(const std::function<Plan()>& plan) {
+    try {
+        plan_ = std::make_unique<Plan>(plan());
+    } catch (const Previewed& p) {
+        if (!p.planned) throw;
+        go_on(false);
+        in_ = t_steps;
+        before_ = std::exchange(in_->around_, static_cast<int>(in_->decisions_.size()) - 1);
+        kept_ = in_->decisions_.back().peak - in_->decisions_.back().writing;
+    }
+}
+Plan::Around::~Around() {
+    if (in_) in_->around_ = before_;
+}
+bool Plan::Around::holds(uint64_t bytes) {
+    if (in_) {
+        Decision& d = in_->decisions_[static_cast<size_t>(in_->around_)];
+        d.peak = std::max(d.peak, sat_add(kept_, sat_add(in_->held_->load(), bytes)));
+    }
+    return previews();
 }
 
 // The governing plan of a previewed step (its constructor's other way, out of line): decided, recorded, unwound.
@@ -1327,7 +1351,7 @@ uint64_t Plan::claimed() const { return s_ && s_->claim ? s_->claim->bytes() : 0
 uint64_t Plan::floor() const { return s_ && s_->claim ? s_->claim->min() : 0; }
 
 uint64_t Plan::working() const {
-    if (!s_) return 0;
+    if (!s_) return small_work_;
     if (s_->is_part) return s_->part_work;
     return s_->claim ? s_->work : s_->route.work_want;
 }
@@ -1370,7 +1394,6 @@ void charge(Plan::State& s, uint64_t bytes) {
 }  // namespace
 
 namespace {
-thread_local int t_outside_depth = 0;  // (Plan::Outside's)
 thread_local Plan::State* t_outside_saved = nullptr;
 }  // namespace
 
@@ -1522,9 +1545,14 @@ size_t Plan::side_by_side() {
     return static_cast<size_t>(std::max<uint64_t>((std::max(claim, s->shared) - s->shared) / s->per_part, 1));
 }
 
-Plan::Plan(const Stores& stores) : stores_(stores) {
+bool Plan::small(const Stores& makes, uint64_t work) {
+    const int64_t request = budget::thread_request();
+    return std::max(makes.largest(), work) < budget::kSmallBytes && (request < 0 || static_cast<uint64_t>(request) >= budget::kSmallBytes);
+}
+
+Plan::Plan(const Stores& stores, uint64_t work) : stores_(stores), small_work_(work) {
     if (const uint64_t scratch = stores.scratch_bytes(); past_small(scratch) && budget::known())
-        s_ = std::move(holding(scratch, scratch).s_), s_->work = 0;  // (declared: none of it is a route's to size by)
+        s_ = std::move(holding(scratch, scratch).s_), s_->work = work;  // (the scratch is none of a route's to size by)
 }
 
 // A step of a claim alone: off the room the governing plan's Resident records still have, its buffers out of it.

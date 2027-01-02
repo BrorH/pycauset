@@ -416,20 +416,30 @@ void bind_persistence(py::module_& m) {
     struct FilePlan {
         std::shared_ptr<MemoryMapper> mapper;  // (kept: its file is read under the plan)
         uint64_t bytes;
-        std::optional<pycauset::core::Plan> plan;
+        std::unique_ptr<pycauset::core::Plan::Around> plan;
+    };
+    // (A panel computed when it is first read is computed here in a preview too: what it holds counts.)
+    const auto panel_held = [](pycauset::core::Plan::Around& plan, const PersistentObject& panel, uint64_t bytes) {
+        if (const auto mapper = panel.shared_mapper(); mapper && pycauset::core::Plan::previews()) mapper->ensure();
+        return plan.holds(bytes);
     };
     py::class_<FilePlan>(m, "_FilePlan")
-        .def("__enter__", [](FilePlan& p) {
+        .def("__enter__", [](FilePlan& p) -> FilePlan& {
             // (A lazy operand is computed here, first: a step of its own.)
             const pycauset::core::Operand read{p.mapper.get(), p.mapper ? p.mapper->get_data_size() : 0};
-            p.plan.emplace(file_plan({&read, read.bytes ? size_t{1} : 0}, p.bytes, 0));
-        })
+            p.plan = std::make_unique<pycauset::core::Plan::Around>([&] { return file_plan({&read, read.bytes ? size_t{1} : 0}, p.bytes, 0); });
+            return p;
+        }, py::return_value_policy::reference)
+        .def("holds", [panel_held](FilePlan& p, const pycauset::MatrixBase& panel, uint64_t bytes) { return panel_held(*p.plan, panel, bytes); },
+             py::arg("panel"), py::arg("bytes"))
+        .def("holds", [panel_held](FilePlan& p, const pycauset::VectorBase& panel, uint64_t bytes) { return panel_held(*p.plan, panel, bytes); },
+             py::arg("panel"), py::arg("bytes"))
         .def("__exit__", [](FilePlan& p, const py::args&) { p.plan.reset(); });
     m.def("_file_plan", [](const pycauset::MatrixBase& a, uint64_t bytes) {
-        return FilePlan{a.shared_mapper(), bytes, {}};
+        return FilePlan{a.shared_mapper(), bytes, nullptr};
     }, py::arg("obj"), py::arg("bytes"));
     m.def("_file_plan", [](const pycauset::VectorBase& a, uint64_t bytes) {
-        return FilePlan{a.shared_mapper(), bytes, {}};
+        return FilePlan{a.shared_mapper(), bytes, nullptr};
     }, py::arg("obj"), py::arg("bytes"));
     m.def("_write_payload", [write_payload](const pycauset::MatrixBase& mat, const std::string& path, uint64_t offset) {
         return write_payload(mat.shared_mapper(), path, offset);

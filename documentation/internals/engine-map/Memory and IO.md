@@ -223,7 +223,7 @@ sequenceDiagram
   keeps of a file (as far as the room goes), and every storage it makes is declared and made by it
   (`EntryCost`, `Plan::make`). Bands past that claim through `Plan::step` (`Access.hpp`, `Gather.cpp`,
   `Stored.cpp`), each a separate `budget::Claim`. The trivial plan is returned when nothing it reads,
-  writes or holds reaches 1 MiB; a pending operand counts by the storages its element-wise recipe
+  writes or holds reaches 1 MiB, whichever cost the entry states (`small_call`, EntryPlan.cpp); a pending operand counts by the storages its element-wise recipe
   reads; a pending product operand counts as nothing.
 - **Two rooms of one reading.** The governing plan keeps `file_room` (for `Plan::writes`) and
   `resident_room` (for `Plan::of`), both set to `room - claimed()` (`MemoryPlan.cpp:199, 202`) and

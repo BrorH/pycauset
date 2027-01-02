@@ -369,6 +369,7 @@ public:
     class Handed {
     public:
         Handed() : Handed(nullptr, 0) {}
+        explicit operator bool() const { return of_ != nullptr; }
 
     private:
         friend class Plan;
@@ -377,8 +378,11 @@ public:
         size_t part_;
     };
     PYCAUSET_DOOR(plan) explicit Plan(const Cost& cost, Handed handed = {});
-    // The trivial plan (no state) of a call whose storages are all small: its declared scratch is granted, no more.
-    PYCAUSET_DOOR(plan) explicit Plan(const Stores& stores);
+    // The trivial plan (no state) of a call whose storages and working memory (`work`) are all small (entry_plan): its
+    // declared scratch is granted, no more.
+    PYCAUSET_DOOR(plan) explicit Plan(const Stores& stores, uint64_t work = 0);
+    // Whether what a call makes and holds (`work`) is small, each below budget::kSmallBytes, and no request puts it in a file.
+    static bool small(const Stores& makes, uint64_t work);
     // Part `i` of this composed plan (empty when it is itself nested in another call's plan: the
     // parts then decide in what that call leaves). It must not outlive this plan, nor the plan move meanwhile.
     Handed part(size_t i);
@@ -412,7 +416,8 @@ public:
     uint64_t claimed() const;  // the working memory this plan holds
     uint64_t floor() const;    // of it, granted past the room (a step's min: step())
     // The working memory the route may use: its claim less the storages', or, a nested plan whose caller's claim covers
-    // the route (no claim of its own), the route's want; a part of a composed plan, its part's work.
+    // the route (no claim of its own), the route's want; a part of a composed plan, its part's work; the trivial plan, all
+    // of it.
     uint64_t working() const;
     // The decision this plan made (a part of a composed plan: the governing plan's).
     const Decision& decision() const;
@@ -449,7 +454,26 @@ public:
         Shape result_{};       // the last step's (rows, cols and dtype of none: UNKNOWN)
         bool in_ram_ = false;  // where that step's decision put it
         bool assumed_ = false;
+        int around_ = -1;  // the step an Around holds open: a plan inside it is none of its own
         Steps* saved_;
+    };
+    // A call's plan held around several of the engine's calls (a save's panels), which draw on it or plan for themselves. In a
+    // preview its step is recorded and the calls inside it go on, previewed.
+    class Around {
+    public:
+        explicit Around(const std::function<Plan()>& plan);
+        ~Around();
+        Around(const Around&) = delete;
+        Around& operator=(const Around&) = delete;
+        // `bytes` the call holds now that no plan claims (the arrays of a panel on its way out): in a preview part of the
+        // step's peak, and true: nothing is done with them. False in a run.
+        bool holds(uint64_t bytes);
+
+    private:
+        std::unique_ptr<Plan> plan_;
+        Steps* in_ = nullptr;
+        int before_ = -1;
+        uint64_t kept_ = 0;  // what its step keeps in memory
     };
     struct Previewed {  // thrown by a governing plan in a preview (`planned`), and by a read of a storage only imagined there
         bool planned = false;
@@ -656,6 +680,7 @@ private:
     auto making(StoreId id, const Build& build);
     std::unique_ptr<State> s_;
     Stores stores_;  // the cost's, for make
+    uint64_t small_work_ = 0;  // the trivial plan's working memory
 };
 
 }  // namespace pycauset::core

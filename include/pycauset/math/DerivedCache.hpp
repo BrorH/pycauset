@@ -15,6 +15,7 @@
 #include "pycauset/core/ClassQuestions.hpp"
 #include <any>
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <string>
 #include <tuple>
@@ -48,12 +49,15 @@ inline bool ranges_on() {
 // diagonal, and the view. Portable (no compiler type names): keys are saved with the file.
 inline std::string view_key(const MatrixBase& m, const char* quantity, const std::string& params) {
     const std::complex<double> s = m.get_scalar();
-    char buf[160];
+    char factor[80] = "|0x1p+0|0x0p+0|";  // (a plain matrix's, asked by every small call: no formatting)
     // %a: the factor exactly (hex float), so 0.1 and 0.1000000000001 are different keys.
-    std::snprintf(buf, sizeof buf, "|%s|%d|%d|%a|%a|%d|%d", dtype_name(m.get_data_type()),
-                  static_cast<int>(m.get_structure()), cls::stored_diagonal(m) ? 1 : 0, s.real(), s.imag(),
-                  m.is_conjugated() ? 1 : 0, m.is_transposed() ? 1 : 0);
-    std::string key = std::string(quantity) + "|" + params + buf;
+    if (s.real() != 1.0 || s.imag() != 0.0 || std::signbit(s.imag())) std::snprintf(factor, sizeof factor, "|%a|%a|", s.real(), s.imag());
+    const auto flag = [](bool on) { return on ? "1" : "0"; };
+    std::string key;
+    key.reserve(96);
+    key.append(quantity).append("|").append(params).append("|").append(dtype_name(m.get_data_type())).append("|");
+    key.append(std::to_string(static_cast<int>(m.get_structure()))).append("|").append(flag(cls::stored_diagonal(m))).append(factor);
+    key.append(flag(m.is_conjugated())).append("|").append(flag(m.is_transposed()));
     // A bit view's cell values are part of its value (0.5 * (C - C.T) and 0.25 * (C - C.T),
     // 2 * C and 3 * C, share C's storage with the factor 1).
     if (const auto* v = cls::bit_view(m)) key += v->cell_key();

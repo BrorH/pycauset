@@ -119,7 +119,7 @@ bool PersistentObject::shared_before(std::span<const WriteRun> runs) {
     // A write into a file-backed storage shared across a fork copies it first, as a storage
     // another object shares does: in the child (the parent's matrix keeps its values) and in
     // the parent after a fork (the child keeps the values it had), as for a matrix in RAM.
-    return mapper_.use_count() > 1 || mapper_->shared_with_fork() || !mapper_->admit_private_write(runs);
+    return mapper_.use_count() > 1 || (!mapper_->is_heap() && (mapper_->shared_with_fork() || !mapper_->admit_private_write(runs)));
 }
 
 // A storage of its own, declared beside the write's cost and made by its plan: new bytes where the write

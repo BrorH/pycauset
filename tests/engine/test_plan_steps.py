@@ -6,6 +6,9 @@ run is in it, with at least the run's bytes and peak. A step sized by an answer 
 elements a mask takes) is marked `at_most`."""
 import contextlib
 import functools
+import os
+import subprocess
+import sys
 
 import pycauset as pc
 
@@ -117,6 +120,40 @@ def test_a_copy_out_plans_both_sides(name, room, tmp_path):
     assert 0 <= path.stat().st_size - planned["write"] <= 1 << 16  # (the header and the metadata)
     if name in ("save", "save_npy"):  # (the others hold a panel whatever the room)
         assert planned["peak"] <= room
+
+
+PANELS = """
+import re, sys
+from pathlib import Path
+import numpy as np, pycauset as pc
+
+def held(what):
+    return int(re.search(what + r":\\s+(\\d+)", Path("/proc/self/status").read_text())[1]) << 10
+
+def save():
+    pc.save_npy(a, sys.argv[1], dtype=dtype)
+
+pc.set_memory_pool(0)  # (a freed block kept for the next use would hide what that holds)
+for form, dtype in ((lambda a: a, "float32"), (pc.triu, None), (pc.triu, "float32")):
+    a = pc.materialize(form(pc.matrix(np.random.default_rng(3).random((3000, 3000)))))
+    save()
+    planned = pc._native._plan_preview(save, 1 << 40)
+    Path("/proc/self/clear_refs").write_text("5")  # (the peak starts again)
+    before = held("VmRSS")
+    save()
+    took = held("VmHWM") - before
+    assert took <= planned["peak"] * 1.1 and planned["peak"] <= took * 1.25, (planned["text"], took)
+"""
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
+def test_the_panels_of_a_save_are_in_its_peak(tmp_path):
+    """A panel's arrays (and the panel, where it is a matrix of its own) are in no plan's claim: the preview said 0 to
+    75 MB where the save held 108 to 144. (Converted; written out; both. A process of its own: what others freed
+    or hold moves the measured figure.)"""
+    run = subprocess.run([sys.executable, "-c", PANELS, str(tmp_path / "x.npy")], capture_output=True,
+                         text=True, env=os.environ | {"PYTHONPATH": os.path.dirname(os.path.dirname(pc.__file__))})
+    assert run.returncode == 0, run.stderr
 
 
 @pytest.mark.parametrize("name", ["save a product", "a product of products", "a sum's product", "a product's inverse"])
@@ -264,6 +301,31 @@ def test_an_assumed_count_refuses_nothing():
     assert len(planned["steps"]) >= 1 and not planned["whole"]  # (ended at the count)
     with pytest.raises(ValueError):
         nat._plan_preview(lambda: a.__setitem__(slice(None), np.ones(3)), 1 << 40)
+
+
+SMALL = {
+    "product": lambda a, b: a @ b,
+    "turned product": lambda a, b: a @ b.T,
+    "solve": pc.solve,
+    "inv": lambda a, b: pc.inv(a),
+    "lu": lambda a, b: pc.lu(a),
+    "qr": lambda a, b: pc.qr(a),
+    "svd": lambda a, b: pc.svd(a),
+    "eigh": lambda a, b: pc.eigh(a + a.T),
+    "sum": lambda a, b: pc.sum(a),
+    "add": lambda a, b: a + b,
+}
+
+
+@pytest.mark.parametrize("name", SMALL)
+def test_a_small_call_weighs_no_plan(name):
+    """One rule for every entry, by what the call reads, makes and holds, whichever kind of cost it states: below 1 MiB
+    each, there is nothing to choose (a 4 x 4 product paid 13,000 of its 31,000 instructions for a plan)."""
+    rng = np.random.default_rng(8)
+    with eager():
+        for n, planned in ((8, False), (N, True)):
+            a, b = (pc.matrix(rng.random((n, n)) + n * np.eye(n)) for _ in range(2))
+            assert (nat._plan_steps(lambda: SMALL[name](a, b)) is not None) == planned
 
 
 @pytest.mark.parametrize("save", [pc.save_npy, pc.save])
